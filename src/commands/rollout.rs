@@ -1,6 +1,7 @@
 //! `grove rollout [PROVIDER]`: the convergence view. For each provider, its latest signed release against every
 //! pin of it: repositories (status/1 and flake.lock at HEAD) and hosts (this host's activated commit, other
-//! hosts' reports). Derived each time; nothing is stored or changed.
+//! hosts' reports). Derived each time; nothing is stored or changed. Each provider's latest release is checked by
+//! `tuteur release verify` (release/1), and each host's pot comes from its report (doctor/1).
 
 use std::fmt::Write;
 use std::path::PathBuf;
@@ -10,7 +11,7 @@ use serde::Serialize;
 use super::Setup;
 use crate::context::Context;
 use crate::error::{Error, Result};
-use crate::estate::{Estate, PinState, Provider, Release};
+use crate::estate::{Estate, PinState, Provider};
 use crate::exit::Exit;
 use crate::fact::Fact;
 use crate::git;
@@ -18,7 +19,7 @@ use crate::hosts::{self, Host};
 use crate::output::{self, Table, plural};
 use crate::parallel;
 use crate::pins::{self, Pin};
-use crate::sources::{Sources, State};
+use crate::sources::{HostPot, Release, Sources, State};
 
 #[derive(Serialize)]
 struct Row {
@@ -49,13 +50,18 @@ struct PinShown {
 struct Shown<'a> {
     name: &'a str,
     path: &'a PathBuf,
-    latest: &'a Release,
+    latest: &'a crate::estate::Release,
+    /// The latest release, as tuteur checks it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    release: Option<Fact<Release>>,
     consumers: Vec<Row>,
 }
 
 #[derive(Serialize)]
 struct HostShown {
     host: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pot: Option<HostPot>,
     #[serde(skip_serializing_if = "Option::is_none")]
     unknown: Option<String>,
     source: String,
@@ -73,6 +79,7 @@ struct Summary {
 #[derive(Serialize)]
 struct SourcesShown {
     tuteur: State,
+    release: State,
 }
 
 pub fn run(ctx: &Context, provider: Option<&str>) -> Result<Exit> {
@@ -107,6 +114,7 @@ pub fn run(ctx: &Context, provider: Option<&str>) -> Result<Exit> {
         .filter(|s| only.is_some() || !s.consumers.is_empty())
         .collect();
     shown_providers.sort_by(|a, b| a.name.cmp(b.name));
+    let release = releases(ctx, &mut shown_providers);
 
     let summary = Summary {
         providers: shown_providers.len(),
@@ -137,14 +145,30 @@ pub fn run(ctx: &Context, provider: Option<&str>) -> Result<Exit> {
                 providers: &shown_providers,
                 hosts: &hosts_shown,
                 summary: &summary,
-                sources: SourcesShown { tuteur },
+                sources: SourcesShown { tuteur, release },
             },
         );
         return Ok(exit);
     }
 
-    print_human(ctx, &shown_providers, &summary, &hosts_shown, &tuteur);
+    print_human(ctx, &shown_providers, &summary, &hosts_shown, &tuteur, &release);
     Ok(exit)
+}
+
+/// Check each shown provider's latest release with tuteur, in parallel. Returns the releases' state: when none
+/// could be read (no tuteur, or one older than 0.3.1), the facts are dropped and the state says why, once.
+fn releases(ctx: &Context, shown: &mut [Shown]) -> State {
+    let sources = Sources::pins_only();
+    let facts = parallel::map(shown, |s| {
+        sources.release(ctx, s.path, &s.latest.tag, &s.latest.commit)
+    });
+    let state = sources.release_state(&facts.iter().collect::<Vec<_>>());
+    if state == State::Ok {
+        for (s, fact) in shown.iter_mut().zip(facts) {
+            s.release = Some(fact);
+        }
+    }
+    state
 }
 
 fn shown(pin: &Pin) -> PinShown {
@@ -164,6 +188,7 @@ fn shown_provider<'a>(p: &'a Provider, rows: &mut Vec<(usize, Row)>) -> Shown<'a
         name: &p.name,
         path: &p.path,
         latest: &p.latest,
+        release: None,
         consumers,
     }
 }
@@ -178,6 +203,11 @@ fn count(providers: &[Shown], state: PinState) -> usize {
 
 fn print_provider(ctx: &Context, shown: &Shown) {
     println!("{} {}  {}", shown.name, shown.latest.tag, ctx.tilde(shown.path));
+    match shown.release.as_ref().map(|f| &f.value) {
+        Some(Ok(release)) => println!("  release: {}", release.display()),
+        Some(Err(reason)) => println!("  ? release: {reason}"),
+        None => {}
+    }
     if shown.consumers.is_empty() {
         println!("  no consumers");
         return;
@@ -353,6 +383,7 @@ fn host_rows(
         .iter()
         .map(|h| HostShown {
             host: h.name.clone(),
+            pot: h.pot.clone(),
             unknown: h.configs.value.as_ref().err().cloned(),
             source: h.configs.source.clone(),
             observed_at: crate::observe::Time(h.configs.observed_at),
@@ -367,13 +398,33 @@ fn print_human(
     summary: &Summary,
     hosts_shown: &[HostShown],
     tuteur: &State,
+    release: &State,
 ) {
     for shown in shown_providers {
         print_provider(ctx, shown);
         println!();
     }
     println!("{}", summary_line(summary));
+    let as_of = |at: &str| {
+        output::parse_timestamp(at)
+            .filter(|t| *t < ctx.now)
+            .map_or_else(String::new, |t| format!(", as of {}", output::age(ctx.now, t)))
+    };
     for host in hosts_shown {
+        if let Some(pot) = host.pot.as_ref().filter(|p| p.unknown.is_none()) {
+            // this host's pot is read now; a report's is as old as the report
+            let age = if host.host == ctx.host {
+                String::new()
+            } else {
+                as_of(&pot.observed_at)
+            };
+            println!("host {}: {}{age}", host.host, pot.display());
+        }
+    }
+    for host in hosts_shown {
+        if let Some(reason) = host.pot.as_ref().and_then(|p| p.unknown.as_ref()) {
+            println!("? host {}: pot: {reason}", host.host);
+        }
         if let Some(reason) = &host.unknown {
             let when = if host.observed_at.0 >= ctx.now {
                 "now".to_string()
@@ -385,5 +436,8 @@ fn print_human(
     }
     if let State::Absent(detail) | State::Failed(detail) = tuteur {
         println!("? pins: {detail}");
+    }
+    if let State::Absent(detail) | State::Failed(detail) = release {
+        println!("? releases: {detail}");
     }
 }

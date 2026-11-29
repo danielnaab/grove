@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "repo": "/home/ada/src/page-rules",
+  "tag": "v1.1.0",
+  "object": "8fc68ce8f017b33291a65e960b4148a56186eb46",
+  "commit": "77ea7d85622d444b8c69c3dd7fb023f626232088",
+  "result": "fail",
+  "signature": {
+    "status": "fail",
+    "reason": "v1.1.0 is annotated but unsigned",
+    "signed": false,
+    "principal": null,
+    "class": null,
+    "signers": "refs/heads/main:.forgejo/allowed_signers"
+  },
+  "branch": {
+    "status": "fail",
+    "reason": "refs/heads/main (c646f7c) does not contain the tag's commit 77ea7d8",
+    "name": "main",
+    "ref": "refs/heads/main",
+    "head": "c646f7ce62498df3ba52bb0c99313b0106c0b24d"
+  },
+  "mirrors": {
+    "status": "fail",
+    "reason": "origin has no tag v1.1.0",
+    "remotes": [
+      {
+        "name": "origin",
+        "url": "https://github.com/ada/page-rules.git",
+        "object": null,
+        "commit": null,
+        "status": "fail",
+        "reason": "origin has no tag v1.1.0"
+      }
+    ]
+  },
+  "nar_hash": {
+    "status": "pass",
+    "reason": null,
+    "export": "sha256-P2FEaHMJBHcXTyxdQrHaQBZxbKoXxlB+7juDikoyT5I=",
+    "tree": "sha256-DCubXYfYvbOYz/ZefAftddIf6NbX1vWCBltIC+sE3HY="
+  }
+}

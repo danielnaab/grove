@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "repo": "/home/ada/src/page-rules",
+  "tag": "v1.0.0",
+  "object": "80dd959d8fe428ce1f341a8ea39e2a69a14efebd",
+  "commit": "c646f7ce62498df3ba52bb0c99313b0106c0b24d",
+  "result": "unknown",
+  "signature": {
+    "status": "unknown",
+    "reason": "no signers file: no --signers, and no .forgejo/allowed_signers on the release branch",
+    "signed": true,
+    "principal": null,
+    "class": null,
+    "signers": null
+  },
+  "branch": {
+    "status": "pass",
+    "reason": null,
+    "name": "main",
+    "ref": "refs/heads/main",
+    "head": "21e2334bb3efd685f0c7f69064d3b8f923d01a23"
+  },
+  "mirrors": {
+    "status": "unknown",
+    "reason": "can't list tags at ssh://git@forge.example/ada/page-rules.git: ssh: Could not resolve hostname forge.example: Name or service not known",
+    "remotes": [
+      {
+        "name": "gone",
+        "url": "ssh://git@forge.example/ada/page-rules.git",
+        "object": null,
+        "commit": null,
+        "status": "unknown",
+        "reason": "can't list tags at ssh://git@forge.example/ada/page-rules.git: ssh: Could not resolve hostname forge.example: Name or service not known"
+      },
+      {
+        "name": "origin",
+        "url": "https://github.com/ada/page-rules.git",
+        "object": "80dd959d8fe428ce1f341a8ea39e2a69a14efebd",
+        "commit": "c646f7ce62498df3ba52bb0c99313b0106c0b24d",
+        "status": "pass",
+        "reason": null
+      }
+    ]
+  },
+  "nar_hash": {
+    "status": "pass",
+    "reason": null,
+    "export": "sha256-P2FEaHMJBHcXTyxdQrHaQBZxbKoXxlB+7juDikoyT5I=",
+    "tree": "sha256-DCubXYfYvbOYz/ZefAftddIf6NbX1vWCBltIC+sE3HY="
+  }
+}

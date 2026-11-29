@@ -1,0 +1,91 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/danielnaab/tuteur/blob/main/contracts/release-1.schema.json",
+  "title": "release/1: tuteur release verify --json",
+  "description": "One release tag, checked in its provider's checkout: its signature, the release branch, each remote, and the NAR hash of its git archive. The prose is contracts/release-1.md. This schema is what this release emits: a reader takes a value it does not know as one it does not act on, and never rejects a newer producer's output with it.",
+  "type": "object",
+  "required": ["version", "repo", "tag", "object", "commit", "result", "signature", "branch", "mirrors", "nar_hash"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "repo": { "type": "string", "minLength": 1, "description": "the checkout's top, an absolute path" },
+    "tag": { "type": "string", "minLength": 1, "description": "the tag's name, as given" },
+    "object": {
+      "description": "the annotated tag's object; null for a lightweight tag",
+      "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/hash" } ]
+    },
+    "commit": { "$ref": "#/$defs/hash", "description": "the commit the tag peels to" },
+    "result": { "$ref": "#/$defs/status", "description": "fail if a fact fails, else unknown if one is unknown, else pass" },
+    "signature": {
+      "allOf": [ { "$ref": "#/$defs/fact" } ],
+      "required": ["status", "reason", "signed", "principal", "class", "signers"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "signed": { "type": "boolean", "description": "the tag carries a signature (verified or not)" },
+        "principal": { "type": ["string", "null"], "description": "the allowed signers principal whose key verified it; null unless status is pass" },
+        "class": { "oneOf": [ { "type": "null" }, { "enum": ["person", "routine", "agent", "other"] } ] },
+        "signers": { "type": ["string", "null"], "description": "the signers file: --signers' absolute path, or REF:.forgejo/allowed_signers; null when there is none" }
+      },
+      "if": { "properties": { "status": { "const": "pass" } } },
+      "then": { "properties": { "signed": { "const": true }, "principal": { "type": "string", "minLength": 1 }, "class": { "type": "string" }, "signers": { "type": "string" } } },
+      "else": { "properties": { "principal": { "type": "null" }, "class": { "type": "null" } } }
+    },
+    "branch": {
+      "allOf": [ { "$ref": "#/$defs/fact" } ],
+      "required": ["status", "reason", "name", "ref", "head"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1, "description": "the release branch's name (--branch, default main)" },
+        "ref": { "type": ["string", "null"], "description": "the ref read: refs/heads/NAME, else refs/remotes/origin/NAME; null when neither exists" },
+        "head": { "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/hash" } ] }
+      }
+    },
+    "mirrors": {
+      "allOf": [ { "$ref": "#/$defs/fact" } ],
+      "required": ["status", "reason", "remotes"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "remotes": { "type": "array", "items": { "$ref": "#/$defs/remote" }, "description": "one entry per git remote, in git remote's order" }
+      }
+    },
+    "nar_hash": {
+      "allOf": [ { "$ref": "#/$defs/fact" } ],
+      "required": ["status", "reason", "export", "tree"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "export": { "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/sri" } ], "description": "git archive under the export rules: what github: (and git with exportIgnore) locks" },
+        "tree": { "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/sri" } ], "description": "the whole tree: what a git input without exportIgnore locks" }
+      },
+      "if": { "properties": { "status": { "const": "pass" } } },
+      "then": { "properties": { "export": { "$ref": "#/$defs/sri" }, "tree": { "$ref": "#/$defs/sri" } } },
+      "else": { "properties": { "export": { "type": "null" }, "tree": { "type": "null" } } }
+    }
+  },
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+    "sri": { "type": "string", "pattern": "^sha256-[A-Za-z0-9+/]{43}=$" },
+    "status": { "enum": ["pass", "fail", "unknown"] },
+    "fact": {
+      "type": "object",
+      "required": ["status", "reason"],
+      "properties": {
+        "status": { "$ref": "#/$defs/status" },
+        "reason": { "type": ["string", "null"] }
+      },
+      "if": { "properties": { "status": { "const": "pass" } } },
+      "then": { "properties": { "reason": { "type": "null" } } },
+      "else": { "properties": { "reason": { "type": "string", "minLength": 1 } } }
+    },
+    "remote": {
+      "allOf": [ { "$ref": "#/$defs/fact" } ],
+      "required": ["name", "url", "object", "commit", "status", "reason"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "url": { "type": ["string", "null"] },
+        "object": { "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/hash" } ], "description": "the remote's tag object (its commit, for a lightweight tag); null when it has no such tag or can't be read" },
+        "commit": { "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/hash" } ] }
+      }
+    }
+  }
+}

@@ -151,7 +151,10 @@ printf '\n# draft, not committed\n' >>"$ws/grove/grove.toml"
 #   home/.config/grove/activated/.workstation   testhost activated the older commit
 #   home/.local/state/grove/hosts/mac.json      a signed report: mac activated HEAD
 #   home/.local/state/grove/hosts/old-mac.json  a report with no signature
-#   stubs/tuteur     prints stubs/status/NAME.json for `tuteur status -C .../NAME --json`
+#   stubs/tuteur     prints stubs/status/NAME.json for `tuteur status -C .../NAME --json`, and
+#                    stubs/release/NAME.json for `tuteur release verify -C .../NAME --json TAG` (release/1:
+#                    kit's latest passes; tool's is unknown, with no signers file and an unreadable mirror)
+#   stubs/pot        prints doctor/1's on.json for `pot doctor --json` (tests/contracts/doctor-1/)
 
 keys="$root/keys"
 mkdir -p "$keys"
@@ -210,13 +213,43 @@ status() { # NAME SCIONS
 status app "$(scion kit "${forge}kit.git" v1.0.0 "$kit_v1_0")"
 status site "$(scion kit https://mirror.example.com/daniel/kit v1.1.0 "$kit_v1_1"),
   $(scion lib https://github.com/someone/lib v3.0.0 0123456789abcdef0123456789abcdef01234567)"
+# release/1 as `tuteur release verify -C DIR --json TAG` would print it for each provider's latest release.
+mkdir -p "$root/stubs/release"
+cat >"$root/stubs/release/kit.json" <<JSON
+{"version": 1, "repo": "$src/kit", "tag": "v1.1.0", "object": null, "commit": "$kit_v1_1", "result": "pass",
+ "signature": {"status": "pass", "reason": null, "signed": true, "principal": "fixture@person", "class": "person",
+               "signers": "refs/heads/main:.forgejo/allowed_signers"},
+ "branch": {"status": "pass", "reason": null, "name": "main", "ref": "refs/heads/main", "head": "$kit_v1_1"},
+ "mirrors": {"status": "pass", "reason": null, "remotes": [{"name": "origin", "url": "${forge}kit.git",
+             "object": null, "commit": "$kit_v1_1", "status": "pass", "reason": null}]},
+ "nar_hash": {"status": "pass", "reason": null, "export": "sha256-x", "tree": "sha256-y"}}
+JSON
+cat >"$root/stubs/release/tool.json" <<JSON
+{"version": 1, "repo": "$src/tool", "tag": "v0.2.0", "object": null, "commit": "$tool_v0_2", "result": "unknown",
+ "signature": {"status": "unknown", "reason": "no signers file: no --signers, and no .forgejo/allowed_signers on the release branch",
+               "signed": true, "principal": null, "class": null, "signers": null},
+ "branch": {"status": "pass", "reason": null, "name": "main", "ref": "refs/heads/main", "head": "$tool_v0_2"},
+ "mirrors": {"status": "unknown", "reason": "origin: git ls-remote failed", "remotes": [{"name": "origin",
+             "url": "${forge}tool.git", "object": null, "commit": null, "status": "unknown", "reason": "git ls-remote failed"}]},
+ "nar_hash": {"status": "unknown", "reason": "not computed", "export": null, "tree": null}}
+JSON
 cat >"$root/stubs/tuteur" <<SH
 #!/bin/sh
-# tuteur status -C DIR --json, from the fixture's status/1 files.
-[ "\$1" = status ] || exit 2
-exec $(command -v cat) "$root/stubs/status/\${3##*/}.json"
+# tuteur status -C DIR --json and tuteur release verify -C DIR --json TAG, from the fixture's files.
+case "\$1 \$2" in
+  "status -C") exec $(command -v cat) "$root/stubs/status/\${3##*/}.json" ;;
+  "release verify") exec $(command -v cat) "$root/stubs/release/\${4##*/}.json" ;;
+esac
+exit 2
 SH
 chmod +x "$root/stubs/tuteur"
+# pot doctor --json, as doctor/1's on.json (pot's fixture, copied into tests/contracts/).
+cat >"$root/stubs/pot" <<SH
+#!/bin/sh
+[ "\$*" = "doctor --json" ] || exit 2
+exec $(command -v cat) "$(cd "$(dirname "$0")/.." && pwd)/contracts/doctor-1/on.json"
+SH
+chmod +x "$root/stubs/pot"
 
 # The config repository: grove.toml for the estate, the hosts' report signers, and two flake.lock commits.
 g -C "$ws" checkout -q -- grove/grove.toml
@@ -267,12 +300,12 @@ printf '%s\n' "$activated" >"$HOME/.config/grove/activated/.workstation"
 # Reports from two Macs, as `grove here --report` writes them; mac's is signed, old-mac's is not.
 hosts="$HOME/.local/state/grove/hosts"
 mkdir -p "$hosts"
-report() { # HOST COMMIT TAG REV
+report() { # HOST COMMIT TAG REV [POT]
   printf '{
   "schema": "grove/1",
   "command": "here",
   "host": "%s",
-  "observed_at": "2026-11-01T12:00:00Z",
+  "observed_at": "2026-11-01T12:00:00Z",%s
   "configs": [
     {
       "repo": ".workstation",
@@ -282,8 +315,20 @@ report() { # HOST COMMIT TAG REV
       ]
     }
   ]
-}\n' "$1" "$2" "$forge" "$3" "$4" >"$hosts/$1.json"
+}\n' "$1" "${5:-}" "$2" "$forge" "$3" "$4" >"$hosts/$1.json"
 }
-report mac "$head" v0.2.0 "$tool_v0_2"
+# mac's report carries its pot (doctor/1's facts, from grove 0.3.0); old-mac's is older and has none.
+mac_pot='
+  "pot": {
+    "version": "0.6.0",
+    "root": { "name": "home-manager", "manifest": "/nix/store/0000000000000000000000000000000-pot-root-home-manager.json" },
+    "active": true,
+    "ok": true,
+    "runs_under": "bubblewrap",
+    "backends": [ { "name": "seatbelt", "works": true, "selected": true } ],
+    "source": "pot doctor --json",
+    "observed_at": "2026-11-01T12:00:00Z"
+  },'
+report mac "$head" v0.2.0 "$tool_v0_2" "$mac_pot"
 ssh-keygen -q -Y sign -n grove-report -f "$keys/mac" "$hosts/mac.json"
 report old-mac "$activated" v0.1.0 "$tool_v0_1"

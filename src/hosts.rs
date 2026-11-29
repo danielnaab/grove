@@ -8,6 +8,8 @@
 //!   there with its signature, `HOST.json.sig` (`ssh-keygen -Y sign -n grove-report`). grove verifies it with
 //!   `ssh-keygen -Y verify` against `grove/allowed_signers` in `~/.workstation` at HEAD, principal HOST, and
 //!   checks that the report names HOST. A report that fails is an unknown fact, never a guess.
+//! - A report also carries the host's pot (`pot doctor --json`, doctor/1): grove 0.3.0 adds it, and a report
+//!   without it (grove 0.2.0) still reads.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -21,6 +23,7 @@ use crate::fact::Fact;
 use crate::git;
 use crate::output;
 use crate::pins::{self, Pin};
+use crate::sources::{self, HostPot};
 
 /// The namespace of a report's signature (`ssh-keygen -Y sign -n grove-report`).
 pub const NAMESPACE: &str = "grove-report";
@@ -45,6 +48,8 @@ pub struct HostConfig {
 pub struct Host {
     pub name: String,
     pub configs: Fact<Vec<HostConfig>>,
+    /// The host's pot, when its report carries it (and was verified).
+    pub pot: Option<HostPot>,
     /// The report could not be read at all (not JSON, unreadable): the command's output is partial.
     pub unreadable: bool,
 }
@@ -54,6 +59,8 @@ pub struct Host {
 pub struct Report {
     pub host: String,
     pub observed_at: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pot: Option<HostPot>,
     pub configs: Vec<HostConfig>,
 }
 
@@ -165,6 +172,7 @@ pub fn report(ctx: &Context, locals: &[Local]) -> Report {
     Report {
         host: ctx.host.clone(),
         observed_at: output::timestamp(ctx.now),
+        pot: Some(sources::host_pot(ctx)),
         configs,
     }
 }
@@ -174,6 +182,7 @@ pub fn this_host(ctx: &Context, config: &Config, repos: &[Repo]) -> Option<Host>
     let locals = local(ctx, config, repos);
     let first = locals.first()?;
     let report = report(ctx, &locals);
+    let pot = report.pot.clone();
     let known: Vec<_> = report
         .configs
         .into_iter()
@@ -195,6 +204,7 @@ pub fn this_host(ctx: &Context, config: &Config, repos: &[Repo]) -> Option<Host>
     Some(Host {
         name: ctx.host.clone(),
         configs,
+        pot,
         unreadable: false,
     })
 }
@@ -227,9 +237,10 @@ fn read_report(ctx: &Context, file: &Path, name: &str, signers: Option<&str>) ->
     let mtime = std::fs::metadata(file)
         .and_then(|m| m.modified())
         .unwrap_or(ctx.now);
-    let host = |configs, unreadable| Host {
+    let host = |configs, pot, unreadable| Host {
         name: name.to_string(),
         configs,
+        pot,
         unreadable,
     };
     let report: Report = match std::fs::read(file)
@@ -240,6 +251,7 @@ fn read_report(ctx: &Context, file: &Path, name: &str, signers: Option<&str>) ->
         Err(e) => {
             return host(
                 Fact::unknown(format!("report unreadable: {e}"), "report", mtime),
+                None,
                 true,
             );
         }
@@ -248,6 +260,7 @@ fn read_report(ctx: &Context, file: &Path, name: &str, signers: Option<&str>) ->
     let unknown = |reason: String| {
         host(
             Fact::unknown(format!("report not verified: {reason}"), "report", at),
+            None,
             false,
         )
     };
@@ -257,7 +270,7 @@ fn read_report(ctx: &Context, file: &Path, name: &str, signers: Option<&str>) ->
     if report.host != name {
         return unknown(format!("it names host {}, not {name}", report.host));
     }
-    host(Fact::known(report.configs, "report", at), false)
+    host(Fact::known(report.configs, "report", at), report.pot, false)
 }
 
 /// `ssh-keygen -Y verify` of `FILE.sig` against the signers' line for `principal`.

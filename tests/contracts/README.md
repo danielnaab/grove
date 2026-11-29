@@ -4,6 +4,8 @@ sources:
   - tuteur repository, tag v0.1.0, commit e8236dd2e40b5517a21824dceb31dc37588f507a (status/1)
   - graft repository, branch contracts, commit 99028f7caa789acaeee280c3fd44d4382b0e5073 (runs/1, first copy)
   - pot repository, main, commit 1db155dcc0213eaa9e00d53cc5b8ba10a8214103 (runs/1, checked unchanged 2026-11-22)
+  - pot repository, main, commit 1ad1e99 (doctor/1, pot 0.7.0, 2026-11-28)
+  - tuteur repository, main, commit 9122bf4 (release/1, tuteur 0.3.1, 2026-11-28)
 ---
 
 # Contract fixtures grove reads
@@ -15,6 +17,8 @@ against them. Copy them again when a contract changes, and note the new commit h
 |---|---|
 | `status-1.schema.json`, `status-1/` | tuteur v0.1.0: `contracts/status-1.schema.json`, `contracts/fixtures/status-1/` (`tuteur status --json`) |
 | `runs-1.schema.json`, `runs-1.event.schema.json`, `runs-1/` | pot: `contracts/runs-1*.schema.json`, `contracts/fixtures/runs-1/` (`pot runs --json`) |
+| `doctor-1.schema.json`, `doctor-1/` | pot 0.7.0: `contracts/doctor-1.schema.json`, `contracts/fixtures/doctor-1/` (`on.json`, `off.json`; `pot doctor --json`) |
+| `release-1.schema.json`, `release-1/` | tuteur 0.3.1: `contracts/release-1.schema.json`, `contracts/fixtures/release-1/` (`tuteur release verify --json`) |
 
 They were first copied from graft's `contracts` branch (commit `99028f7`). On 2026-11-22 tuteur v0.1.0's
 `status/1` files and pot's `runs/1` files were byte-identical to those copies, so only the provenance changed.

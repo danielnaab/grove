@@ -3,6 +3,7 @@ status: draft
 sources:
   - grove design record (potting-shed, 2026-11-19-grove-design/design.md), §1 "The convergence view", §3, §4 "Host reports", §8 G1
   - tests/fixtures/README.md, "The estate" (the world these transcripts run in)
+  - tuteur's contracts/release-1.md (tuteur 0.3.1) and pot's contracts/doctor-1.md (pot 0.7.0)
 ---
 
 # grove rollout
@@ -23,6 +24,14 @@ stored, and it changes nothing.
   host's config writes at activation. Other hosts send reports (see [`grove here`](here.md)).
 - A pin and a provider are matched by URL: any remote of the provider's checkout, or an `aliases` entry in
   grove.toml (for a mirror). grove never guesses an identity.
+- **The latest release, checked**: grove asks `tuteur release verify -C PROVIDER --json TAG` (tuteur's
+  `release/1`, from tuteur 0.3.1) whose signature the tag carries (a principal of the release branch's
+  `.forgejo/allowed_signers`), whether the release branch contains it, and whether each remote has the same tag.
+  The `release:` line gives tuteur's result, and the reason for each fact that did not pass. With no tuteur on
+  `PATH`, or a tuteur older than 0.3.1, the releases are unknown, said once at the end: still a result, not an
+  error, and the exit code is unchanged.
+- **Each host's pot**, from its report (or `pot doctor --json` for this host): the pot version its root was built
+  with, whether pot is on, and the backend `pot CMD` runs under. A report from grove 0.2.0 has none.
 
 | state | meaning |
 |---|---|
@@ -36,12 +45,14 @@ activated an older commit of `~/.workstation` than its `HEAD`.
 ```console
 $ grove rollout
 kit v1.1.0  ~/src/kit
+  release: pass (signed by fixture@person, on main, on every remote)
   CONSUMER  VIA          PIN     STATE
   app       pattern kit  v1.0.0  behind
     next: tuteur upgrade -C ~/src/app kit@v1.1.0
   site      pattern kit  v1.1.0  current
 
 tool v0.2.0  ~/src/tool
+  release: unknown (signature: no signers file: no --signers, and no .forgejo/allowed_signers on the release branch; mirrors: origin: git ls-remote failed)
   CONSUMER       VIA                             PIN     STATE
   .workstation   flake input tool                v0.2.0  current
   host mac       activated .workstation [..]  v0.2.0  current, as of [..]
@@ -49,6 +60,8 @@ tool v0.2.0  ~/src/tool
     next on testhost: home-manager switch --flake ~/.workstation
 
 2 providers: 0 converged, 2 pins behind
+host mac: pot 0.6.0, on, runs under bubblewrap, as of [..]
+host testhost: pot 0.7.0, on, runs under bubblewrap
 ? host old-mac: report not verified: grove/allowed_signers has no key for old-mac, as of [..]
 
 ```
@@ -62,12 +75,15 @@ One provider:
 ```console
 $ grove rollout kit
 kit v1.1.0  ~/src/kit
+  release: pass (signed by fixture@person, on main, on every remote)
   CONSUMER  VIA          PIN     STATE
   app       pattern kit  v1.0.0  behind
     next: tuteur upgrade -C ~/src/app kit@v1.1.0
   site      pattern kit  v1.1.0  current
 
 1 provider: 0 converged, 1 pin behind
+host mac: pot 0.6.0, on, runs under bubblewrap, as of [..]
+host testhost: pot 0.7.0, on, runs under bubblewrap
 ? host old-mac: report not verified: grove/allowed_signers has no key for old-mac, as of [..]
 
 $ grove rollout alpha
@@ -93,6 +109,32 @@ $ grove rollout kit --json
       "latest": {
         "tag": "v1.1.0",
         "commit": "7e488c6aaf379510bd46e9bebcb55c693a8b5db8"
+      },
+      "release": {
+        "value": {
+          "tag": "v1.1.0",
+          "result": "pass",
+          "signature": {
+            "status": "pass",
+            "principal": "fixture@person",
+            "class": "person"
+          },
+          "branch": {
+            "status": "pass",
+            "name": "main"
+          },
+          "mirrors": {
+            "status": "pass",
+            "remotes": [
+              {
+                "name": "origin",
+                "status": "pass"
+              }
+            ]
+          }
+        },
+        "source": "tuteur release verify",
+        "observed_at": "[..]"
       },
       "consumers": [
         {
@@ -129,6 +171,25 @@ $ grove rollout kit --json
   "hosts": [
     {
       "host": "mac",
+      "pot": {
+        "version": "0.6.0",
+        "root": {
+          "name": "home-manager",
+          "manifest": "/nix/store/0000000000000000000000000000000-pot-root-home-manager.json"
+        },
+        "active": true,
+        "ok": true,
+        "runs_under": "bubblewrap",
+        "backends": [
+          {
+            "name": "seatbelt",
+            "works": true,
+            "selected": true
+          }
+        ],
+        "source": "pot doctor --json",
+        "observed_at": "2026-11-01T12:00:00Z"
+      },
       "source": "report",
       "observed_at": "2026-11-01T12:00:00Z"
     },
@@ -140,6 +201,30 @@ $ grove rollout kit --json
     },
     {
       "host": "testhost",
+      "pot": {
+        "version": "0.7.0",
+        "root": {
+          "name": "home-manager",
+          "manifest": "/nix/store/0c5x1d8l8qd2v6b0v7r8m4kq9l3n2y1a-pot-root-home-manager.json"
+        },
+        "active": true,
+        "ok": true,
+        "runs_under": "bubblewrap",
+        "backends": [
+          {
+            "name": "bubblewrap",
+            "works": true,
+            "selected": true
+          },
+          {
+            "name": "container",
+            "works": false,
+            "selected": false
+          }
+        ],
+        "source": "pot doctor --json",
+        "observed_at": "[..]"
+      },
       "source": "[HOME]/.config/grove/activated/.workstation",
       "observed_at": "[..]"
     }
@@ -152,6 +237,9 @@ $ grove rollout kit --json
   },
   "sources": {
     "tuteur": {
+      "state": "ok"
+    },
+    "release": {
       "state": "ok"
     }
   }

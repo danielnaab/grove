@@ -8,15 +8,20 @@
 //!   `unknown` and the exit code is 3.
 //! - `ok`.
 //!
-//! Contracts: `status/1` from `tuteur status --json` (pins) and `runs/1` from `pot runs --json` (runs). Their
-//! schemas and golden fixtures are copied into `tests/contracts/`.
+//! Contracts: `status/1` from `tuteur status --json` (pins), `runs/1` from `pot runs --json` (runs),
+//! `release/1` from `tuteur release verify --json` (a provider's latest release, checked; tuteur 0.3.1) and
+//! `doctor/1` from `pot doctor --json` (this host's pot, for its report; pot 0.7.0). Their schemas and golden
+//! fixtures are copied into `tests/contracts/`. A tool too old to have a command gives `unknown` facts, never an
+//! error: its output is not the contract's, so the reason names the release that has it.
 //!
 //! The pins tool is `tuteur`, else `graft` (tuteur's name before 0.1.0), chosen once by `PATH`, not per checkout:
 //! tuteur 0.1.x reads graft's layout too (`.scions/`, graft's README marker, `graft.nix`, an input named `graft`),
 //! while graft does not know tuteur's. So tuteur answers for every checkout, and graft only stands in where tuteur
 //! is not installed. Facts name the tool that answered; the report's `tuteur` source covers both.
 
+mod doctor;
 mod pot;
+mod release;
 mod tuteur;
 
 use std::path::{Path, PathBuf};
@@ -24,7 +29,9 @@ use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
+pub use doctor::HostPot;
 pub use pot::Runs;
+pub use release::Release;
 pub use tuteur::Pins;
 
 use crate::context::Context;
@@ -71,6 +78,8 @@ struct PinsTool {
 }
 
 const NO_PINS_TOOL: &str = "tuteur not found on PATH";
+const NO_RELEASE_VERIFY: &str = "tuteur release verify gave no release/1 (tuteur 0.3.1 or later has it)";
+const GRAFT_NO_RELEASE: &str = "graft has no release verify (tuteur 0.3.1 or later has it)";
 
 pub struct Sources {
     pins: Option<PinsTool>,
@@ -154,6 +163,52 @@ impl Sources {
             .map_or(State::Ok, |reason| State::Failed(reason.clone()))
     }
 
+    /// A provider's release `tag` at `commit`, as `tuteur release verify -C CHECKOUT --json TAG` checks it. tuteur
+    /// prints the report whatever the result (exit 1 for a fail, 3 for an unknown), so the exit code is not read.
+    pub fn release(&self, ctx: &Context, checkout: &Path, tag: &str, commit: &str) -> Fact<Release> {
+        let tool = match &self.pins {
+            None => return Fact::unknown(NO_PINS_TOOL, release::SOURCE, ctx.now),
+            Some(t) if t.name != "tuteur" => {
+                return Fact::unknown(GRAFT_NO_RELEASE, release::SOURCE, ctx.now);
+            }
+            Some(t) => t,
+        };
+        let dir = checkout.to_string_lossy();
+        let out = output_of(
+            &tool.path,
+            &["release", "verify", "-C", &dir, "--json", tag],
+            None,
+        );
+        let result = out.and_then(|(stdout, first)| {
+            if stdout.iter().all(u8::is_ascii_whitespace) {
+                return Err(format!("{NO_RELEASE_VERIFY}: {first}"));
+            }
+            release::parse(&stdout, tag, commit).map_err(|e| format!("tuteur release verify --json: {e}"))
+        });
+        match result {
+            Ok(value) => Fact::known(value, release::SOURCE, ctx.now),
+            Err(reason) => Fact::unknown(reason, release::SOURCE, ctx.now),
+        }
+    }
+
+    /// The releases' state: absent with no tuteur, or when tuteur printed no release/1 for any release (a tuteur
+    /// older than 0.3.1); else ok, and each release it could not check is its own unknown fact.
+    pub fn release_state(&self, facts: &[&Fact<Release>]) -> State {
+        match &self.pins {
+            None => State::Absent(NO_PINS_TOOL.into()),
+            Some(t) if t.name != "tuteur" => State::Absent(GRAFT_NO_RELEASE.into()),
+            Some(_)
+                if !facts.is_empty()
+                    && facts
+                        .iter()
+                        .all(|f| f.value.as_ref().is_err_and(|r| r.starts_with(NO_RELEASE_VERIFY))) =>
+            {
+                State::Absent(facts[0].value.as_ref().err().cloned().unwrap_or_default())
+            }
+            Some(_) => State::Ok,
+        }
+    }
+
     /// The `runs` fact for a checkout: pot's runs whose workspace is this checkout.
     pub fn runs(&self, ctx: &Context, checkout: &Path) -> Fact<Runs> {
         match &self.pot {
@@ -178,6 +233,50 @@ impl Sources {
             pot,
         }
     }
+}
+
+/// This host's pot, from `pot doctor --json` (run from `/`, so no repository's kits are read). pot prints the
+/// document whether or not a row is marked (exit 0 or 1). No pot, or one older than 0.7.0, is `unknown`.
+pub fn host_pot(ctx: &Context) -> HostPot {
+    let at = crate::output::timestamp(ctx.now);
+    let Some(pot) = on_path("pot") else {
+        return HostPot::unknown("pot not found on PATH", at);
+    };
+    let result = output_of(&pot, &["doctor", "--json"], Some(Path::new("/"))).and_then(|(stdout, first)| {
+        if stdout.iter().all(u8::is_ascii_whitespace) {
+            return Err(format!(
+                "pot doctor --json gave no doctor/1 (pot 0.7.0 or later has it): {first}"
+            ));
+        }
+        doctor::parse(&stdout, at.clone()).map_err(|e| format!("pot doctor --json: {e}"))
+    });
+    result.unwrap_or_else(|reason| HostPot::unknown(reason, at))
+}
+
+/// Run a tool for a document it prints whatever its exit code: its stdout, and its first stderr line (for the
+/// reason, when stdout is empty).
+fn output_of(
+    program: &Path,
+    args: &[&str],
+    cwd: Option<&Path>,
+) -> std::result::Result<(Vec<u8>, String), String> {
+    let mut cmd = Command::new(program);
+    cmd.args(args).stdin(Stdio::null());
+    if let Some(dir) = cwd {
+        cmd.current_dir(dir);
+    }
+    let name = program
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+    let out = cmd
+        .output()
+        .map_err(|e| format!("{name} {} could not start: {e}", args[0]))?;
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    let first = stderr
+        .lines()
+        .find(|l| !l.trim().is_empty())
+        .map_or_else(|| format!("no output ({})", out.status), str::to_string);
+    Ok((out.stdout, first))
 }
 
 /// Run a tool and return its stdout, or why it failed.

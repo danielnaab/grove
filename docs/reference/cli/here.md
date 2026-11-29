@@ -3,6 +3,7 @@ status: draft
 sources:
   - grove design record (potting-shed, 2026-11-19-grove-design/design.md), §1 "grove here", §4 "Host reports", §8 G1
   - tests/fixtures/README.md, "The estate"
+  - pot's contracts/doctor-1.md (pot 0.7.0): `pot doctor --json`
 ---
 
 # grove here
@@ -42,7 +43,15 @@ grove: elsewhere: grove.toml has no hosts.elsewhere.after, so grove does not kno
 ## Reports
 
 `grove here --report` prints this host's report: the commit it activated of each config repository and the pins
-at that commit. It is always JSON. grove holds no keys and does not send it: the host signs it with
+at that commit, and this host's pot. It is always JSON.
+
+`pot` holds what `pot doctor --json` says (pot's `doctor/1`, from pot 0.7.0): the pot version the host's root was
+built with, the root, whether pot is on for this host (`active`: its launcher names that pot), whether `pot
+doctor` marks nothing (`ok`), the backend `pot CMD` runs under, and each backend the root offers, whether it works
+and whether the root selects it. With no pot on `PATH`, or a pot older than 0.7.0 (no `doctor --json`), `pot` is
+`unknown`, with the reason, and the report is still made. A report from grove 0.2.0 has no `pot`.
+
+grove holds no keys and does not send it: the host signs it with
 `ssh-keygen -Y sign -n grove-report` and copies the report and its `.sig` to the always-on host's
 `~/.local/state/grove/hosts/HOST.json` (see [setup](../../guides/setup.md#host-reports)).
 
@@ -57,6 +66,30 @@ $ grove here --report
   "command": "here",
   "host": "testhost",
   "observed_at": "[..]",
+  "pot": {
+    "version": "0.7.0",
+    "root": {
+      "name": "home-manager",
+      "manifest": "/nix/store/0c5x1d8l8qd2v6b0v7r8m4kq9l3n2y1a-pot-root-home-manager.json"
+    },
+    "active": true,
+    "ok": true,
+    "runs_under": "bubblewrap",
+    "backends": [
+      {
+        "name": "bubblewrap",
+        "works": true,
+        "selected": true
+      },
+      {
+        "name": "container",
+        "works": false,
+        "selected": false
+      }
+    ],
+    "source": "pot doctor --json",
+    "observed_at": "[..]"
+  },
   "configs": [
     {
       "repo": ".workstation",

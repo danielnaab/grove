@@ -270,3 +270,131 @@ fn rollout_and_here_change_nothing() {
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
+
+/// A tuteur that reads status/1 but predates `release verify` (0.3.0 and older): it exits 2 on the new command.
+fn tuteur_before_release_verify(world: &World) {
+    let status = world.root.join("stubs/status");
+    let cat = common::which("cat");
+    std::fs::remove_file(world.bin.join("tuteur")).unwrap();
+    world.stub(
+        "tuteur",
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = status ]; then exec {} \"{}/${{3##*/}}.json\"; fi\n\
+             echo \"tuteur: unknown command: $1\" >&2\nexit 2\n",
+            cat.display(),
+            status.display()
+        ),
+    );
+}
+
+#[test]
+fn a_tuteur_without_release_verify_leaves_releases_unknown_not_an_error() {
+    let world = World::estate();
+    tuteur_before_release_verify(&world);
+
+    let out = run(world.grove(&["rollout"]));
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(!out.stdout.contains("release:"), "{}", out.stdout);
+    assert!(
+        out.stdout.contains(
+            "? releases: tuteur release verify gave no release/1 (tuteur 0.3.1 or later has it): \
+             tuteur: unknown command: release"
+        ),
+        "{}",
+        out.stdout
+    );
+
+    let json = run(world.grove(&["rollout", "--json"])).json();
+    assert!(json["providers"][0].get("release").is_none());
+    assert_eq!(json["sources"]["release"]["state"], "absent");
+    assert_eq!(json["sources"]["tuteur"]["state"], "ok");
+}
+
+#[test]
+fn graft_has_no_release_verify() {
+    let world = World::estate();
+    std::fs::rename(world.bin.join("tuteur"), world.bin.join("graft")).unwrap();
+    let out = run(world.grove(&["rollout"]));
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stdout
+            .contains("? releases: graft has no release verify (tuteur 0.3.1 or later has it)"),
+        "{}",
+        out.stdout
+    );
+}
+
+#[test]
+fn a_release_tuteur_did_not_check_is_its_own_unknown() {
+    let world = World::estate();
+    release_tool_v0_3(&world);
+    let out = run(world.grove(&["rollout", "tool"]));
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    // the stub's report is about v0.2.0, so it is not v0.3.0's
+    assert!(
+        out.stdout
+            .contains("  ? release: tuteur release verify --json: tuteur checked v0.2.0 at "),
+        "{}",
+        out.stdout
+    );
+}
+
+#[test]
+fn a_pot_without_doctor_json_or_no_pot_is_unknown_in_the_report() {
+    let world = World::estate();
+    std::fs::remove_file(world.bin.join("pot")).unwrap();
+    world.stub(
+        "pot",
+        "#!/bin/sh\necho 'pot: unknown option --json' >&2\nexit 2\n",
+    );
+    let out = run(world.grove(&["here", "--report"]));
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    let pot = &out.json()["pot"];
+    assert_eq!(
+        pot["unknown"],
+        "pot doctor --json gave no doctor/1 (pot 0.7.0 or later has it): pot: unknown option --json"
+    );
+    assert_eq!(pot["source"], "pot doctor --json");
+    assert!(pot.get("version").is_none());
+
+    std::fs::remove_file(world.bin.join("pot")).unwrap();
+    let out = run(world.grove(&["here", "--report"]));
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert_eq!(out.json()["pot"]["unknown"], "pot not found on PATH");
+    let rollout = run(world.grove(&["rollout"]));
+    assert!(
+        rollout
+            .stdout
+            .contains("? host testhost: pot: pot not found on PATH"),
+        "{}",
+        rollout.stdout
+    );
+}
+
+#[test]
+fn pot_doctor_marking_a_row_still_gives_its_facts() {
+    let world = World::estate();
+    let off = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/contracts/doctor-1/off.json");
+    std::fs::remove_file(world.bin.join("pot")).unwrap();
+    world.stub(
+        "pot",
+        &format!(
+            "#!/bin/sh\n{} {}\nexit 1\n",
+            common::which("cat").display(),
+            off.display()
+        ),
+    );
+    let pot = &run(world.grove(&["here", "--report"])).json()["pot"];
+    assert_eq!(
+        (pot["active"].as_bool(), pot["ok"].as_bool()),
+        (Some(false), Some(false))
+    );
+    let rollout = run(world.grove(&["rollout"]));
+    assert!(
+        rollout
+            .stdout
+            .contains("host testhost: pot 0.7.0, off, runs under bubblewrap, pot doctor marks a row"),
+        "{}",
+        rollout.stdout
+    );
+}

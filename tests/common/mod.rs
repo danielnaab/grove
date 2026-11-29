@@ -22,12 +22,13 @@ impl World {
         World::build_with(&[])
     }
 
-    /// The world plus the estate (providers, consumers, host reports), with the fixture's `tuteur` stub and
-    /// `ssh-keygen` on grove's `PATH`.
+    /// The world plus the estate (providers, consumers, host reports), with the fixture's `tuteur` and `pot` stubs
+    /// and `ssh-keygen` on grove's `PATH`.
     pub fn estate() -> World {
         let world = World::build_with(&["estate"]);
         std::os::unix::fs::symlink(world.root.join("stubs/tuteur"), world.bin.join("tuteur"))
             .expect("tuteur stub");
+        std::os::unix::fs::symlink(world.root.join("stubs/pot"), world.bin.join("pot")).expect("pot stub");
         std::os::unix::fs::symlink(which("ssh-keygen"), world.bin.join("ssh-keygen"))
             .expect("ssh-keygen symlink");
         world

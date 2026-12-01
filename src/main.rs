@@ -24,6 +24,7 @@ mod exit;
 mod fact;
 mod forge;
 mod git;
+mod hide;
 mod hosts;
 mod inbox;
 mod log;
@@ -68,7 +69,10 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
         Command::Open { address, print } => commands::open::run(ctx, &address, print),
         Command::Rollout { provider } => commands::rollout::run(ctx, provider.as_deref()),
         Command::Here { report } => commands::here::run(ctx, report),
-        Command::Inbox { address } => commands::inbox::run(ctx, address.as_deref()),
+        Command::Inbox { address, all } => commands::inbox::run(ctx, address.as_deref(), all),
+        Command::Snooze { item, duration } => commands::hide::snooze(ctx, &item, &duration),
+        Command::Dismiss { item } => commands::hide::dismiss(ctx, &item),
+        Command::Unhide { item } => commands::hide::unhide(ctx, &item),
         Command::Show { item } => commands::show::run(ctx, &item),
         Command::Log { item, since } => commands::log::run(ctx, item.as_deref(), since.as_deref()),
         Command::Do {

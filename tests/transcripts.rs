@@ -34,6 +34,7 @@ fn read_only_transcripts() {
         .skip("docs/reference/cli/show.md")
         .skip("docs/reference/cli/do.md")
         .skip("docs/reference/cli/log.md")
+        .skip("docs/reference/cli/snooze.md")
         .run();
 }
 
@@ -55,6 +56,13 @@ fn do_transcripts() {
     let world = World::estate();
     cases(&world).case("docs/reference/cli/do.md").run();
     cases(&world).case("docs/reference/cli/log.md").run();
+}
+
+/// Snoozing writes hidden.json, so it gets an estate of its own.
+#[test]
+fn hide_transcripts() {
+    let world = World::estate();
+    cases(&world).case("docs/reference/cli/snooze.md").run();
 }
 
 #[test]

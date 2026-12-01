@@ -56,6 +56,8 @@ pub struct Item {
     pub runs_here: bool,
     pub why_not: Option<String>,
     pub next: Vec<Step>,
+    /// How the item is hidden (`grove snooze`, `grove dismiss`), when it is.
+    pub hidden: Option<crate::hide::Entry>,
     pub ends_when: &'static str,
 }
 
@@ -122,11 +124,38 @@ impl Sources {
     }
 }
 
+/// How many of the items are hidden, and how.
+#[derive(Debug, Default, Serialize)]
+pub struct HiddenCount {
+    pub snoozed: usize,
+    pub dismissed: usize,
+}
+
+impl HiddenCount {
+    fn of(items: &[Item]) -> HiddenCount {
+        let count = |how: &str| {
+            items
+                .iter()
+                .filter(|i| i.hidden.as_ref().is_some_and(|h| h.how == how))
+                .count()
+        };
+        HiddenCount {
+            snoozed: count("snooze"),
+            dismissed: count("dismiss"),
+        }
+    }
+
+    pub fn total(&self) -> usize {
+        self.snoozed + self.dismissed
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Inbox {
     pub host: String,
     pub observed_at: crate::observe::Time,
     pub items: Vec<Item>,
+    pub hidden: HiddenCount,
     pub summary: Summary,
     pub sources: Sources,
 }
@@ -137,6 +166,18 @@ impl Inbox {
     pub fn retain(&mut self, keep: impl Fn(&Item) -> bool) {
         self.items.retain(|i| keep(i));
         self.summary = Summary::of(&self.host, &self.items);
+        self.hidden = HiddenCount::of(&self.items);
+    }
+
+    /// Leave out the hidden items, still counting them in `hidden`.
+    pub fn drop_hidden(&mut self) {
+        self.items.retain(|i| i.hidden.is_none());
+        self.summary = Summary::of(&self.host, &self.items);
+    }
+
+    /// Items not hidden.
+    pub fn visible(&self) -> usize {
+        self.items.iter().filter(|i| i.hidden.is_none()).count()
     }
 
     /// One item by full id, or by a unique prefix (4 or more hex digits) of its handle.
@@ -190,19 +231,57 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     assign_shorts(&mut items);
     items.sort_by(|a, b| order(a).cmp(&order(b)));
 
+    let sources = Sources {
+        git,
+        tuteur,
+        pot,
+        hosts,
+    };
+    apply_hidden(ctx, &mut items, &sources);
+
     let summary = Summary::of(&ctx.host, &items);
     Ok(Inbox {
         host: ctx.host.clone(),
         observed_at: crate::observe::Time(ctx.now),
+        hidden: HiddenCount::of(&items),
         items,
         summary,
-        sources: Sources {
-            git,
-            tuteur,
-            pot,
-            hosts,
-        },
+        sources,
     })
+}
+
+/// Mark the hidden items, and drop the entries that are spent (best effort: hiding is only a preference).
+fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
+    let dir = ctx.state_dir();
+    let hidden = crate::hide::load(&dir);
+    for item in items.iter_mut() {
+        item.hidden = hidden
+            .items
+            .get(&item.id)
+            .filter(|e| e.hides(&item.rev, ctx.now))
+            .cloned();
+    }
+    let revs: BTreeMap<&str, &str> = items.iter().map(|i| (i.id.as_str(), i.rev.as_str())).collect();
+    let source_ok = |id: &str| {
+        let state = match id.split(':').next().unwrap_or_default() {
+            "git.unpushed" | "git.behind" | "git.dirty" => &sources.git,
+            "run" | "stop" => &sources.pot,
+            "pin" => &sources.tuteur,
+            "host" | "report" => &sources.hosts,
+            _ => return false,
+        };
+        *state == State::Ok
+    };
+    let spent = |id: &str, e: &crate::hide::Entry| {
+        crate::hide::spent(e, revs.get(id).copied(), source_ok(id), ctx.now)
+    };
+    if hidden.items.iter().any(|(id, e)| spent(id, e)) {
+        let _ = crate::hide::update(&dir, |h| {
+            let before = h.items.len();
+            h.items.retain(|id, e| !spent(id, e));
+            h.items.len() != before
+        });
+    }
 }
 
 /// Sort key: group order, then newest first (no time last), then id.
@@ -251,6 +330,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         runs_here: why_not.is_none(),
         why_not,
         next: d.next,
+        hidden: None,
         ends_when: d.ends_when,
     }
 }
@@ -373,6 +453,7 @@ mod tests {
             runs_here: true,
             why_not: None,
             next: Vec::new(),
+            hidden: None,
             ends_when: "",
         }
     }
@@ -396,6 +477,7 @@ mod tests {
             host: "h".into(),
             observed_at: crate::observe::Time(SystemTime::UNIX_EPOCH),
             items,
+            hidden: HiddenCount::default(),
             summary: Summary {
                 items: 2,
                 runs_here: 0,

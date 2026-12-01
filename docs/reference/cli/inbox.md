@@ -8,7 +8,7 @@ sources:
 
 # grove inbox
 
-`grove inbox [ADDRESS] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
+`grove inbox [ADDRESS] [--all] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
 it (`next`). The inbox is derived from facts each time it runs; nothing marks an item done. An item ends when the
 facts that produced it change (the branch is pushed, the run is fetched).
 
@@ -42,11 +42,12 @@ A config repository's pull and bump are not host items: its checkout already giv
 `pin.behind` for the same facts. Another host's steps are shown with `where` naming that host and never run
 here.
 
-Items are grouped (`runs`, `repos`, then `hosts`), newest first within a group. `grove inbox` runs nothing;
-[`grove do`](do.md) runs an item's steps.
+Items you [snoozed or dismissed](snooze.md) are left out and counted (`hidden` in JSON); `--all` lists them
+too, each with how it is hidden. Items are grouped (`runs`, `repos`, then `hosts`), newest first within a
+group. `grove inbox` runs nothing; [`grove do`](do.md) runs an item's steps.
 
-Exit codes: **10** when any item is listed (a person has to decide), **3** when a source could not be read (it
-wins over 10: the list may be missing items), 0 when nothing needs you.
+Exit codes: **10** when any item is visible (a person has to decide; hidden items do not count), **3** when a
+source could not be read (it wins over 10: the list may be missing items), 0 when nothing needs you.
 
 These transcripts run in the [estate](../../../tests/fixtures/README.md#the-estate), on host `testhost`, where
 the `pot` stub prints the fixture's runs and `tuteur` prints its pins. Short handles of items whose id holds a
@@ -211,6 +212,7 @@ $ grove inbox --json
           "class": "read"
         }
       ],
+      "hidden": null,
       "ends_when": "the run is fetched or discarded"
     },
 ...

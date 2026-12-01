@@ -62,6 +62,9 @@ pub enum Command {
     Inbox {
         /// Only items about these repositories: a name, owner/name, path, `.` or @group
         address: Option<String>,
+        /// List hidden (snoozed and dismissed) items too
+        #[arg(long)]
+        all: bool,
     },
     /// One inbox item in full: facts with sources, steps, class, where it may run
     Show {
@@ -82,6 +85,24 @@ pub enum Command {
         /// Without a terminal, run read and local steps (other classes never run without one)
         #[arg(long)]
         execute: bool,
+    },
+    /// Hide an item until a time (default 1d) or until it changes
+    Snooze {
+        /// An item's id, or a unique prefix (4 or more hex digits) of its handle
+        item: String,
+        /// Nh, Nd or Nw
+        #[arg(default_value = "1d")]
+        duration: String,
+    },
+    /// Hide an item until it changes
+    Dismiss {
+        /// An item's id, or a unique prefix (4 or more hex digits) of its handle
+        item: String,
+    },
+    /// Show a snoozed or dismissed item again
+    Unhide {
+        /// An item's id, or a unique prefix (4 or more hex digits) of its handle
+        item: String,
     },
     /// What grove do ran, newest first, from the action log
     Log {
@@ -123,6 +144,9 @@ impl Command {
             Command::Show { .. } => "show",
             Command::Do { .. } => "do",
             Command::Log { .. } => "log",
+            Command::Snooze { .. } => "snooze",
+            Command::Dismiss { .. } => "dismiss",
+            Command::Unhide { .. } => "unhide",
             Command::Config { .. } => "config check",
         }
     }

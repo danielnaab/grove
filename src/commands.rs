@@ -4,6 +4,7 @@
 pub mod config_check;
 pub mod do_;
 pub mod here;
+pub mod hide;
 pub mod inbox;
 pub mod log;
 pub mod ls;

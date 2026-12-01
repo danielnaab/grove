@@ -114,6 +114,7 @@ $ grove show stop:testhost:repo:git.example.org/daniel/alpha --json
         "class": "sign"
       }
     ],
+    "hidden": null,
     "ends_when": "a grant covers it, or a newer run of the workspace starts"
   }
 }

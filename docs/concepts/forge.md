@@ -1,5 +1,5 @@
 ---
-status: draft
+status: current
 sources:
   - "potting-shed: session record 2026-11-30, grove G2 revised, decisions 9 and 10 and Defaults (notebook/records/sessions/2026-11/2026-11-30-grove-dashboard.md)"
   - "potting-shed: grove enterprise model, revision 2, §1.3 (notebook/records/sessions/2026-11/2026-11-20-grove-enterprise/model.md)"
@@ -8,7 +8,8 @@ sources:
   - "Measurements on platform-vm, 2026-12-01: Forgejo 11.0.1 API (/api/v1/version, /swagger.v1.json) and GitHub REST and GraphQL, read-only GETs; method in §8"
   - "Forgejo docs v11.0, access token scopes (https://forgejo.org/docs/v11.0/user/token-scope/)"
   - "cargo tree and cargo deny 0.21.0 (grove's deny.toml) over ureq 3.5.2, attohttpc 0.30.1 and minreq 2.14.1, 2026-12-01"
-  - "Prior art, read only: assistant packages/asst/src/asst/adapters/forgejo.py and github.py"
+  - "Prior art, read only: asst's Forgejo and GitHub adapters"
+  - "Decisions: Daniel took every recommendation, 2026-12-01 (potting-shed: notebook/records/sessions/2026-12/2026-12-01-roadmap-streams.md)"
 ---
 
 # Forge reads: the read-only adapters (G2 design)
@@ -16,12 +17,13 @@ sources:
 grove reads forge facts itself: open pull requests, review requests and CI state, from Forgejo and GitHub, through
 a read-only adapter layer (2026-11-30 grill, decision 9). It never writes to a forge: merges, re-runs and comments
 are `next` commands of `fj`, `gh` and `asst land --plan`, confirmed by class and logged (decision 10). This note
-is the design the G2 v1 implementation builds from. The inbox note (`inbox.md`, in review as [grove#4](https://github.com/danielnaab/grove/pull/4)) turns the facts defined here into
+is the design the G2 v1 implementation builds from; its open questions were decided on 2026-12-01 (end of this
+note). The inbox note (`inbox.md`, in review as [grove#4](https://github.com/danielnaab/grove/pull/4)) turns the facts defined here into
 items; it owns item identity, actions and the TUI.
 
-What this note does not change: grove still never changes a repository, and still holds no secret. The one new
-thing it touches is a forge **read** credential, obtained by running a command Daniel names, held in memory for one
-refresh and never stored (§6, and the proposed rule text at the end).
+What this note does not change: grove's reads still never change a repository, and grove still stores no
+secret. The one new thing it touches is a forge **read** credential, obtained by running a command Daniel names,
+held in memory for one refresh and never stored (§6, and the AGENTS.md rule in §15).
 
 ## 1. What grove reads
 
@@ -107,7 +109,7 @@ says the same). API base `URL/api/v1`, header `Authorization: token …`.
   count is reached, as asst does.
 - **States:** `success`, `warning` → success; `pending` → pending; `failure`, `error` → failure;
   `total_count: 0` → none.
-- **Quirks asst found** (forgejo.py): `/repos/issues/search` ignores `created_by`, so authors are filtered by
+- **Quirks asst found** (its Forgejo adapter): `/repos/issues/search` ignores `created_by`, so authors are filtered by
   grove; `actions/tasks` ignores `limit` on its first page (grove does not use it); `/user` is out of reach of a
   token without `read:user`.
 - **No conditional requests.** None of the six endpoints I tried (`pulls`, `commits/main/status`, `tags`,
@@ -160,8 +162,8 @@ credential = ["gh", "auth", "token"]
 
 - **Mapping:** a repository belongs to a forge when its primary remote's host (from `forge::parse`) is the URL's
   host or one of `hosts`. Its slug is the remote's `owner/name`.
-- **Canonical identity:** `URL host/owner/name`, for example `git.example.org/daniel/assistant`, whatever host
-  the remote used. Today `grove ls` shows `https://platform-vm/daniel/assistant` for an SSH remote on
+- **Canonical identity:** `URL host/owner/name`, for example `git.example.org/daniel/notes`, whatever host
+  the remote used. Today `grove ls` shows `https://platform-vm/daniel/notes` for an SSH remote on
   `platform-vm:2222`, a page that does not exist. With `hosts`, `forge::parse`'s result is rewritten to the
   forge's URL, which fixes `grove ls`, `grove open` and the inbox's `pr:` and `ci:` ids at once.
 - **`aliases`** keep their meaning (other URLs that name a repository, for `grove rollout`). A repository whose
@@ -173,7 +175,7 @@ credential = ["gh", "auth", "token"]
   owner that carry another data class. (Decision 2.)
 - **The review-request search is filtered too:** on GitHub, `review-requested:@me` without `user:` returned 4
   open PRs, none in `danielnaab`'s repositories; with `user:danielnaab` it returned 0.
-- **Default branch:** from local git, `refs/remotes/origin/HEAD` (one repository's is `pelican`, and its
+- **Default branch:** from local git, `refs/remotes/origin/HEAD` (one repository's is not `main`, and its
   `commits/main/status` answered 404). When git has none, `GET /repos/{o}/{r}` once, cached a day.
 - **Production repositories** are read like the others: a forge read does not touch the checkout. A repository
   that must not be read at all goes in `skip`.
@@ -311,7 +313,7 @@ its state or forge helpers (§1.3, after the 11-19 `grove-read` leak).
 - **The credential stays on the host side.** pot's default hidden list already hides `~/.config/gh` from every
   run, so `gh auth token` fails inside one. `pot explain --json` on platform-vm (35 hidden paths) does **not**
   list `~/.local/state/grove` or `~/.local/share/forgejo-cli`. Proposed for the root (`~/.workstation`
-  `modules/pot.nix`, `hidden`, beside `~/.cache/forgejo-claude-token`): add both, and the file a dedicated grove
+  `modules/pot.nix`, `hidden`, beside the token paths it already hides): add both, and the file a dedicated grove
   token lives in. That is Daniel's change, in his workstation repository, not grove's.
 - **The cache holds no credential**, only facts. Hiding it keeps private PR titles and the shape of Daniel's
   estate out of agents' runs, which is what the model asks.
@@ -334,9 +336,9 @@ forgejo     31         5       1       1  4m ago
 github       8         3       0       0  4m ago (28 of 31 unchanged)
 
 repo         PR   head                  author    CI       
-assistant    #41  agent/forge-notes     gardener  pending  review requested
-assistant    —    main                  —         failure  check / test (push)
-workstation  #33  agent/tuteur-0.4.1    danielnaab success
+notes        #41  agent/forge-notes     bot       pending  review requested
+notes        —    main                  —         failure  check / test (push)
+grove        #33  agent/tuteur-0.4.1    danielnaab success
 2 forges, 39 repositories, 8 open PRs (1 waiting on you), 1 red default branch
 ```
 
@@ -355,7 +357,7 @@ workstation  #33  agent/tuteur-0.4.1    danielnaab success
       "refresh": { "value": "ok", "source": "forgejo", "observed_at": "2026-12-01T15:58:03Z" },
       "requests": { "total": 42, "not_modified": 0 },
       "review_requested": {
-        "value": [ { "repo": "git.example.org/daniel/assistant", "number": 41 } ],
+        "value": [ { "repo": "git.example.org/daniel/notes", "number": 41 } ],
         "source": "forgejo",
         "observed_at": "2026-12-01T15:58:02Z"
       }
@@ -372,11 +374,11 @@ workstation  #33  agent/tuteur-0.4.1    danielnaab success
   ],
   "repos": [
     {
-      "id": "git.example.org/daniel/assistant",
-      "name": "assistant",
+      "id": "git.example.org/daniel/notes",
+      "name": "notes",
       "forge": "forgejo",
-      "slug": "daniel/assistant",
-      "url": "https://git.example.org/daniel/assistant",
+      "slug": "daniel/notes",
+      "url": "https://git.example.org/daniel/notes",
       "default_branch": { "value": "main", "source": "git", "observed_at": "2026-12-01T16:02:11Z" },
       "ci": {
         "value": {
@@ -384,7 +386,7 @@ workstation  #33  agent/tuteur-0.4.1    danielnaab success
           "sha": "9f1c2e7d4b0a6c3e8f5d2a1b7c4e9f0a3d6b8c2e",
           "state": "failure",
           "contexts": [
-            { "name": "check / test (push)", "state": "failure", "url": "https://git.example.org/daniel/assistant/actions/runs/812" }
+            { "name": "check / test (push)", "state": "failure", "url": "https://git.example.org/daniel/notes/actions/runs/812" }
           ]
         },
         "source": "forgejo",
@@ -395,7 +397,7 @@ workstation  #33  agent/tuteur-0.4.1    danielnaab success
           {
             "number": 41,
             "title": "forge notes",
-            "author": "gardener",
+            "author": "bot",
             "head": "agent/forge-notes",
             "head_sha": "4b7e0c1d9a2f5e8b3c6d0a7f1e4b9c2d5a8e3f6b",
             "base": "main",
@@ -405,8 +407,8 @@ workstation  #33  agent/tuteur-0.4.1    danielnaab success
             "agent": true,
             "review_requested": true,
             "updated_at": "2026-12-01T15:40:19Z",
-            "url": "https://git.example.org/daniel/assistant/pulls/41",
-            "ci": { "state": "pending", "contexts": [ { "name": "check / test (pull_request)", "state": "pending", "url": "https://git.example.org/daniel/assistant/actions/runs/815" } ] }
+            "url": "https://git.example.org/daniel/notes/pulls/41",
+            "ci": { "state": "pending", "contexts": [ { "name": "check / test (pull_request)", "state": "pending", "url": "https://git.example.org/daniel/notes/actions/runs/815" } ] }
           }
         ],
         "source": "forgejo",
@@ -414,11 +416,11 @@ workstation  #33  agent/tuteur-0.4.1    danielnaab success
       }
     },
     {
-      "id": "github.com/danielnaab/workstation",
-      "name": ".workstation",
+      "id": "github.com/danielnaab/grove",
+      "name": "grove",
       "forge": "github",
-      "slug": "danielnaab/workstation",
-      "url": "https://github.com/danielnaab/workstation",
+      "slug": "danielnaab/grove",
+      "url": "https://github.com/danielnaab/grove",
       "default_branch": { "value": "main", "source": "git", "observed_at": "2026-12-01T16:02:11Z" },
       "ci": { "value": { "ref": "main", "sha": "3cb91de0f7a24c55e1d8b96a0c3f2e7d4a1b8c90", "state": "none", "contexts": [] }, "source": "github", "observed_at": "2026-12-01T15:58:04Z" },
       "pulls": { "unknown": "rate limited until 2026-12-01T16:40:00Z", "source": "github", "observed_at": "2026-12-01T15:58:04Z" }
@@ -428,7 +430,7 @@ workstation  #33  agent/tuteur-0.4.1    danielnaab success
 ```
 
 - `mine`: the author is `me`. `agent`: the head branch starts with `agent/` (the family's convention, whatever
-  the author: agents push as `gardener` on Forgejo and as Daniel on GitHub). `review_requested`: `me` is in
+  the author: agents push under an agent account on Forgejo and as Daniel on GitHub). `review_requested`: `me` is in
   `requested_reviewers`, or the review search found it.
 - `requests` counts this invocation's HTTP requests (0 when served from the cache), so a test or a person can see
   the cost.
@@ -450,10 +452,9 @@ the inbox note, its items are `forge.pr` and `forge.ci`. What it gets, per item:
 | `forge.pr` | each open PR where `mine`, `agent` or `review_requested`, and each review-search hit outside checked-out repositories | `forge`, `repo` (canonical id), `number`, `title`, `author`, `head`, `head_sha`, `base`, `draft`, `review_requested`, `mine`, `agent`, `ci.state`, `url`, `source`, `observed_at` |
 | `forge.ci` | each repository whose default-branch `ci.state` is `failure` | `forge`, `repo`, `branch`, `sha`, `state`, the failing contexts (name, URL), `source`, `observed_at` |
 
-- This matches the inbox note's assumed shape (`{forge, repo, kind, number?, branch?, head_sha, state,
-  review_requested?, author, url, source, observed_at}`), plus `mine`, `agent`, `draft` and the contexts.
-- **One change to the inbox note:** its `pr:FORGE/OWNER/NAME#N` and `ci:FORGE/OWNER/NAME@BRANCH` ids should use
-  the canonical identity of §5 (`git.example.org/daniel/assistant`), not `forge::parse`'s raw host, which is
+- The inbox note (grove#4, §1) consumes exactly these fields.
+- Its `pr:FORGE_HOST/OWNER/NAME#N`, `ci:FORGE_HOST/OWNER/NAME@BRANCH` and `release:FORGE_HOST/OWNER/NAME` ids use
+  the canonical identity of §5 (`git.example.org/daniel/notes`), not `forge::parse`'s raw host, which is
   `platform-vm` for SSH remotes on the LAN and would change if a remote's URL did. (Decision 6.)
 - `rev` inputs for the inbox: `head_sha`, `ci.state`, `review_requested`, `draft`.
 - Unknown forge facts produce no new items and end none: the inbox keeps the cached items with their ages.
@@ -547,64 +548,34 @@ These follow when the implementation lands, not in this note's PR:
 
 ### AGENTS.md changes (Daniel's)
 
-AGENTS.md is Daniel's to edit. Proposed replacements; the inbox note proposes text for the same rule, and the two
-agree (credential by command, in memory, never printed or stored; writes only as `next` commands). Merge them into
-one when both land.
+AGENTS.md is Daniel's to edit. This note's proposed text and the inbox note's are merged into one edit,
+[grove#6](https://github.com/danielnaab/grove/pull/6): a single "No stored secrets; forge reads only, by a credential
+command" rule (credential by command, in memory for one refresh, sent only to the forge's API over HTTPS, never
+printed, logged or cached; `GET` only; forge writes only as `next` commands of `fj`, `gh` and `asst land --plan`),
+no forge reads inside a pot run, the fake forge for tests, and ureq (`native-tls-no-default`) in the dependency
+sentence, added by the commit that first needs it.
 
-**Hard rules**, replace the "No secrets" bullet with:
+## Decisions (Daniel, 2026-12-01)
 
-> - **No stored secrets; forge reads only, by a credential command.** grove holds no keys, tokens or push rights,
->   and writes none to `grove.toml`, its state, its cache or its log. The one credential grove handles is a forge
->   read credential: for each refresh it runs the argv in `[forges.NAME] credential` (such as `["gh", "auth",
->   "token"]`), keeps the first line of its output in memory, sends it only in the `Authorization` header to that
->   forge's API over HTTPS, and never prints, logs or caches it. The forge client sends `GET` requests and
->   nothing else; forge writes exist only as `next` commands of their owners' tools (`fj`, `gh`, `asst land
->   --plan`). Without a credential, forge facts are `unknown` and everything else works. Inside a pot run
->   (`POT_POLICY` set) grove runs no credential command and reads no forge cache. `grove config check` rejects
->   values that look like secrets and never prints the value it rejected. Do not add any other feature that
->   needs a credential.
+Daniel took every recommendation.
 
-**Hard rules**, the tests bullet, append:
-
-> Forge tests use the fake forge server on `127.0.0.1` (`tests/support/fake_forge.rs`); no test reaches a real
-> forge.
-
-**Dev kit**, the dependency sentence (with whatever the inbox note adds):
-
-> Current runtime dependencies: clap, serde, serde_json, toml, glob, ureq (blocking HTTP for forge reads,
-> `native-tls-no-default`: no async runtime, and no license outside `deny.toml`'s list).
-
-## Decisions for Daniel
-
-1. **Forge credentials.** Recommend: a new Forgejo token with `read:repository`, `read:issue` and `read:user`
-   only, in a `0600` file that the pot root hides, named by `credential = ["cat", PATH]`; and `gh auth token` for
-   GitHub in v1, replaced by a fine-grained read-only token once one is shown to read check runs on the two
-   private repositories. Alternative: reuse what exists, `gh auth token` and fj's login (read out of fj's
-   `keys.json`, since fj has no command that prints it), which hands grove write and admin rights it never uses
-   and ties it to fj's file format.
-2. **Which owners grove reads.** Recommend: `owners` required per forge (`daniel`, `danielnaab`), plus `skip` for
-   repositories of those owners that carry work data, so other organizations' PRs never reach grove's cache or
-   an agent reading `grove forge --json`. Alternative: every checked-out repository on a configured forge (10
-   more GitHub repositories today, in other organizations).
-3. **Agents and forge facts.** Recommend: grove refuses forge reads inside a pot run (unknown, exit 0), and the
-   root hides `~/.local/state/grove` and fj's data directory; the lead reads `grove forge --json` only when it
-   runs on the host. Alternative: let runs read the cache (it holds no credential), which gives the lead forge
-   facts inside pot but contradicts the enterprise model's isolation rule.
-4. **Release view from git, not the forge.** Recommend: tags and "commits since the last tag" from local git
-   after `grove sync` (no API calls; what the inbox's `release.unreleased` already reads), and no forge reads of
-   tags, compare or branches without PRs in v1. Alternative: read tags and compare from the forge as the task
-   listed: about 2 more calls per repository per refresh (16 on GitHub, 62 on Forgejo), for facts the fetch
-   already has.
-5. **TUI refresh while open.** Recommend: refresh on start when stale and on `r`, and also every TTL (5 minutes)
-   while the TUI is open, in a background thread; measured cost 31 GitHub requests at worst, a handful with 304s.
-   Alternative: only on start and `r`, as the grill's defaults say, so nothing happens unasked and ages simply
-   grow.
-6. **Canonical forge identity.** Recommend: a `[forges.NAME] hosts` list maps remote hosts to the forge's URL,
-   and every id (`grove ls`'s forge page, the inbox's `pr:` and `ci:` ids) uses the URL's host
-   (`git.example.org/daniel/assistant`); the inbox note changes its ids to match. Alternative: keep
-   `forge::parse`'s raw host (`platform-vm/daniel/assistant` for LAN SSH remotes), which needs no config but
-   gives forge pages that do not exist and ids that change with a remote URL.
-7. **HTTP client.** Recommend: ureq 3 with `native-tls-no-default` (passes grove's cargo-deny policy unchanged;
-   OpenSSL on Linux, Security.framework on macOS). Alternatives: ureq with rustls and ring, adding ISC and
-   CDLA-Permissive-2.0 to `deny.toml`; or `curl` as a subprocess, with no new crate and a runtime dependency on
-   curl.
+1. **Forge credentials:** a new Forgejo token with `read:repository`, `read:issue` and `read:user` only, in a
+   `0600` file that the pot root hides, named by `credential = ["cat", PATH]`; and `gh auth token` for GitHub in
+   v1, replaced by a fine-grained read-only token once one is shown to read check runs on the private
+   repositories.
+2. **Which owners grove reads:** `owners` is required per forge, plus `skip` for repositories of those owners that
+   carry other data, so other organizations' PRs never reach grove's cache or an agent reading `grove forge
+   --json`.
+3. **Agents and forge facts:** grove refuses forge reads inside a pot run (unknown, exit 0), and the root hides
+   `~/.local/state/grove` and fj's data directory; the lead reads `grove forge --json` only when it runs on the
+   host.
+4. **Release view from git, not the forge:** tags and "commits since the last tag" come from local git after
+   `grove sync`; no forge reads of tags, compare or branches without PRs in v1.
+5. **TUI refresh while open:** on start when stale, on `r`, and every TTL (5 minutes) while the TUI is open, in a
+   background thread.
+6. **Canonical forge identity:** a `[forges.NAME] hosts` list maps remote hosts to the forge's URL, and every id
+   (`grove ls`'s forge page, the inbox's `pr:`, `ci:` and `release:` ids) uses the URL's host
+   (`git.example.org/daniel/notes`). The inbox note uses it (grove#4).
+7. **HTTP client:** ureq 3 with `native-tls-no-default` (passes grove's cargo-deny policy unchanged; OpenSSL on
+   Linux, Security.framework on macOS). The first implementation step confirms platform roots on both hosts with
+   one request each.

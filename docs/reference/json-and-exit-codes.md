@@ -2,6 +2,7 @@
 status: draft
 sources:
   - grove design record, "For agents" (quoted in the G0 brief, 2026-11-21)
+  - "G2 decisions (Daniel, 2026-12-01): docs/concepts/inbox.md (grove#4) §4 and decision 6"
 ---
 
 # JSON output and exit codes
@@ -13,9 +14,9 @@ sources:
 | 0 | ok. Facts from an absent tool (not on `PATH`) are `unknown`, and that alone is still 0 |
 | 1 | error: nothing useful was produced. This includes usage errors |
 | 3 | partial: the output is valid, but some sources were unreadable or some remotes failed |
-| 10 | needs you: a person has to decide. Reserved; no G0 command returns it |
+| 10 | needs you: a person has to decide. `grove inbox` when items are visible (3 wins over it); `grove do` without a terminal, declined, for another host, manual, or changing a production repository |
 
-grove never exits 125, which belongs to pot (design record, "For agents").
+grove never exits 125, which belongs to pot (design record, "For agents"). A step `grove do` runs that exits 125 makes `grove do` exit 1.
 
 ## JSON
 

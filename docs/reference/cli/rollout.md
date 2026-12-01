@@ -61,7 +61,7 @@ tool v0.2.0  ~/src/tool
     next on testhost: home-manager switch --flake ~/.workstation
 
 2 providers: 0 converged, 3 pins behind
-host mac: pot 0.6.0, on, runs under bubblewrap, as of [..]
+host mac: pot 0.6.0, on, runs under bubblewrap, pot doctor marks a row, as of [..]
 host testhost: pot 0.7.0, on, runs under bubblewrap
 ? host old-mac: report not verified: grove/allowed_signers has no key for old-mac, as of [..]
 
@@ -83,7 +83,7 @@ kit v1.1.0  ~/src/kit
   site      pattern kit  v1.1.0  current
 
 1 provider: 0 converged, 1 pin behind
-host mac: pot 0.6.0, on, runs under bubblewrap, as of [..]
+host mac: pot 0.6.0, on, runs under bubblewrap, pot doctor marks a row, as of [..]
 host testhost: pot 0.7.0, on, runs under bubblewrap
 ? host old-mac: report not verified: grove/allowed_signers has no key for old-mac, as of [..]
 
@@ -179,13 +179,20 @@ $ grove rollout kit --json
           "manifest": "/nix/store/0000000000000000000000000000000-pot-root-home-manager.json"
         },
         "active": true,
-        "ok": true,
+        "ok": false,
         "runs_under": "bubblewrap",
         "backends": [
           {
             "name": "seatbelt",
             "works": true,
             "selected": true
+          }
+        ],
+        "marks": [
+          {
+            "check": "bindings/credential/api.example",
+            "text": "credential api.example: file /Users/u/token (present, 0644: others can read it; chmod 600 it)",
+            "fix": "chmod 600 /Users/u/token"
           }
         ],
         "source": "pot doctor --json",

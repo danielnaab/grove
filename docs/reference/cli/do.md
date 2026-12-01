@@ -87,6 +87,28 @@ not run: host steps need a fresh y at a terminal, and never run without one
 
 ```
 
+A landing plan is signed only on a fresh `y` too. grove shows what it signs: the file, its SHA-256, whether it
+is the plan committed at `HEAD`, the namespace, the key's path (`git config user.signingkey`; grove never reads
+the key) and the plan's entries. Immediately before `ssh-keygen` runs, grove reads the file again and signs
+nothing (exit 1) unless it still has that SHA-256 and still equals its `HEAD` blob. The lander's dry run then
+verifies the new signature:
+
+```console
+$ grove do a161 --execute
+? 10
+plan.sign  a16105  plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01
+  on testhost, class sign
+  1  cd ~/records/landing/2026-11 && ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan 2026-11-30-tool-0.3.0.md
+  2  cd ~/records/landing/2026-11 && asst land --plan 2026-11-30-tool-0.3.0.md --dry-run --sign-tags --json
+  signs  ~/records/landing/2026-11/2026-11-30-tool-0.3.0.md
+         sha256 1267b33689860d6a572b9a29f6147db3c0890dde56f30941a360f5a142b3061c, the plan at HEAD
+         namespace landing-plan, key ~/keys/person.pub
+         merge git.example.org/daniel/tool#3 main -> aaaaaaaaaaaa
+         tag git.example.org/daniel/tool v9.9.9 at aaaaaaaaaaaa
+not run: sign steps need a fresh y at a terminal, and never run without one
+
+```
+
 Another host's item, and a manual one, are shown and never run:
 
 ```console

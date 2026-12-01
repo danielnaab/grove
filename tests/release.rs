@@ -1,0 +1,144 @@
+//! `release.unreleased` beyond the transcripts: the release conventions as facts, the version grove fills in, an
+//! open landing plan or a prepared branch, and no `release.prepare`.
+
+mod common;
+
+use common::{World, run};
+use serde_json::Value;
+
+const KIT: &str = "release:git.example.org/daniel/kit";
+
+fn item(world: &World) -> Option<Value> {
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == KIT)
+        .cloned()
+}
+
+#[test]
+fn kit_has_one_unreleased_commit_and_the_conventions_say_what_is_missing() {
+    let world = World::estate();
+    let kit = item(&world).expect("kit has an unreleased commit");
+    let facts = &kit["facts"];
+    assert_eq!(facts["latest"]["value"]["tag"], "v1.1.0");
+    assert_eq!(facts["unreleased"]["value"]["commits"], 1);
+    assert_eq!(
+        facts["conventions"]["value"]["unsigned_tags"],
+        serde_json::json!(["v1.2.0"])
+    );
+    assert_eq!(
+        facts["conventions"]["value"]["changelog"],
+        "no CHANGELOG.md at v1.1.0"
+    );
+    assert_eq!(facts["conventions"]["source"], "release conventions");
+    // v1.2.0 exists, unsigned: tags never move, so the version is the patch after it.
+    assert_eq!(facts["version"]["value"]["version"], "1.2.1");
+    assert!(
+        facts["verified"]["value"]
+            .as_str()
+            .unwrap()
+            .starts_with("pass (signed by fixture@person"),
+        "{facts:#}"
+    );
+    assert_eq!(facts["verified"]["source"], "tuteur release verify");
+    assert_eq!(kit["class"], "push");
+    assert_eq!(kit["repo"], "git.example.org/daniel/kit");
+
+    // No release for tool: nothing after v0.2.0.
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    assert!(
+        !json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["id"] == "release:git.example.org/daniel/tool")
+    );
+}
+
+#[test]
+fn a_changelog_section_names_the_version() {
+    let world = World::estate();
+    let seed = world.root.join("seed-kit");
+    world.git(&world.root, &["clone", "-q", "remotes/kit.git", "seed-kit"]);
+    std::fs::write(
+        seed.join("CHANGELOG.md"),
+        "# Changelog\n\n## v1.3.0 - 2026-12-01\n\n- a change\n\n## v1.1.0\n",
+    )
+    .unwrap();
+    world.git(&seed, &["add", "CHANGELOG.md"]);
+    world.git(&seed, &["commit", "-q", "-m", "kit: changelog"]);
+    world.git(&seed, &["push", "-q", "origin", "main"]);
+    world.git(&world.src("kit"), &["fetch", "-q", "origin"]);
+
+    let kit = item(&world).unwrap();
+    assert_eq!(kit["facts"]["unreleased"]["value"]["commits"], 2);
+    assert_eq!(kit["facts"]["version"]["value"]["version"], "1.3.0");
+    assert_eq!(
+        kit["next"][0]["argv"],
+        serde_json::json!([
+            "pot",
+            "dispatch",
+            "release-prepare",
+            "--",
+            "git.example.org/daniel/kit",
+            "1.3.0"
+        ])
+    );
+}
+
+#[test]
+fn an_open_plan_for_it_ends_the_item() {
+    let world = World::estate();
+    let records = world.home.join("records");
+    let plan = records.join("landing/2026-11/2026-11-30-tool-0.3.0.md");
+    let text = std::fs::read_to_string(&plan)
+        .unwrap()
+        .replace("git.example.org/daniel/tool", "git.example.org/daniel/kit");
+    std::fs::write(&plan, text).unwrap();
+    world.git(&records, &["commit", "-q", "-am", "a plan for kit"]);
+    assert!(item(&world).is_none());
+}
+
+#[test]
+fn a_prepared_branch_makes_the_step_manual() {
+    let world = World::estate();
+    let kit = world.src("kit");
+    let head = world.git(&kit, &["rev-parse", "origin/main"]);
+    world.git(
+        &kit,
+        &[
+            "update-ref",
+            "refs/remotes/origin/agent/release-1.2.1",
+            head.trim(),
+        ],
+    );
+    let item = item(&world).unwrap();
+    assert_eq!(item["class"], "manual");
+    assert_eq!(
+        item["next"][0]["manual"],
+        "origin/agent/release-1.2.1 is prepared: ask the lead for its landing plan"
+    );
+}
+
+#[test]
+fn without_release_prepare_the_step_is_manual() {
+    let world = World::estate();
+    let ws = world.home.join(".workstation");
+    let toml = ws.join("grove/grove.toml");
+    let text = std::fs::read_to_string(&toml).unwrap();
+    let text: String = text
+        .lines()
+        .filter(|l| !l.starts_with("prepare = "))
+        .fold(String::new(), |all, l| all + l + "\n");
+    std::fs::write(&toml, text).unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "no release.prepare"]);
+    let item = item(&world).unwrap();
+    assert_eq!(item["class"], "manual");
+    assert_eq!(
+        item["next"][0]["manual"],
+        "prepare kit 1.2.1 by hand, or set [release] prepare in grove.toml"
+    );
+}

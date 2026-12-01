@@ -28,7 +28,7 @@ use crate::step::{Class, Step};
 /// A report older than this is an item: the host may have moved since.
 const STALE: Duration = Duration::from_secs(2 * 24 * 3600);
 
-pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
+pub fn items(ctx: &Context, setup: &Setup, reports: &[Host]) -> (Vec<Draft>, State) {
     let mut drafts = Vec::new();
     let mut state = State::Ok;
     let mut fail = |reason: String| {
@@ -70,7 +70,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
         }
     }
 
-    for host in hosts::reports(ctx) {
+    for host in reports {
         if host.unreadable {
             fail(format!(
                 "host {}: {}",
@@ -79,7 +79,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
             ));
             continue;
         }
-        drafts.extend(report_item(ctx, &host));
+        drafts.extend(report_item(ctx, host));
         let Some(configs) = host.configs.get() else {
             continue;
         };
@@ -168,6 +168,7 @@ impl Switch<'_> {
                 Class::Host,
             )],
             blocked,
+            signs: None,
             ends_when: "the host activated HEAD",
         })
     }
@@ -209,6 +210,7 @@ fn report_item(ctx: &Context, host: &Host) -> Option<Draft> {
             host.name
         ))],
         blocked: None,
+        signs: None,
         ends_when: "a verified report from the last 2 days",
     })
 }

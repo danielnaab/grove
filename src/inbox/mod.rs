@@ -1,7 +1,9 @@
 //! The inbox: what needs a person, as items derived from facts each time (`docs/concepts/inbox.md`).
 //!
 //! Producers turn facts into items, one module per source: `git` (unpushed, behind, dirty), `runs` (pot runs in
-//! review, stops), `pins` (pins behind their provider's latest release) and `hosts` (switches, stale reports).
+//! review, stops), `pins` (pins behind their provider's latest release), `hosts` (switches, stale reports) and
+//! `doctor` (rows pot doctor marks, here and in reports), `plans` (landing plans to sign or land) and `release`
+//! (providers with unreleased commits).
 //! Nothing is stored: an item that the producers no longer emit has ended.
 //!
 //! - `id` says what an item is about (`KIND:HOST:…`), never its state, so it is stable across refreshes.
@@ -12,9 +14,12 @@
 //! Local sources and host reports (forge items come later). Collecting reads only; it marks hidden items and drops
 //! spent entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
 
+mod doctor;
 mod git;
 mod hosts;
 mod pins;
+mod plans;
+mod release;
 mod runs;
 
 use std::collections::BTreeMap;
@@ -57,6 +62,9 @@ pub struct Item {
     pub runs_here: bool,
     pub why_not: Option<String>,
     pub next: Vec<Step>,
+    /// What a signing step signs, shown before it runs (and what a landing signs: `tags`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signs: Option<Signs>,
     /// How the item is hidden (`grove snooze`, `grove dismiss`), when it is.
     pub hidden: Option<crate::hide::Entry>,
     pub ends_when: &'static str,
@@ -79,7 +87,27 @@ pub struct Draft {
     pub next: Vec<Step>,
     /// Why no step may run here, when the producer knows (a production repository).
     pub blocked: Option<String>,
+    pub signs: Option<Signs>,
     pub ends_when: &'static str,
+}
+
+/// What a signing step signs (inbox note §3): the file and its SHA-256 as observed, whether it is byte-identical
+/// to its checkout's `HEAD` blob, the namespace and the key's path, and what the file asks for. `grove do` signs
+/// only when the file still has this digest and still equals `HEAD`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Signs {
+    pub file: std::path::PathBuf,
+    pub sha256: String,
+    pub matches_head: bool,
+    pub namespace: &'static str,
+    /// From `git config user.signingkey`; null when it is not a key's path (the step is then manual).
+    pub key: Option<std::path::PathBuf>,
+    /// A plan's entries, as the lander renders them.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub entries: Vec<String>,
+    /// The tags a landing signs: `TAG at SHA`.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
 }
 
 impl Draft {
@@ -115,13 +143,24 @@ pub struct Sources {
     pub pot: State,
     /// This host's activated commits and other hosts' reports.
     pub hosts: State,
+    /// This host's `pot doctor --json` (other hosts' come with their reports).
+    pub doctor: State,
+    /// Landing plans under `release.plans`.
+    pub landing: State,
 }
 
 impl Sources {
     pub fn partial(&self) -> bool {
-        [&self.git, &self.tuteur, &self.pot, &self.hosts]
-            .into_iter()
-            .any(|s| matches!(s, State::Failed(_)))
+        [
+            &self.git,
+            &self.tuteur,
+            &self.pot,
+            &self.hosts,
+            &self.doctor,
+            &self.landing,
+        ]
+        .into_iter()
+        .any(|s| matches!(s, State::Failed(_)))
     }
 }
 
@@ -224,8 +263,14 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     drafts.extend(run_drafts);
     let (pin_drafts, tuteur) = pins::items(ctx, setup)?;
     drafts.extend(pin_drafts);
-    let (host_drafts, hosts) = hosts::items(ctx, setup);
+    let reports = crate::hosts::reports(ctx);
+    let (host_drafts, hosts) = hosts::items(ctx, setup, &reports);
     drafts.extend(host_drafts);
+    let (doctor_drafts, doctor) = doctor::items(ctx, &reports);
+    drafts.extend(doctor_drafts);
+    let (plans, landing) = plans::load(ctx, setup);
+    drafts.extend(plans::items(ctx, &plans));
+    drafts.extend(release::items(ctx, setup, &sources, &plans)?);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
     let mut items: Vec<Item> = drafts.into_iter().map(|d| finish(ctx, d, inside_pot)).collect();
@@ -237,6 +282,8 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
         tuteur,
         pot,
         hosts,
+        doctor,
+        landing,
     };
     apply_hidden(ctx, &mut items, &sources);
 
@@ -269,6 +316,9 @@ fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
             "run" | "stop" => &sources.pot,
             "pin" => &sources.tuteur,
             "host" | "report" => &sources.hosts,
+            "doctor" => return sources.doctor == State::Ok && sources.hosts == State::Ok,
+            "plan" => &sources.landing,
+            "release" => return sources.git == State::Ok && sources.landing == State::Ok,
             _ => return false,
         };
         *state == State::Ok
@@ -331,19 +381,28 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         runs_here: why_not.is_none(),
         why_not,
         next: d.next,
+        signs: d.signs,
         hidden: None,
         ends_when: d.ends_when,
     }
 }
 
-/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`.
+/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`,
+/// `doctor:HOST`; and `plan` and `release`, whose ids are the same on every host.
 fn prefix(kind: &str, host: &str) -> String {
+    if kind.starts_with("plan.") {
+        return "plan".into();
+    }
+    if kind == "release.unreleased" {
+        return "release".into();
+    }
     let short = match kind {
         "run.review" => "run",
         "run.stopped" => "stop",
         "pin.behind" => "pin",
         "host.step" => "host",
         "host.report" => "report",
+        "pot.doctor" => "doctor",
         other => other,
     };
     format!("{short}:{host}")
@@ -416,6 +475,33 @@ pub fn tilde_text(ctx: &Context, text: &str) -> String {
     text.replace(&format!("{home}/"), "~/")
 }
 
+/// What a signing step signs, for people: the lines `grove do`, its prompt and `grove show` print under `signs`.
+pub fn signs_lines(ctx: &Context, signs: &Signs) -> Vec<String> {
+    let mut lines = vec![
+        ctx.tilde(&signs.file),
+        format!(
+            "sha256 {}, {}",
+            signs.sha256,
+            if signs.matches_head {
+                "the plan at HEAD"
+            } else {
+                "NOT the plan at HEAD"
+            }
+        ),
+        format!(
+            "namespace {}, key {}",
+            signs.namespace,
+            signs
+                .key
+                .as_deref()
+                .map_or_else(|| "unknown (git config user.signingkey)".into(), |k| ctx.tilde(k))
+        ),
+    ];
+    lines.extend(signs.entries.iter().cloned());
+    lines.extend(signs.tags.iter().map(|t| format!("tag {t}")));
+    lines
+}
+
 /// A step for people.
 pub fn shown_step(ctx: &Context, step: &Step) -> String {
     tilde_text(ctx, &step.display(|p: &Path| ctx.tilde(p)))
@@ -454,6 +540,7 @@ mod tests {
             runs_here: true,
             why_not: None,
             next: Vec::new(),
+            signs: None,
             hidden: None,
             ends_when: "",
         }
@@ -489,6 +576,8 @@ mod tests {
                 tuteur: State::Ok,
                 pot: State::Ok,
                 hosts: State::Ok,
+                doctor: State::Ok,
+                landing: State::Ok,
             },
         };
         assert_eq!(inbox.find("git.dirty:h:/y").unwrap().id, "git.dirty:h:/y");

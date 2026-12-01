@@ -156,6 +156,7 @@ fn branch_item(c: &Checkout, branch: &str, status: &Status) -> Option<Draft> {
         facts,
         next: vec![next],
         blocked: c.blocked.clone(),
+        signs: None,
         ends_when,
     })
 }
@@ -179,6 +180,7 @@ fn dirty(c: &Checkout, status: &Status) -> Draft {
         facts,
         next: Vec::new(),
         blocked: None,
+        signs: None,
         ends_when: "the tree is clean",
     }
 }

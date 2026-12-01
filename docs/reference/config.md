@@ -2,6 +2,7 @@
 status: draft
 sources:
   - grove design record, "Config" (quoted in the G0 brief, 2026-11-21)
+  - grove inbox note (docs/concepts/inbox.md), Decisions 3 and 5 (Daniel, 2026-12-01): release.prepare, release.plans
 ---
 
 # grove.toml
@@ -18,6 +19,8 @@ from the working tree. Unknown keys are errors.
 | `hosts.HOST.production` | list of addresses | on host HOST, these repositories are observed only and never fetched. HOST is the machine's hostname (`GROVE_HOST` overrides it) |
 | `hosts.HOST.after.ADDRESS` | string (a command) | ADDRESS configures HOST, and the command activates it there. `grove here` and `grove rollout` print it when HOST is behind |
 | `aliases.ADDRESS` | list of URLs | other URLs that name the repository at ADDRESS (a mirror), so pins of them match it in `grove rollout` |
+| `release.prepare` | list of strings (an argv) | what prepares a release of a repository with unreleased commits: the `next` of its `release.unreleased` item, class `push`, run in its checkout. grove fills `{repo}` (its identity, `host/owner/name`), `{path}` (its checkout) and `{version}` (`X.Y.Z`, see [inbox](cli/inbox.md)). Without it, that item's step is manual |
+| `release.plans` | string (a directory, `~` allowed) | where landing plans (`landing-plan/1`) live, inside a git checkout; grove reads them from that checkout's `HEAD` tree, and their `.sig` and `.outcome.json` beside them |
 
 Beside grove.toml, `grove/allowed_signers` (an `ssh-keygen` allowed signers file, read from `HEAD`) lists the
 keys that sign host reports, one principal per host name, namespace `grove-report`

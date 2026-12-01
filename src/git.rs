@@ -330,6 +330,61 @@ pub fn tags(dir: &Path) -> Result<Vec<Tag>> {
         .collect())
 }
 
+/// How many commits `rev-list --count RANGE` counts; `None` when git cannot read the range.
+pub fn count(dir: &Path, range: &str) -> Result<Option<u64>> {
+    Ok(read(dir, &["rev-list", "--count", range, "--"])?.and_then(|out| out.trim().parse().ok()))
+}
+
+/// The refs matching `pattern` (`refs/remotes/origin/agent/release-*`), shortened (`origin/agent/release-1.2.0`).
+pub fn refs(dir: &Path, pattern: &str) -> Result<Vec<String>> {
+    Ok(
+        read(dir, &["for-each-ref", "--format=%(refname:short)", pattern])?
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
+/// The top of the checkout `dir` is in (`None` outside one).
+pub fn toplevel(dir: &Path) -> Result<Option<PathBuf>> {
+    Ok(
+        read(dir, &["rev-parse", "--path-format=absolute", "--show-toplevel"])?
+            .map(|out| canonical(Path::new(out.trim()))),
+    )
+}
+
+/// The files under `prefix` (a path relative to the checkout's top) in the tree of `rev`, as paths from the top.
+pub fn ls_tree(top: &Path, rev: &str, prefix: &Path) -> Result<Vec<String>> {
+    let prefix = prefix.to_string_lossy();
+    let mut args = vec!["ls-tree", "-r", "--name-only", "-z", rev, "--"];
+    if !prefix.is_empty() {
+        args.push(&prefix);
+    }
+    Ok(read(top, &args)?
+        .unwrap_or_default()
+        .split('\0')
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect())
+}
+
+/// The exact bytes of `path` at `rev` (`git cat-file blob REV:PATH`), or `None` when it is not there.
+pub fn blob(top: &Path, rev: &str, path: &str) -> Result<Option<Vec<u8>>> {
+    let mut cmd = git(top);
+    cmd.args(["cat-file", "blob", &format!("{rev}:{path}")]);
+    let out = run(cmd)?;
+    Ok(out.status.success().then_some(out.stdout))
+}
+
+/// A config value as git resolves it outside any repository (system, global, and the environment's), run from
+/// `/`, so no repository's own config can redirect it. `None` when unset.
+pub fn config_get(key: &str) -> Result<Option<String>> {
+    Ok(read(Path::new("/"), &["config", "--get", key])?
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty()))
+}
+
 /// Does the working tree's `path` differ from HEAD?
 pub fn differs_from_head(dir: &Path, path: &str) -> Result<bool> {
     let mut cmd = git(dir);

@@ -67,6 +67,11 @@ fn print_human(ctx: &Context, item: &Item) {
         };
         about.row([label, inbox::shown_step(ctx, step)]);
     }
+    if let Some(signs) = &item.signs {
+        for (n, line) in inbox::signs_lines(ctx, signs).into_iter().enumerate() {
+            about.row([if n == 0 { "signs" } else { "" }.to_string(), line]);
+        }
+    }
     if let Some(hidden) = &item.hidden {
         about.row(["hidden".to_string(), hidden.display()]);
     }

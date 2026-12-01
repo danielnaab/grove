@@ -28,15 +28,17 @@ fixed authors and dates, so commit IDs never change (the config commit is `448eb
 
 | | |
 |---|---|
-| `~/src/kit` | provider: signed tags `v1.0.0`, `v1.1.0`; `v1.2.0` is unsigned, so not a release |
+| `~/src/kit` | provider: signed tags `v1.0.0`, `v1.1.0`; `v1.2.0` is unsigned, so not a release: one unreleased commit (`release.unreleased`), no `CHANGELOG.md` |
 | `~/src/tool` | provider: signed tags `v0.1.0`, `v0.2.0` |
 | `~/src/app` | pins kit `v1.0.0` (status/1): behind |
 | `~/src/site` | pins kit `v1.1.0` through a mirror URL that `aliases.kit` names, and a pattern from a repository grove has no checkout of |
-| `~/.workstation` | scanned; `flake.lock` pins tool `v0.1.0`, then `v0.2.0` at `HEAD`; `hosts.testhost.after` and `hosts.mac.after` name it; `grove/allowed_signers` holds mac's key |
+| `~/.workstation` | scanned; `flake.lock` pins tool `v0.1.0`, then `v0.2.0` at `HEAD`; `hosts.testhost.after` and `hosts.mac.after` name it; `[release]` sets `prepare` and `plans`; `grove/allowed_signers` holds mac's key |
 | `~/.config/grove/activated/.workstation` | testhost activated the older commit, so it owes a switch |
-| `~/.local/state/grove/hosts/` | `mac.json`, signed by mac's key (mac activated the older commit, so it owes a switch; its report carries its pot), and `old-mac.json`, unsigned (grove 0.2.0's shape, no pot) |
+| `~/.local/state/grove/hosts/` | `mac.json`, signed by mac's key (mac activated the older commit, so it owes a switch; its report carries its pot, with one row pot doctor marks), and `old-mac.json`, unsigned (grove 0.2.0's shape, no pot) |
 | `stubs/tuteur` | prints `stubs/status/NAME.json` for `tuteur status -C .../NAME --json`, and `stubs/release/NAME.json` (release/1) for `tuteur release verify -C .../NAME --json TAG`: kit's `v1.1.0` passes, tool's `v0.2.0` is unknown |
 | `stubs/pot` | prints doctor/1's `on.json` (`tests/contracts/doctor-1/`) for `pot doctor --json`, and `stubs/runs.json` (runs/1) for `pot runs --json`; it parses its arguments as pot does (a flag before or after the subcommand; anything else exits 2) |
+| `~/records/landing/2026-11/` | landing plans (`release.plans`), committed: `2026-11-30-tool-0.3.0` unsigned (`plan.sign`); `2026-11-29-site-1.0.1` signed, its outcome stopped at the tag (`plan.land`); `2026-11-20-app` signed and landed (no item); `2026-11-01-alpha` expired, never signed (`plan.land`, manual); `index.md` is not a plan |
+| `~/keys/person`, `~/.gitconfig` | a throwaway key made on each run, which signs the signed plans; `~/.gitconfig` names `~/keys/person.pub` as `user.signingkey` (`gpg.format = ssh`). The tests point `GIT_CONFIG_GLOBAL` at it |
 | `stubs/runs.json` | pot's runs on testhost: `a1b2` in review in beta (2 commits, 1 unsigned); stops `c3d4` and then `e5f6` in alpha (one item: the newer supersedes the older); `0a0b` stopped in gamma but granted since; `1c1d` stopped in kit, then `2e2f` exited there; `3a3b` running in tool |
 
 Keys are made with `ssh-keygen` on each run, so the estate's `~/.workstation` commit IDs change between runs.
@@ -54,7 +56,7 @@ bare repository. So `grove open` sees a forge URL, and `grove sync` fetches offl
    `sync.md`, which fetches and changes remote-tracking refs.
 2. Run grove with this environment: `HOME=<world>/home`, `GROVE_HOST=testhost`, `PATH` holding only a
    symlink to `git` (so `tuteur`, `graft`, `pot` and `xdg-open` are absent), `BROWSER=`, `NO_COLOR=1`, `TZ=UTC`,
-   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null`, and `XDG_STATE_HOME` inside the world. trycmd
+   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=<world>/home/.gitconfig` (absent outside the estate), `GIT_CONFIG_COUNT=0` and an empty `GIT_CONFIG_PARAMETERS`, and `XDG_STATE_HOME` inside the world. trycmd
    inherits the test's environment otherwise, so every variable that could reach outside the world is set.
 3. Register the `[HOME]` substitution and run `trycmd` over `docs/reference/cli/*.md`. Each `NAME.in/`
    directory next to a transcript (for example `config-check.in/`) is copied into a sandbox and becomes the

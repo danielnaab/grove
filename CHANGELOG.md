@@ -33,6 +33,29 @@ G2 v1, slice 2: acting on items, hiding them, and host items.
 - `grove inbox ADDRESS`: only the items about the repositories an address names.
 - The contract fixtures and the setup guide use neutral names.
 
+G2 v1, slice 3: release and landing-plan items, signing, pot doctor items.
+
+- `release.unreleased`: a provider whose `origin/main` has commits after its latest signed `vX.Y.Z`, and that no
+  open landing plan names. Its facts are the release conventions (the `CHANGELOG.md` section at the tag, unsigned
+  version tags, `release.json`'s version file), tuteur's `release verify` of the latest release (release/1), the
+  prepared `agent/release-*` branches and the version to prepare. Next: `[release] prepare` from grove.toml with
+  `{repo}`, `{path}` and `{version}` filled in (class `push`); without it, or with a release branch prepared,
+  manual.
+- Landing plans (asst's `landing-plan/1`) under `[release] plans`, read from that checkout's `HEAD` tree, with
+  their `.sig` and the lander's `.outcome.json`: `plan.sign` (`ssh-keygen -Y sign -f KEY -n landing-plan ID.md`,
+  class `sign`, then the lander's preflight `asst land --plan ID.md --dry-run --sign-tags --json`) and
+  `plan.land` (`asst land --plan ID.md --sign-tags`, class `merge`; an expired plan is manual). KEY is
+  `git config user.signingkey`'s path. The inbox's `sources` gain `landing`.
+- The sign class: items carry `signs` (the file, its SHA-256, whether it is its `HEAD` blob, namespace, key path,
+  the plan's entries or the tags a landing signs), shown by `grove show`, `grove do` and its prompt. A plan that
+  differs from `HEAD` is not signed here; immediately before signing, `grove do` reads the file again and signs
+  nothing (exit 1) unless it still has the SHA-256 shown and still equals `HEAD`.
+- `pot.doctor`: one item per row `pot doctor` marks, on this host (`pot doctor --json`) and in each host report
+  (reports now carry the marked rows, `pot.marks`). All manual: pot's `fix`, or "pot doctor". A binding with no
+  file (an ssh agent) depends on the shell pot doctor ran in, and its item says so. The inbox's `sources` gain
+  `doctor`.
+- `grove.toml`: `[release] prepare` (an argv) and `[release] plans` (a directory).
+
 ## 0.3.0
 
 grove reads two new contracts: tuteur's `release/1` and pot's `doctor/1`.

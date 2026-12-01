@@ -5,7 +5,9 @@
 //! - Schema `version = 1`: `[discover] scan` / `ignore` (globs, `~` expanded), `[tags] NAME = [ADDRESS, ...]`,
 //!   `[hosts.HOST] production = [ADDRESS, ...]`, `[hosts.HOST.after] ADDRESS = "COMMAND"` (the repositories that
 //!   configure HOST and the command that activates each), `[aliases] ADDRESS = [URL, ...]` (other URLs that name
-//!   a repository, such as a mirror). Unknown keys are errors that name the key and its line.
+//!   a repository, such as a mirror), `[release] prepare = [ARGV]` (what prepares a release, with `{repo}`, `{path}`
+//!   and `{version}` filled in; Decision 3 of the inbox note) and `[release] plans = "DIR"` (where landing plans
+//!   live, in a checkout; Decision 5). Unknown keys are errors that name the key and its line.
 //! - Every value keeps its line, so `config check` can say which file and line set it.
 //! - Order: TOML syntax, then the secret scan (`secrets`), then the schema. A secret is reported even inside an
 //!   unknown key, and its value is never printed.
@@ -26,6 +28,9 @@ pub const DEFAULT_SCAN: &[&str] = &["~/src/*", "~/src/worktrees/*/*"];
 const DERIVED_GROUPS: &[&str] = &["behind", "dirty", "unpushed"];
 /// Where grove.toml lives inside the config repository.
 pub const REPO_PATH: &str = "grove/grove.toml";
+/// What grove fills in `release.prepare`: the repository's identity (`host/owner/name`), its checkout's path, and
+/// the version to prepare (`X.Y.Z`).
+pub const PLACEHOLDERS: &[&str] = &["{repo}", "{path}", "{version}"];
 
 /// Where the config came from.
 #[derive(Debug, Clone)]
@@ -80,6 +85,10 @@ pub struct Config {
     pub after: Vec<After>,
     /// `aliases.ADDRESS`: URLs that also name the repository at ADDRESS.
     pub aliases: Vec<Named>,
+    /// `release.prepare`: the argv that prepares a release, with placeholders (`PLACEHOLDERS`).
+    pub prepare: Option<Vec<String>>,
+    /// `release.plans`: the directory landing plans live in, as written (`~` not expanded).
+    pub plans: Option<String>,
     /// Every value, in file order, for `config check`.
     pub entries: Vec<Entry>,
 }
@@ -133,6 +142,8 @@ impl Config {
             production: Vec::new(),
             after: Vec::new(),
             aliases: Vec::new(),
+            prepare: None,
+            plans: None,
             entries: Vec::new(),
         }
     }
@@ -376,11 +387,12 @@ impl Schema<'_> {
                 }
                 "hosts" => self.hosts(value),
                 "aliases" => self.aliases(value),
+                "release" => self.release(value),
                 other => self.unknown(
                     &key.span(),
                     "",
                     other,
-                    &["version", "discover", "tags", "hosts", "aliases"],
+                    &["version", "discover", "tags", "hosts", "aliases", "release"],
                 ),
             }
         }
@@ -448,6 +460,58 @@ impl Schema<'_> {
         }
     }
 
+    /// `release`: `prepare = [ARGV]`, `plans = "DIR"`.
+    fn release(&mut self, value: &Spanned<DeValue<'_>>) {
+        let Some(table) = self.table(value, "release") else {
+            return;
+        };
+        for (key, value) in in_order(table) {
+            let line = self.line(&key.span());
+            match key.get_ref().as_ref() {
+                "prepare" => {
+                    let Some(argv) = self.strings(value, "release.prepare") else {
+                        continue;
+                    };
+                    if argv.first().is_none_or(|w| w.is_empty() || w.contains('{')) {
+                        self.problem(
+                            &value.span(),
+                            "release.prepare: the first word must be a program".into(),
+                        );
+                        continue;
+                    }
+                    let unknown: Vec<String> = argv
+                        .iter()
+                        .flat_map(|w| placeholders(w))
+                        .filter(|p| !PLACEHOLDERS.contains(&p.as_str()))
+                        .collect();
+                    if let Some(p) = unknown.first() {
+                        self.problem(
+                            &value.span(),
+                            format!(
+                                "release.prepare: unknown placeholder {p} (grove fills {{repo}}, {{path}} and {{version}})"
+                            ),
+                        );
+                        continue;
+                    }
+                    self.entry("release.prepare".into(), json!(argv), line);
+                    self.config.prepare = Some(argv);
+                }
+                "plans" => {
+                    let Some(dir) = value.get_ref().as_str().map(ToString::to_string) else {
+                        self.problem(
+                            &value.span(),
+                            "release.plans must be a string (a directory)".into(),
+                        );
+                        continue;
+                    };
+                    self.entry("release.plans".into(), json!(dir), line);
+                    self.config.plans = Some(dir);
+                }
+                other => self.unknown(&key.span(), "release", other, &["prepare", "plans"]),
+            }
+        }
+    }
+
     /// `hosts.HOST.after`: a table of `ADDRESS = "COMMAND"`.
     fn after(&mut self, host: &str, value: &Spanned<DeValue<'_>>) {
         let path = format!("hosts.{host}.after");
@@ -470,6 +534,20 @@ impl Schema<'_> {
             });
         }
     }
+}
+
+/// The `{NAME}` placeholders in a word.
+fn placeholders(word: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut rest = word;
+    while let Some(start) = rest.find('{') {
+        let Some(len) = rest[start..].find('}') else {
+            break;
+        };
+        found.push(rest[start..=start + len].to_string());
+        rest = &rest[start + len + 1..];
+    }
+    found
 }
 
 fn edit_distance(a: &str, b: &str) -> usize {
@@ -540,6 +618,31 @@ mod tests {
             err.message,
             "t.toml:3: unknown key hosts.h.aftr (did you mean hosts.h.after?)"
         );
+    }
+
+    #[test]
+    fn release_prepare_and_plans() {
+        let config = check(
+            "version = 1\n[release]\nprepare = [\"pot\", \"run\", \"prep\", \"{repo}@v{version}\"]\nplans = \"~/r\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            config.prepare.as_deref(),
+            Some(&["pot", "run", "prep", "{repo}@v{version}"].map(String::from)[..])
+        );
+        assert_eq!(config.plans.as_deref(), Some("~/r"));
+        let err = check("version = 1\n[release]\nprepare = [\"{path}/x\"]\n").unwrap_err();
+        assert_eq!(
+            err.message,
+            "t.toml:3: release.prepare: the first word must be a program"
+        );
+        let err = check("version = 1\n[release]\nplans = [\"a\"]\n").unwrap_err();
+        assert_eq!(
+            err.message,
+            "t.toml:3: release.plans must be a string (a directory)"
+        );
+        assert_eq!(placeholders("{repo}@v{version}"), ["{repo}", "{version}"]);
+        assert_eq!(placeholders("plain"), Vec::<String>::new());
     }
 
     #[test]

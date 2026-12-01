@@ -150,8 +150,8 @@ producers no longer emit has ended. Two guards keep "ended" honest:
       "rev": "e19c44a0b2d7",
       "kind": "run.review",
       "group": "runs",
-      "title": "pot run 9b0e in review: 3 commits on flexion-assistant (1 unsigned)",
-      "repo": "platform-vm/daniel/flexion-assistant",
+      "title": "pot run 9b0e in review: 3 commits on notes (1 unsigned)",
+      "repo": "platform-vm/daniel/notes",
       "at": "2026-12-01T09:40:02Z",
       "facts": {
         "run": { "value": { "id": "9b0e", "state": "review", "attention": ["1 unsigned"] }, "source": "pot", "observed_at": "2026-12-01T16:02:11Z" }
@@ -160,7 +160,7 @@ producers no longer emit has ended. Two guards keep "ended" honest:
       "where": "platform-vm",
       "runs_here": true,
       "why_not": null,
-      "next": [ { "argv": ["pot", "review", "9b0e", "--fetch"], "cwd": "/home/daniel/src/flexion-assistant", "class": "read" } ],
+      "next": [ { "argv": ["pot", "review", "9b0e", "--fetch"], "cwd": "/home/daniel/src/notes", "class": "read" } ],
       "hidden": null,
       "ends_when": "the run is fetched or discarded"
     }
@@ -305,12 +305,12 @@ items. grove still wraps no tool's verbs; it runs their printed commands.
 │ ▸ plan   notebook-kit 3.2.0: sign        sign  │   landing plan, now                              │
 │   rel    tuteur: 4 unreleased            push  │ signs  …/2026-12/2026-12-01-notebook-kit-3.2.0.md│
 │ runs                                           │        sha256 d7264978…c022 = HEAD               │
-│   run    9b0e review flexion-assistant   read  │        landing-plan as daniel@routine            │
+│   run    9b0e review notes   read  │        landing-plan as daniel@routine            │
 │   stop   potting-shed needs pot grant    sign  │        merge notebook-kit#5 main -> 6847c9b35aff │
 │ repos                                          │        tag notebook-kit v3.2.0 at 6847c9b35aff   │
 │   pin    tuteur kbk v2.1.0 -> v3.0.1    local  │ on platform-vm, in …/landing/2026-12             │
 │ hosts                                          │ 1 ssh-keygen -Y sign -f ~/.ssh/id_ed25519 -n …   │
-│   host   flexion-mac switch  elsewhere  host   │ 2 asst land --plan … --dry-run --sign-tags --json│
+│   host   mac switch  elsewhere  host   │ 2 asst land --plan … --dry-run --sign-tags --json│
 ├────────────────────────────────────────────────┴──────────────────────────────────────────────────┤
 │ 16:06 ✓ ssh-keygen -Y sign … (sign, 7s)   15:40 ✓ pot review 9b0e --fetch (read)   15:12 ✗ exit 1 │
 ├───────────────────────────────────────────────────────────────────────────────────────────────────┤

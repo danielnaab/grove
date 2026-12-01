@@ -154,7 +154,8 @@ printf '\n# draft, not committed\n' >>"$ws/grove/grove.toml"
 #   stubs/tuteur     prints stubs/status/NAME.json for `tuteur status -C .../NAME --json`, and
 #                    stubs/release/NAME.json for `tuteur release verify -C .../NAME --json TAG` (release/1:
 #                    kit's latest passes; tool's is unknown, with no signers file and an unreadable mirror)
-#   stubs/pot        prints doctor/1's on.json for `pot doctor --json` (tests/contracts/doctor-1/)
+#   stubs/pot        prints doctor/1's on.json for `pot doctor --json` (tests/contracts/doctor-1/), and
+#                    stubs/runs.json (runs/1) for `pot runs --json`: a run in review, stops, a running run
 
 keys="$root/keys"
 mkdir -p "$keys"
@@ -243,12 +244,64 @@ esac
 exit 2
 SH
 chmod +x "$root/stubs/tuteur"
-# pot doctor --json, as doctor/1's on.json (pot's fixture, copied into tests/contracts/).
-cat >"$root/stubs/pot" <<SH
-#!/bin/sh
-[ "\$*" = "doctor --json" ] || exit 2
-exec $(command -v cat) "$(cd "$(dirname "$0")/.." && pwd)/contracts/doctor-1/on.json"
+# pot's runs (runs/1) as `pot runs --json` would print them on testhost:
+#   a1b2  review, in beta: 2 commits, 1 unsigned
+#   c3d4  stopped for a grant, in alpha; e5f6, a newer stop in alpha, supersedes it (one item, not two)
+#   0a0b  stopped in gamma, but granted since (no item)
+#   1c1d  stopped in kit, then 2e2f exited there later (no item: the newest run of kit is not a stop)
+#   3a3b  running in tool (no item)
+run() { # ID STATE WORKSPACE STARTED ENDED [STOP] [CLONE] [ATTENTION]
+  local ws=null
+  [ -n "$3" ] && ws="{\"id\": \"repo:git.example.org/daniel/$3\", \"path\": \"$src/$3\", \"name\": \"$3\"}"
+  printf '{"version": 1, "id": "%s", "state": "%s", "context": "work", "mode": "%s", "command": {"name": "agent",
+   "kit": "root:agent@fixture", "instance": null, "typed": ["agent"]}, "argv": ["agent"], "workspace": [%s],
+   "invoker": "person", "detached": false, "pane": null, "via": null, "parent": null, "started": "%s",
+   "ended": %s, "exit": null, "lost": false, "stop": %s, "clone": %s, "attention": [%s], "children": []}' \
+    "$1" "$2" "$( [ -n "${7:-}" ] && echo clone || echo in-place )" "$ws" "$4" "$5" "${6:-null}" "${7:-null}" "${8:-}"
+}
+stop() { # DIGEST FIX GRANTED_SINCE
+  printf '{"reason": "grant", "kits": [{"id": "root:agent@fixture", "status": "ungranted", "digest": "%s",
+   "source": null}], "fix": "%s", "grantedSince": %s}' "$1" "$2" "$3"
+}
+clone='{"base": "0123456789ab", "branch": "main", "commits": 2, "scionCommits": 0, "unsigned": 1,
+  "refs": {"main": "ba9876543210"}, "uncommitted": 0, "nested": [], "fetchFailed": null, "size": 1048576,
+  "fetched": null, "discarded": null, "keptUntil": null, "agentConfig": []}'
+{
+  printf '{"version": 1, "runs": [\n'
+  run a1b2 review beta 2026-11-20T09:00:00 '"2026-11-20T09:30:00"' "" "$clone" '"1 unsigned"'; printf ',\n'
+  run c3d4 stopped alpha 2026-11-18T08:00:00 '"2026-11-18T08:00:01"' "$(stop sha256:1111aaaa 'pot grant agent' false)"; printf ',\n'
+  run e5f6 stopped alpha 2026-11-19T08:00:00 '"2026-11-19T08:00:01"' "$(stop sha256:2222bbbb 'pot grant agent' false)"; printf ',\n'
+  run 0a0b stopped gamma 2026-11-19T10:00:00 '"2026-11-19T10:00:01"' "$(stop sha256:3333cccc 'pot grant agent' true)"; printf ',\n'
+  run 1c1d stopped kit 2026-11-17T08:00:00 '"2026-11-17T08:00:01"' "$(stop sha256:4444dddd 'pot grant agent' false)"; printf ',\n'
+  run 2e2f exited kit 2026-11-18T12:00:00 '"2026-11-18T12:05:00"'; printf ',\n'
+  run 3a3b running tool 2026-11-21T07:00:00 null
+  printf '\n]}\n'
+} >"$root/stubs/runs.json"
+
+# pot runs --json and pot doctor --json (doctor/1's on.json, pot's fixture copied into tests/contracts/). Flags may
+# come before or after the subcommand, as pot's parser takes them; anything else is a usage error (exit 2), as
+# pot's is.
+{
+  printf '#!/bin/sh\ncat=%s\nruns=%s\ndoctor=%s\n' "$(command -v cat)" "$root/stubs/runs.json" \
+    "$(cd "$(dirname "$0")/.." && pwd)/contracts/doctor-1/on.json"
+  cat <<'SH'
+sub= json= rest=
+for arg in "$@"; do
+  case "$arg" in
+    --json) json=1 ;;
+    -*) echo "error: unexpected argument '$arg'" >&2; exit 2 ;;
+    *) if [ -z "$sub" ]; then sub=$arg; else rest="$rest $arg"; fi ;;
+  esac
+done
+[ -n "$json" ] || { echo "pot (fixture): only --json output is recorded" >&2; exit 2; }
+case "$sub$rest" in
+  runs) exec "$cat" "$runs" ;;
+  doctor) exec "$cat" "$doctor" ;;
+esac
+echo "error: unrecognized subcommand '$sub$rest'" >&2
+exit 2
 SH
+} >"$root/stubs/pot"
 chmod +x "$root/stubs/pot"
 
 # The config repository: grove.toml for the estate, the hosts' report signers, and two flake.lock commits.

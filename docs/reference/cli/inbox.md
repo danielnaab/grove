@@ -24,6 +24,7 @@ The inbox reads local sources and the host reports grove keeps (forge items come
 | `pin.behind` | `tuteur status --json` (status/1), `flake.lock` | pin behind its provider's latest release, or off release (as `grove rollout`) | `tuteur upgrade …` or `nix flake update …` (local); a flake input that names its tag is manual |
 | `host.step` | `~/.config/grove/activated/REPO` (this host), host reports (others) | host and config repository whose activated commit is not the repository's `HEAD` here | `hosts.HOST.after` as `sh -c` in the repository (host) |
 | `host.report` | host reports | report not verified, or older than 2 days | on that host, `grove here --report`, signed and copied (manual) |
+| `pot.doctor` | `pot doctor --json` (doctor/1) here, and each host report | row `pot doctor` marks, on a host | pot's `fix`, or "run `pot doctor`" (manual) |
 
 Every item has:
 
@@ -78,6 +79,9 @@ repos
     next: tuteur upgrade -C ~/src/app kit@v1.1.0
 
 hosts
+  88bf10  pot.doctor    mac: pot doctor marks credential api.example                    manual
+    next: on mac: chmod 600 /Users/u/token
+    not here: it runs on mac; grove shows it and never runs it here
   [..]  host.step     mac: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'sudo darwin-rebuild switch --flake ~/.workstation'
     not here: it runs on mac; grove shows it and never runs it here
@@ -90,7 +94,7 @@ hosts
     next: on old-mac: grove here --report, signed and copied here (see the setup guide)
     not here: it runs on old-mac; grove shows it and never runs it here
 
-12 items: 2 runs, 6 repos, 4 hosts; 5 cannot run here
+13 items: 2 runs, 6 repos, 5 hosts; 6 cannot run here
 
 ```
 
@@ -217,9 +221,9 @@ $ grove inbox --json
     },
 ...
   "summary": {
-    "items": 12,
+    "items": 13,
     "runs_here": 6,
-    "elsewhere": 3
+    "elsewhere": 4
   },
   "sources": {
     "git": {
@@ -232,6 +236,9 @@ $ grove inbox --json
       "state": "ok"
     },
     "hosts": {
+      "state": "ok"
+    },
+    "doctor": {
       "state": "ok"
     }
   }

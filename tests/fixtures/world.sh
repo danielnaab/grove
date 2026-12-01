@@ -375,15 +375,20 @@ report() { # HOST COMMIT TAG REV [POT]
   ]
 }\n' "$1" "${5:-}" "$2" "$forge" "$3" "$4" >"$hosts/$1.json"
 }
-# mac's report carries its pot (doctor/1's facts, from grove 0.3.0); old-mac's is older and has none.
+# mac's report carries its pot (doctor/1's facts, from grove 0.3.0), with one row pot doctor marks (grove 0.4.0
+# reports carry them); old-mac's is older and has none.
 mac_pot='
   "pot": {
     "version": "0.6.0",
     "root": { "name": "home-manager", "manifest": "/nix/store/0000000000000000000000000000000-pot-root-home-manager.json" },
     "active": true,
-    "ok": true,
+    "ok": false,
     "runs_under": "bubblewrap",
     "backends": [ { "name": "seatbelt", "works": true, "selected": true } ],
+    "marks": [
+      { "check": "bindings/credential/api.example", "text": "credential api.example: file /Users/u/token (present, 0644: others can read it; chmod 600 it)",
+        "fix": "chmod 600 /Users/u/token" }
+    ],
     "source": "pot doctor --json",
     "observed_at": "2026-11-01T12:00:00Z"
   },'

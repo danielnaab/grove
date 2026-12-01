@@ -29,7 +29,7 @@ use std::process::{Command, Stdio};
 
 use serde::Serialize;
 
-pub use doctor::HostPot;
+pub use doctor::{HostPot, Mark};
 pub use pot::{Run, Runs, Stop};
 pub use release::Release;
 pub use tuteur::Pins;
@@ -243,19 +243,37 @@ impl Sources {
 /// This host's pot, from `pot doctor --json` (run from `/`, so no repository's kits are read). pot prints the
 /// document whether or not a row is marked (exit 0 or 1). No pot, or one older than 0.7.0, is `unknown`.
 pub fn host_pot(ctx: &Context) -> HostPot {
+    doctor(ctx).0
+}
+
+/// This host's pot doctor, and the source's state: `absent` with no pot, or a pot older than 0.7.0 (no doctor/1);
+/// `failed` when pot doctor could not run or printed something that is not doctor/1.
+pub fn doctor(ctx: &Context) -> (HostPot, State) {
     let at = crate::output::timestamp(ctx.now);
     let Some(pot) = on_path("pot") else {
-        return HostPot::unknown("pot not found on PATH", at);
+        let reason = "pot not found on PATH";
+        return (HostPot::unknown(reason, at), State::Absent(reason.into()));
     };
-    let result = output_of(&pot, &["doctor", "--json"], Some(Path::new("/"))).and_then(|(stdout, first)| {
-        if stdout.iter().all(u8::is_ascii_whitespace) {
-            return Err(format!(
-                "pot doctor --json gave no doctor/1 (pot 0.7.0 or later has it): {first}"
-            ));
+    let result = output_of(&pot, &["doctor", "--json"], Some(Path::new("/")))
+        .map_err(State::Failed)
+        .and_then(|(stdout, first)| {
+            if stdout.iter().all(u8::is_ascii_whitespace) {
+                return Err(State::Absent(format!(
+                    "pot doctor --json gave no doctor/1 (pot 0.7.0 or later has it): {first}"
+                )));
+            }
+            doctor::parse(&stdout, at.clone()).map_err(|e| State::Failed(format!("pot doctor --json: {e}")))
+        });
+    match result {
+        Ok(pot) => (pot, State::Ok),
+        Err(state) => {
+            let reason = match &state {
+                State::Absent(r) | State::Failed(r) => r.clone(),
+                State::Ok => String::new(),
+            };
+            (HostPot::unknown(reason, at), state)
         }
-        doctor::parse(&stdout, at.clone()).map_err(|e| format!("pot doctor --json: {e}"))
-    });
-    result.unwrap_or_else(|reason| HostPot::unknown(reason, at))
+    }
 }
 
 /// Run a tool for a document it prints whatever its exit code: its stdout, and its first stderr line (for the

@@ -1,7 +1,8 @@
 //! The inbox: what needs a person, as items derived from facts each time (`docs/concepts/inbox.md`).
 //!
 //! Producers turn facts into items, one module per source: `git` (unpushed, behind, dirty), `runs` (pot runs in
-//! review, stops), `pins` (pins behind their provider's latest release) and `hosts` (switches, stale reports).
+//! review, stops), `pins` (pins behind their provider's latest release), `hosts` (switches, stale reports) and
+//! `doctor` (rows pot doctor marks, here and in reports).
 //! Nothing is stored: an item that the producers no longer emit has ended.
 //!
 //! - `id` says what an item is about (`KIND:HOST:…`), never its state, so it is stable across refreshes.
@@ -12,6 +13,7 @@
 //! Local sources and host reports (forge items come later). Collecting reads only; it marks hidden items and drops
 //! spent entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
 
+mod doctor;
 mod git;
 mod hosts;
 mod pins;
@@ -115,11 +117,13 @@ pub struct Sources {
     pub pot: State,
     /// This host's activated commits and other hosts' reports.
     pub hosts: State,
+    /// This host's `pot doctor --json` (other hosts' come with their reports).
+    pub doctor: State,
 }
 
 impl Sources {
     pub fn partial(&self) -> bool {
-        [&self.git, &self.tuteur, &self.pot, &self.hosts]
+        [&self.git, &self.tuteur, &self.pot, &self.hosts, &self.doctor]
             .into_iter()
             .any(|s| matches!(s, State::Failed(_)))
     }
@@ -224,8 +228,11 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     drafts.extend(run_drafts);
     let (pin_drafts, tuteur) = pins::items(ctx, setup)?;
     drafts.extend(pin_drafts);
-    let (host_drafts, hosts) = hosts::items(ctx, setup);
+    let reports = crate::hosts::reports(ctx);
+    let (host_drafts, hosts) = hosts::items(ctx, setup, &reports);
     drafts.extend(host_drafts);
+    let (doctor_drafts, doctor) = doctor::items(ctx, &reports);
+    drafts.extend(doctor_drafts);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
     let mut items: Vec<Item> = drafts.into_iter().map(|d| finish(ctx, d, inside_pot)).collect();
@@ -237,6 +244,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
         tuteur,
         pot,
         hosts,
+        doctor,
     };
     apply_hidden(ctx, &mut items, &sources);
 
@@ -269,6 +277,7 @@ fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
             "run" | "stop" => &sources.pot,
             "pin" => &sources.tuteur,
             "host" | "report" => &sources.hosts,
+            "doctor" => return sources.doctor == State::Ok && sources.hosts == State::Ok,
             _ => return false,
         };
         *state == State::Ok
@@ -336,7 +345,8 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
     }
 }
 
-/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`.
+/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`,
+/// `doctor:HOST`.
 fn prefix(kind: &str, host: &str) -> String {
     let short = match kind {
         "run.review" => "run",
@@ -344,6 +354,7 @@ fn prefix(kind: &str, host: &str) -> String {
         "pin.behind" => "pin",
         "host.step" => "host",
         "host.report" => "report",
+        "pot.doctor" => "doctor",
         other => other,
     };
     format!("{short}:{host}")
@@ -489,6 +500,7 @@ mod tests {
                 tuteur: State::Ok,
                 pot: State::Ok,
                 hosts: State::Ok,
+                doctor: State::Ok,
             },
         };
         assert_eq!(inbox.find("git.dirty:h:/y").unwrap().id, "git.dirty:h:/y");

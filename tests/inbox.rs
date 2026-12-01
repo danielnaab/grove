@@ -192,3 +192,86 @@ fn host_items_name_their_host_and_keep_their_ids_on_any_host() {
         assert_eq!(a["rev"], b["rev"], "{id}");
     }
 }
+
+/// pot doctor's marked rows on this host are `pot.doctor` items, manual. A binding with no file (an ssh agent) is
+/// a fact about the shell grove ran pot doctor from, so its item says so and asks for a check in the person's own
+/// shell (pot review finding 16). When the row is no longer marked, the item ends.
+#[test]
+fn pot_doctor_marks_are_manual_items_and_a_shell_only_mark_says_so() {
+    let world = World::estate();
+    let doctor = world.root.join("stubs/doctor.json");
+    let mut off: Value = serde_json::from_str(
+        &std::fs::read_to_string(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/contracts/doctor-1/off.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    off["bindings"].as_array_mut().unwrap().push(serde_json::json!({
+        "capability": "git.fetch", "selector": "forge", "via": "agent", "file": null, "present": null,
+        "mode": null, "fix": null, "text": "git.fetch forge: ssh agent (SSH_AUTH_SOCK unset: fetches fail)",
+        "marked": true
+    }));
+    std::fs::write(&doctor, off.to_string()).unwrap();
+    std::fs::remove_file(world.bin.join("pot")).unwrap();
+    world.stub(
+        "pot",
+        &format!(
+            "#!/bin/sh\ncase \"$1\" in doctor) exec {cat} {doctor} ;; esac\nexec {pot} \"$@\"\n",
+            cat = common::which("cat").display(),
+            doctor = doctor.display(),
+            pot = world.root.join("stubs/pot").display()
+        ),
+    );
+
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let missing = find(
+        &json,
+        "pot.doctor",
+        "testhost: pot doctor marks credential api.missing.example",
+    );
+    assert_eq!(
+        missing["id"],
+        "doctor:testhost:bindings/credential/api.missing.example"
+    );
+    assert_eq!(missing["class"], "manual");
+    assert_eq!(missing["where"], "testhost");
+    assert_eq!(
+        missing["next"],
+        serde_json::json!([{ "manual": "make-token, saved with mode 600" }])
+    );
+    let agent = find(&json, "pot.doctor", "testhost: pot doctor marks git.fetch forge");
+    assert!(
+        agent["title"]
+            .as_str()
+            .unwrap()
+            .ends_with("in the shell grove ran it from"),
+        "{agent:#}"
+    );
+    assert_eq!(agent["class"], "manual");
+    assert_eq!(agent["facts"]["check"]["value"]["shell"], true);
+    assert!(
+        agent["next"][0]["manual"]
+            .as_str()
+            .unwrap()
+            .starts_with("run pot doctor in your own shell"),
+        "{agent:#}"
+    );
+
+    // Nothing marked: the items end.
+    std::fs::write(
+        &doctor,
+        std::fs::read(
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/contracts/doctor-1/on.json"),
+        )
+        .unwrap(),
+    )
+    .unwrap();
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    assert!(
+        !items(&json)
+            .iter()
+            .any(|i| i["kind"] == "pot.doctor" && i["where"] == "testhost"),
+        "{json:#}"
+    );
+}

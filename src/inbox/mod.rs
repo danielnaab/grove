@@ -1,15 +1,16 @@
 //! The inbox: what needs a person, as items derived from facts each time (`docs/concepts/inbox.md`).
 //!
 //! Producers turn facts into items, one module per source: `git` (unpushed, behind, dirty), `runs` (pot runs in
-//! review, stops) and `pins` (pins behind their provider's latest release). Nothing is stored: an item that the
-//! producers no longer emit has ended.
+//! review, stops), `pins` (pins behind their provider's latest release) and `hosts` (switches, stale reports).
+//! Nothing is stored: an item that the producers no longer emit has ended.
 //!
 //! - `id` says what an item is about (`KIND:HOST:…`), never its state, so it is stable across refreshes.
 //! - `short` is the first 6 hex digits of SHA-256 of the id, lengthened while two items share one.
 //! - `rev` is the first 12 hex digits of SHA-256 of the canonical JSON of the facts whose change makes the item
 //!   new (`serde_json::Value` objects keep their keys sorted, which makes the JSON canonical).
 //!
-//! G2 v1 slice 1: local sources only, and read only. Nothing here runs a step.
+//! Local sources and host reports (forge items come later). Collecting reads only; it marks hidden items and drops
+//! spent entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
 
 mod git;
 mod hosts;

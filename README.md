@@ -34,6 +34,8 @@ gamma      main     clean  ↓1           ?     ?     4s ago
 | `grove open ADDRESS` | open the forge page |
 | `grove rollout [PROVIDER]` | the convergence view: each provider's latest signed release against every pin of it, in repositories and on hosts, with the next command for each pin behind |
 | `grove here [--report]` | what this host owes (pull, bump, switch) with the commands; `--report` prints its report for another host |
+| `grove inbox` | what needs you, as items: unpushed, behind and dirty checkouts, pot runs in review or stopped, pins behind; each with its next command (exit 10 when any) |
+| `grove show ITEM` | one item in full: facts with sources, steps, class, where it may run |
 | `grove config check` | validate `grove.toml` and show which line set each value |
 
 An ADDRESS is a name (`beta`), `owner/name`, a path, `.`, or a group (`@tools`, `@dirty`, `@unpushed`,

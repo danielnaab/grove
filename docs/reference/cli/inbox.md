@@ -50,13 +50,25 @@ path change with the fixture's temporary directory, so they show as `[..]` here.
 $ grove inbox
 ? 10
 runs
-  3d9a3f  run.review    beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
+  40c7fd  run.review    beta: pot run a1b2 in review, 2 commits (1 unsigned)            read
     next: cd ~/src/beta && pot review a1b2 --fetch
-  [..]  run.stopped   alpha: pot run e5f6 stopped for a grant                sign
+  541a0c  run.stopped   alpha: pot run e5f6 stopped for a grant                         sign
     next: cd ~/src/alpha && pot grant agent
 
 repos
-[..]
+  [..]  git.behind    gamma: main 1 behind origin/main                                local
+    next: git -C ~/src/gamma merge --ff-only @{u}
+    not here: gamma is production on testhost: observed only
+  [..]  git.unpushed  beta: main 2 ahead of origin/main                               push
+    next: git -C ~/src/beta push
+  [..]  git.unpushed  epsilon: main has no upstream                                   push
+    next: git -C ~/src/epsilon push -u origin main
+  [..]  git.unpushed  gamma (~/src/worktrees/gamma/feature): feature has no upstream  push
+    next: git -C ~/src/worktrees/gamma/feature push -u origin feature
+    not here: gamma is production on testhost: observed only
+  [..]  git.dirty     beta: 1 modified, 1 untracked                                   none
+  [..]  pin.behind    app: pattern kit v1.0.0, latest v1.1.0                          local
+    next: tuteur upgrade -C ~/src/app kit@v1.1.0
 
 8 items: 2 runs, 6 repos; 2 cannot run here
 
@@ -73,8 +85,76 @@ $ grove inbox --json
   "host": "testhost",
   "observed_at": "[..]",
   "items": [
+    {
+      "id": "run:testhost:a1b2:2026-11-20T09:00:00",
+      "short": "40c7fd",
+      "rev": "89815fcb827e",
+      "kind": "run.review",
+      "group": "runs",
+      "title": "beta: pot run a1b2 in review, 2 commits (1 unsigned)",
+      "repo": "git.example.org/daniel/beta",
+      "at": "2026-11-20T09:30:00",
+      "facts": {
+        "attention": {
+          "value": [
+            "1 unsigned"
+          ],
+          "source": "pot",
+          "observed_at": "[..]"
+        },
+        "commits": {
+          "value": {
+            "total": 2,
+            "unsigned": 1
+          },
+          "source": "pot",
+          "observed_at": "[..]"
+        },
+        "ended": {
+          "value": "2026-11-20T09:30:00",
+          "source": "pot",
+          "observed_at": "[..]"
+        },
+        "run": {
+          "value": "a1b2",
+          "source": "pot",
+          "observed_at": "[..]"
+        },
+        "started": {
+          "value": "2026-11-20T09:00:00",
+          "source": "pot",
+          "observed_at": "[..]"
+        },
+        "state": {
+          "value": "review",
+          "source": "pot",
+          "observed_at": "[..]"
+        },
+        "workspace": {
+          "value": "[HOME]/src/beta",
+          "source": "pot",
+          "observed_at": "[..]"
+        }
+      },
+      "class": "read",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "pot",
+            "review",
+            "a1b2",
+            "--fetch"
+          ],
+          "cwd": "[HOME]/src/beta",
+          "class": "read"
+        }
+      ],
+      "ends_when": "the run is fetched or discarded"
+    },
 ...
-  ],
   "summary": {
     "items": 8,
     "runs_here": 5,

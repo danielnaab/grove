@@ -19,6 +19,8 @@ not installed. That is why pins and runs show as `?`.
 - [`grove rollout`](rollout.md): each provider's latest release against its consumers and hosts (the
   convergence view; runs in the [estate](../../../tests/fixtures/README.md#the-estate))
 - [`grove here`](here.md): what this host owes, and its report for other hosts
+- [`grove inbox`](inbox.md): what needs you, as items with their next command (G2; runs in the estate)
+- [`grove show`](show.md): one inbox item in full
 - [`grove config check`](config-check.md): validate grove.toml
 
 ```console
@@ -34,6 +36,8 @@ Commands:
   open     Open a repository's forge page
   rollout  Each provider's latest release against every pin of it, in repositories and on hosts
   here     What this host owes: pull, bump, switch, with the commands
+  inbox    What needs you: items from git, pot runs and pins, each with its next command
+  show     One inbox item in full: facts with sources, steps, class, where it may run
   config   Check grove.toml
   help     Print this message or the help of the given subcommand(s)
 

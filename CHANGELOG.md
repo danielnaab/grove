@@ -2,6 +2,19 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+G2 v1, slice 1: the inbox, read only (design: `docs/concepts/inbox.md`, grove#4).
+
+- `grove inbox [--json]`: items from git (`git.unpushed`, `git.behind`, `git.dirty`), pot's runs
+  (`run.review`; `run.stopped`, one per workspace whose newest run is a stop not granted since) and pins
+  (`pin.behind`, as `grove rollout` reads them). Each item has an `id`, a `short` handle, a `rev`, its facts
+  with sources, its `next` steps as argv with a class, and whether it may run here. Exit 10 when any item is
+  listed, 3 when a source could not be read.
+- `grove show ITEM [--json]`: one item by id or handle prefix.
+- New dependency: sha2.
+- No command runs an item yet; `grove do` comes in a later slice.
+
 ## 0.3.0
 
 grove reads two new contracts: tuteur's `release/1` and pot's `doctor/1`.

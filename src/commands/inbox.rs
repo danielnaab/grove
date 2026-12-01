@@ -13,9 +13,22 @@ use crate::inbox::{self, GROUPS, Inbox, Item};
 use crate::output::{self, Table, plural};
 use crate::sources::State;
 
-pub fn run(ctx: &Context) -> Result<Exit> {
+pub fn run(ctx: &Context, address: Option<&str>) -> Result<Exit> {
     let setup = Setup::load(ctx)?;
-    let inbox = inbox::collect(ctx, &setup)?;
+    // Resolve the address first, so a bad one fails before anything is read.
+    let target = address.map(|a| setup.target(ctx, Some(a))).transpose()?;
+    let mut inbox = inbox::collect(ctx, &setup)?;
+    if let Some(target) = &target {
+        let which = match target {
+            crate::address::Target::Derived(_) => setup.observed(&setup.observer(ctx), target).0,
+            _ => setup.indices(target),
+        };
+        let repos: Vec<String> = which
+            .into_iter()
+            .map(|i| inbox::repo_identity(ctx, &setup.repos[i]))
+            .collect();
+        inbox.retain(|item| item.repo.as_ref().is_some_and(|r| repos.contains(r)));
+    }
     let exit = exit(&inbox);
     if ctx.json {
         output::print_json("inbox", &inbox);

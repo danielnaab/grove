@@ -8,7 +8,7 @@ sources:
 
 # grove inbox
 
-`grove inbox [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
+`grove inbox [ADDRESS] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
 it (`next`). The inbox is derived from facts each time it runs; nothing marks an item done. An item ends when the
 facts that produced it change (the branch is pushed, the run is fetched).
 
@@ -90,6 +90,46 @@ hosts
     not here: it runs on old-mac; grove shows it and never runs it here
 
 12 items: 2 runs, 6 repos, 4 hosts; 5 cannot run here
+
+```
+
+## One repository, or a group
+
+`grove inbox ADDRESS` lists only the items about the repositories an [address](../../concepts/repositories.md#addresses)
+names: a name, `owner/name`, a path, `.` or `@group`. Items about no repository (a host's report) are left out.
+
+```console
+$ grove inbox beta
+? 10
+runs
+  40c7fd  run.review    beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
+    next: cd ~/src/beta && pot review a1b2 --fetch
+
+repos
+  [..]  git.unpushed  beta: main 2 ahead of origin/main                     push
+    next: git -C ~/src/beta push
+  [..]  git.dirty     beta: 1 modified, 1 untracked                         none
+
+3 items: 1 runs, 2 repos
+
+$ grove inbox .workstation
+? 10
+hosts
+  [..]  host.step  mac: switch .workstation, activated [..], HEAD [..]  host
+    next: cd ~/.workstation && sh -c 'sudo darwin-rebuild switch --flake ~/.workstation'
+    not here: it runs on mac; grove shows it and never runs it here
+  [..]  host.step  testhost: switch .workstation, activated [..], HEAD [..]  host
+    next: cd ~/.workstation && sh -c 'home-manager switch --flake ~/.workstation'
+
+2 items: 2 hosts; 1 cannot run here
+
+$ grove inbox delta
+nothing needs you
+
+$ grove inbox zeta
+? 1
+grove: no repository named zeta
+  try: grove ls
 
 ```
 

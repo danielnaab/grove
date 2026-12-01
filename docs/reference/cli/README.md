@@ -36,7 +36,7 @@ Commands:
   open     Open a repository's forge page
   rollout  Each provider's latest release against every pin of it, in repositories and on hosts
   here     What this host owes: pull, bump, switch, with the commands
-  inbox    What needs you: items from git, pot runs and pins, each with its next command
+  inbox    What needs you: items from git, pot runs, pins and hosts, each with its next command
   show     One inbox item in full: facts with sources, steps, class, where it may run
   config   Check grove.toml
   help     Print this message or the help of the given subcommand(s)

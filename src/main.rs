@@ -66,7 +66,7 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
         Command::Open { address, print } => commands::open::run(ctx, &address, print),
         Command::Rollout { provider } => commands::rollout::run(ctx, provider.as_deref()),
         Command::Here { report } => commands::here::run(ctx, report),
-        Command::Inbox => commands::inbox::run(ctx),
+        Command::Inbox { address } => commands::inbox::run(ctx, address.as_deref()),
         Command::Show { item } => commands::show::run(ctx, &item),
         Command::Config {
             command: ConfigCommand::Check { file },

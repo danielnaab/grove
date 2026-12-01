@@ -95,6 +95,16 @@ pub struct Summary {
     pub elsewhere: usize,
 }
 
+impl Summary {
+    fn of(host: &str, items: &[Item]) -> Summary {
+        Summary {
+            items: items.len(),
+            runs_here: items.iter().filter(|i| i.runs_here && !i.next.is_empty()).count(),
+            elsewhere: items.iter().filter(|i| i.where_ != host).count(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Sources {
     pub git: State,
@@ -122,6 +132,13 @@ pub struct Inbox {
 }
 
 impl Inbox {
+    /// Keep only the items `keep` accepts (an address's), and count them again. Handles stay as derived from
+    /// the whole inbox.
+    pub fn retain(&mut self, keep: impl Fn(&Item) -> bool) {
+        self.items.retain(|i| keep(i));
+        self.summary = Summary::of(&self.host, &self.items);
+    }
+
     /// One item by full id, or by a unique prefix (4 or more hex digits) of its handle.
     pub fn find(&self, handle: &str) -> Result<&Item> {
         if let Some(item) = self.items.iter().find(|i| i.id == handle) {
@@ -173,11 +190,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     assign_shorts(&mut items);
     items.sort_by(|a, b| order(a).cmp(&order(b)));
 
-    let summary = Summary {
-        items: items.len(),
-        runs_here: items.iter().filter(|i| i.runs_here && !i.next.is_empty()).count(),
-        elsewhere: items.iter().filter(|i| i.where_ != ctx.host).count(),
-    };
+    let summary = Summary::of(&ctx.host, &items);
     Ok(Inbox {
         host: ctx.host.clone(),
         observed_at: crate::observe::Time(ctx.now),

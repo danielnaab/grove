@@ -58,8 +58,11 @@ pub enum Command {
         #[arg(long)]
         report: bool,
     },
-    /// What needs you: items from git, pot runs and pins, each with its next command
-    Inbox,
+    /// What needs you: items from git, pot runs, pins and hosts, each with its next command
+    Inbox {
+        /// Only items about these repositories: a name, owner/name, path, `.` or @group
+        address: Option<String>,
+    },
     /// One inbox item in full: facts with sources, steps, class, where it may run
     Show {
         /// An item's id, or a unique prefix (4 or more hex digits) of its handle
@@ -92,7 +95,7 @@ impl Command {
             Command::Open { .. } => "open",
             Command::Rollout { .. } => "rollout",
             Command::Here { .. } => "here",
-            Command::Inbox => "inbox",
+            Command::Inbox { .. } => "inbox",
             Command::Show { .. } => "show",
             Command::Config { .. } => "config check",
         }

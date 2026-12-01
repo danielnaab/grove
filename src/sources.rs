@@ -30,7 +30,7 @@ use std::process::{Command, Stdio};
 use serde::Serialize;
 
 pub use doctor::HostPot;
-pub use pot::Runs;
+pub use pot::{Run, Runs, Stop};
 pub use release::Release;
 pub use tuteur::Pins;
 
@@ -207,6 +207,11 @@ impl Sources {
             }
             Some(_) => State::Ok,
         }
+    }
+
+    /// Every run pot listed, for the inbox; or pot's state when it could not be read.
+    pub fn all_runs(&self) -> std::result::Result<&[pot::Run], &State> {
+        self.pot.as_deref()
     }
 
     /// The `runs` fact for a checkout: pot's runs whose workspace is this checkout.

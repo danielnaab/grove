@@ -11,14 +11,13 @@ use serde::Serialize;
 use super::Setup;
 use crate::context::Context;
 use crate::error::{Error, Result};
-use crate::estate::{Estate, PinState, Provider};
+use crate::estate::{self, Estate, PinState, Provider};
 use crate::exit::Exit;
 use crate::fact::Fact;
-use crate::git;
 use crate::hosts::{self, Host};
 use crate::output::{self, Table, plural};
 use crate::parallel;
-use crate::pins::{self, Pin};
+use crate::pins::Pin;
 use crate::sources::{HostPot, Release, Sources, State};
 
 #[derive(Serialize)]
@@ -263,65 +262,30 @@ fn summary_line(s: &Summary) -> String {
 /// Rows for every repository's pins: status/1 and flake.lock at HEAD, for each main checkout. Returns the pins
 /// tool's state and whether any source failed.
 fn repo_rows(ctx: &Context, setup: &Setup, estate: &Estate, rows: &mut Vec<(usize, Row)>) -> (State, bool) {
-    let sources = Sources::pins_only();
-    let read = parallel::map(&setup.repos, |repo| {
-        let status = sources.pinned(ctx, &repo.path);
-        let flake = match git::show(&repo.path, "HEAD", "flake.lock") {
-            Ok(Some(text)) => pins::from_flake_lock(&text),
-            Ok(None) => Ok(Vec::new()),
-            Err(e) => Err(e.message),
-        };
-        (status, flake)
-    });
-    let tuteur = sources.tuteur_state(read.iter().map(|(status, _)| status));
-    let mut partial = matches!(tuteur, State::Failed(_));
-
-    for (i, (repo, (status, flake))) in setup.repos.iter().zip(&read).enumerate() {
-        let flake_fact = match flake {
-            Ok(pins) => Fact::known(pins.clone(), "flake.lock", ctx.now),
-            Err(reason) => {
-                partial = true;
-                Fact::unknown(reason.clone(), "flake.lock", ctx.now)
-            }
-        };
-        let mut seen: Vec<(usize, Option<String>)> = Vec::new();
-        for fact in [status, &flake_fact] {
-            for pin in fact.get().into_iter().flatten() {
-                let Some(p) = estate.provider_of(&pin.url) else {
-                    continue;
-                };
-                if p.repo == i {
-                    continue; // a provider's pin of itself
-                }
-                let key = (p.repo, pin.commit.clone());
-                if seen.contains(&key) {
-                    continue; // the same pin twice (tuteur's own pin is also a flake input)
-                }
-                seen.push(key);
-                let state = p.state(pin);
-                let next = (state != PinState::Current)
-                    .then(|| p.next(pin, &repo.path))
-                    .flatten();
-                rows.push((
-                    p.repo,
-                    Row {
-                        consumer: repo.name.clone(),
-                        kind: "repo",
-                        path: Some(repo.path.clone()),
-                        via: pin.via.clone(),
-                        pin: shown(pin),
-                        state,
-                        where_: next.as_ref().map(|_| ctx.host.clone()),
-                        next,
-                        source: fact.source.clone(),
-                        observed_at: crate::observe::Time(fact.observed_at),
-                        host: false,
-                    },
-                ));
-            }
-        }
+    let (found, tuteur, partial) = estate::repo_pins(ctx, &setup.repos, estate);
+    for found in found {
+        let p = &estate.providers[found.provider];
+        let repo = &setup.repos[found.consumer];
+        let next = (found.state != PinState::Current)
+            .then(|| p.next(&found.pin, &repo.path))
+            .flatten();
+        rows.push((
+            p.repo,
+            Row {
+                consumer: repo.name.clone(),
+                kind: "repo",
+                path: Some(repo.path.clone()),
+                via: found.pin.via.clone(),
+                pin: shown(&found.pin),
+                state: found.state,
+                where_: next.as_ref().map(|_| ctx.host.clone()),
+                next,
+                source: found.source,
+                observed_at: crate::observe::Time(found.observed_at),
+                host: false,
+            },
+        ));
     }
-
     (tuteur, partial)
 }
 

@@ -3,9 +3,11 @@
 
 pub mod config_check;
 pub mod here;
+pub mod inbox;
 pub mod ls;
 pub mod open;
 pub mod rollout;
+pub mod show;
 pub mod status;
 pub mod sync;
 

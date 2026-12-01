@@ -70,9 +70,11 @@ fn no_command_changes_a_repository() {
         &["sync", "--json"],
         &["open", "alpha", "--print"],
         &["config", "check"],
+        &["inbox"],
+        &["inbox", "--json"],
     ] {
         let out = run(world.grove(args));
-        assert!([0, 3].contains(&out.code), "grove {args:?}: {}", out.stderr);
+        assert!([0, 3, 10].contains(&out.code), "grove {args:?}: {}", out.stderr);
     }
 
     let after: Vec<String> = checkouts(&world).iter().map(|c| fingerprint(&world, c)).collect();

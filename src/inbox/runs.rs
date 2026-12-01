@@ -1,0 +1,215 @@
+//! Items from pot's runs (`pot runs --json`, runs/1): `run.review` per run in review, and `run.stopped` per
+//! workspace whose newest run is a stop that no grant has covered since.
+//!
+//! Stops collapse per workspace: only the newest run of a workspace matters, since starting it again (or a newer
+//! run) supersedes the older stops. pot's ids are four hex digits and repeat, so a run's id carries its start
+//! time. No pot on `PATH` gives no items; a pot that fails makes the source `failed` (exit 3).
+
+use std::collections::BTreeMap;
+use std::fmt::Write;
+use std::path::Path;
+
+use serde_json::json;
+
+use super::{Draft, repo_identity};
+use crate::commands::Setup;
+use crate::context::Context;
+use crate::sources::{Run, Sources, State};
+use crate::step::{Class, Step};
+
+pub fn items(ctx: &Context, setup: &Setup, sources: &Sources) -> (Vec<Draft>, State) {
+    let runs = match sources.all_runs() {
+        Ok(runs) => runs,
+        Err(state) => return (Vec::new(), state.clone()),
+    };
+    let mut drafts: Vec<Draft> = runs
+        .iter()
+        .filter(|r| r.state == "review")
+        .map(|r| review(ctx, setup, r))
+        .collect();
+
+    // The runs of each workspace, newest last.
+    let mut by_workspace: BTreeMap<String, Vec<&Run>> = BTreeMap::new();
+    for run in runs {
+        if let Some(key) = workspace_key(run) {
+            by_workspace.entry(key).or_default().push(run);
+        }
+    }
+    for (key, mut runs) in by_workspace {
+        runs.sort_by(|a, b| a.started.cmp(&b.started));
+        let Some((newest, older)) = runs.split_last() else {
+            continue;
+        };
+        if let Some(stop) = newest
+            .stop
+            .as_ref()
+            .filter(|s| newest.state == "stopped" && !s.granted_since)
+        {
+            let superseded: Vec<&str> = older
+                .iter()
+                .filter(|r| r.state == "stopped")
+                .map(|r| r.id.as_str())
+                .collect();
+            drafts.push(stopped(ctx, setup, &key, newest, stop, &superseded));
+        }
+    }
+    (drafts, State::Ok)
+}
+
+/// A workspace's identity as pot names it (`repo:…`), else its path. A run without a workspace has none.
+fn workspace_key(run: &Run) -> Option<String> {
+    run.workspace_id
+        .clone()
+        .or_else(|| run.workspaces.first().map(|p| p.display().to_string()))
+}
+
+/// The workspace's name and the repository it is a checkout of, when grove knows it.
+fn workspace(ctx: &Context, setup: &Setup, run: &Run) -> (String, Option<String>, std::path::PathBuf) {
+    let Some(path) = run.workspaces.first() else {
+        return ("(no workspace)".into(), None, ctx.home.clone());
+    };
+    let repo = setup.repos.iter().find(|r| {
+        r.checkouts
+            .iter()
+            .any(|c| c.path == *path || path.canonicalize().is_ok_and(|p| p == c.path))
+    });
+    let name = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    (name, repo.map(|r| repo_identity(ctx, r)), path.clone())
+}
+
+fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
+    let (name, repo, path) = workspace(ctx, setup, run);
+    let mut title = format!("{name}: pot run {} in review", run.id);
+    if let Some(n) = run.commits {
+        let _ = write!(
+            title,
+            ", {}",
+            crate::output::plural(usize::try_from(n).unwrap_or(0), "commit")
+        );
+    }
+    if !run.attention.is_empty() {
+        let _ = write!(title, " ({})", run.attention.join("; "));
+    }
+    let now = ctx.now;
+    let mut facts = BTreeMap::new();
+    facts.insert("run".into(), Draft::fact(&run.id, "pot", now));
+    facts.insert("state".into(), Draft::fact(&run.state, "pot", now));
+    facts.insert("started".into(), Draft::fact(&run.started, "pot", now));
+    facts.insert("ended".into(), Draft::fact(&run.ended, "pot", now));
+    facts.insert("workspace".into(), Draft::fact(&path, "pot", now));
+    facts.insert(
+        "commits".into(),
+        Draft::fact(
+            json!({ "total": run.commits, "unsigned": run.unsigned }),
+            "pot",
+            now,
+        ),
+    );
+    facts.insert("attention".into(), Draft::fact(&run.attention, "pot", now));
+    Draft {
+        kind: "run.review",
+        group: "runs",
+        id: format!("{}:{}", run.id, run.started.as_deref().unwrap_or("?")),
+        title,
+        repo,
+        at: run.ended.clone().or_else(|| run.started.clone()),
+        rev: json!({ "state": run.state, "attention": run.attention }),
+        facts,
+        next: vec![Step::run(
+            ["pot", "review", &run.id, "--fetch"],
+            &path,
+            Class::Read,
+        )],
+        blocked: None,
+        ends_when: "the run is fetched or discarded",
+    }
+}
+
+fn stopped(
+    ctx: &Context,
+    setup: &Setup,
+    key: &str,
+    run: &Run,
+    stop: &crate::sources::Stop,
+    superseded: &[&str],
+) -> Draft {
+    let (name, repo, path) = workspace(ctx, setup, run);
+    let now = ctx.now;
+    let mut facts = BTreeMap::new();
+    facts.insert("run".into(), Draft::fact(&run.id, "pot", now));
+    facts.insert("started".into(), Draft::fact(&run.started, "pot", now));
+    facts.insert("workspace".into(), Draft::fact(&path, "pot", now));
+    facts.insert("reason".into(), Draft::fact(&stop.reason, "pot", now));
+    facts.insert("wanted".into(), Draft::fact(&stop.wanted, "pot", now));
+    facts.insert("fix".into(), Draft::fact(&stop.fix, "pot", now));
+    facts.insert(
+        "granted_since".into(),
+        Draft::fact(stop.granted_since, "pot", now),
+    );
+    facts.insert("supersedes".into(), Draft::fact(superseded, "pot", now));
+    let reason = if stop.reason.is_empty() {
+        "a reason pot gives"
+    } else {
+        &stop.reason
+    };
+    Draft {
+        kind: "run.stopped",
+        group: "runs",
+        id: key.to_string(),
+        title: format!("{name}: pot run {} stopped for a {reason}", run.id),
+        repo,
+        at: run.started.clone(),
+        rev: json!({ "wanted": stop.wanted }),
+        facts,
+        next: vec![grant_step(stop.fix.as_deref(), &run.id, &path)],
+        blocked: None,
+        ends_when: "a grant covers it, or a newer run of the workspace starts",
+    }
+}
+
+/// pot's `fix` as a step: `pot grant …` runs (class `sign`: it grants in the person's name, Decision 1 of the
+/// inbox note), anything else is text for a person.
+fn grant_step(fix: Option<&str>, id: &str, path: &Path) -> Step {
+    let Some(fix) = fix else {
+        return Step::manual(format!("see why with: pot runs {id}"));
+    };
+    let words: Vec<&str> = fix.split_whitespace().collect();
+    let plain = |w: &&str| {
+        w.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.@:/".contains(c))
+    };
+    if words.len() >= 2 && words[0] == "pot" && words[1] == "grant" && words.iter().all(plain) {
+        Step::run(words, path, Class::Sign)
+    } else {
+        Step::manual(fix)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_pot_grant_runs() {
+        let path = Path::new("/w");
+        assert_eq!(
+            grant_step(Some("pot grant agent"), "a1b2", path),
+            Step::run(["pot", "grant", "agent"], path, Class::Sign)
+        );
+        assert_eq!(
+            grant_step(Some("pot grant x; rm -r ~"), "a1b2", path),
+            Step::manual("pot grant x; rm -r ~")
+        );
+        assert_eq!(
+            grant_step(Some("declare the guarantee"), "a1b2", path),
+            Step::manual("declare the guarantee")
+        );
+        assert_eq!(
+            grant_step(None, "a1b2", path),
+            Step::manual("see why with: pot runs a1b2")
+        );
+    }
+}

@@ -70,6 +70,7 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
         Command::Here { report } => commands::here::run(ctx, report),
         Command::Inbox { address } => commands::inbox::run(ctx, address.as_deref()),
         Command::Show { item } => commands::show::run(ctx, &item),
+        Command::Log { item, since } => commands::log::run(ctx, item.as_deref(), since.as_deref()),
         Command::Do {
             items,
             rev,

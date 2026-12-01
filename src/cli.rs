@@ -83,6 +83,15 @@ pub enum Command {
         #[arg(long)]
         execute: bool,
     },
+    /// What grove do ran, newest first, from the action log
+    Log {
+        /// One item's actions: its id, or 4 or more hex digits of its handle
+        #[arg(long)]
+        item: Option<String>,
+        /// Only actions that started in the last Nh, Nd or Nw
+        #[arg(long)]
+        since: Option<String>,
+    },
     /// Check grove.toml
     Config {
         #[command(subcommand)]
@@ -113,6 +122,7 @@ impl Command {
             Command::Inbox { .. } => "inbox",
             Command::Show { .. } => "show",
             Command::Do { .. } => "do",
+            Command::Log { .. } => "log",
             Command::Config { .. } => "config check",
         }
     }

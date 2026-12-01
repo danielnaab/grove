@@ -22,6 +22,7 @@ not installed. That is why pins and runs show as `?`.
 - [`grove inbox`](inbox.md): what needs you, as items with their next command (G2; runs in the estate)
 - [`grove show`](show.md): one inbox item in full
 - [`grove do`](do.md): run an item's steps as you, confirmed by class (the only command that changes anything)
+- [`grove log`](log.md): what `grove do` ran
 - [`grove config check`](config-check.md): validate grove.toml
 
 ```console
@@ -40,6 +41,7 @@ Commands:
   inbox    What needs you: items from git, pot runs, pins and hosts, each with its next command
   show     One inbox item in full: facts with sources, steps, class, where it may run
   do       Run items' next steps on this host, as you, confirmed by class
+  log      What grove do ran, newest first, from the action log
   config   Check grove.toml
   help     Print this message or the help of the given subcommand(s)
 

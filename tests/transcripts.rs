@@ -33,6 +33,7 @@ fn read_only_transcripts() {
         .skip("docs/reference/cli/inbox.md")
         .skip("docs/reference/cli/show.md")
         .skip("docs/reference/cli/do.md")
+        .skip("docs/reference/cli/log.md")
         .run();
 }
 
@@ -47,11 +48,13 @@ fn estate_transcripts() {
         .run();
 }
 
-/// `grove do` runs steps and writes the action log, so it gets an estate of its own.
+/// `grove do` runs steps and writes the action log, so it gets an estate of its own; `log.md` reads that log
+/// afterwards.
 #[test]
 fn do_transcripts() {
     let world = World::estate();
     cases(&world).case("docs/reference/cli/do.md").run();
+    cases(&world).case("docs/reference/cli/log.md").run();
 }
 
 #[test]

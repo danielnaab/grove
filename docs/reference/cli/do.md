@@ -29,7 +29,7 @@ of its `short`.
    A stopped run's `pot grant` is class `sign`: it grants in your name, so it never runs on one key.
    Several ITEMs run together only when every one is `read` or `local`; any other item runs alone.
 5. **Run** the steps in order, stopping at the first that fails. Each step's start and end are appended to the
-   action log, `~/.local/state/grove/actions.jsonl`; its output is not kept.
+   [action log](log.md); its output is not kept.
 6. **Re-derive** and say whether the item ended.
 
 Exit codes: **0** every step exited 0 (or `--show`); **1** nothing ran (an unknown or ended item, inside pot), or

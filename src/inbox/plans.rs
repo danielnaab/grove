@@ -175,20 +175,16 @@ fn facts(
     let source = "landing plan";
     let now = ctx.now;
     let mut facts = BTreeMap::new();
-    facts.insert(
-        "plan".into(),
-        Draft::fact(
-            json!({
-                "path": plan.path,
-                "created": plan.created.map(time),
-                "expires": time(plan.expires),
-                "entries": entries,
-                "sha256": plan.sha256,
-                "matches_head": plan.matches_head,
-            }),
-            source,
-            now,
-        ),
+    let mut fact = |name: &str, value: serde_json::Value| {
+        facts.insert(name.to_string(), Draft::fact(value, source, now));
+    };
+    fact("path", json!(plan.path));
+    fact("created", json!(plan.created.map(time)));
+    fact("expires", json!(time(plan.expires)));
+    fact("entries", json!(entries));
+    fact(
+        "sha256",
+        json!({ "sha256": plan.sha256, "matches_head": plan.matches_head }),
     );
     facts.insert(
         "signature".into(),
@@ -198,7 +194,7 @@ fn facts(
         facts.insert(
             "outcome".into(),
             Draft::fact(
-                json!({ "landed": o.landed, "of": o.of, "stopped": o.stopped, "reasons": o.reasons, "signer": o.signer }),
+                json!({ "landed": o.landed, "of": o.of, "stopped": o.stopped, "signer": o.signer }),
                 "landing outcome",
                 now,
             ),

@@ -95,6 +95,39 @@ impl Ran {
     }
 }
 
+/// Is a file to be signed still what grove showed: the same SHA-256, and byte-identical to its checkout's `HEAD`
+/// blob? Checked immediately before a signing step runs, and again after it (inbox note §4, step 5).
+pub fn still_shown(signs: &crate::inbox::Signs) -> std::result::Result<(), String> {
+    let file = &signs.file;
+    let shown = file.display();
+    let bytes = std::fs::read(file).map_err(|e| format!("cannot read {shown}: {e}"))?;
+    let now = crate::inbox::digest(&bytes);
+    if now != signs.sha256 {
+        return Err(format!(
+            "{shown} is now sha256 {now}, not the SHA-256 grove showed ({})",
+            signs.sha256
+        ));
+    }
+    let dir = file.parent().unwrap_or(std::path::Path::new("/"));
+    let top = crate::git::toplevel(dir)
+        .ok()
+        .flatten()
+        .ok_or_else(|| format!("{shown} is not in a git checkout"))?;
+    let rel = crate::git::canonical(file);
+    let rel = rel
+        .strip_prefix(&top)
+        .map_err(|_| format!("{shown} is not inside {}", top.display()))?
+        .to_string_lossy()
+        .into_owned();
+    let head = crate::git::blob(&top, "HEAD", &rel).map_err(|e| e.message)?;
+    if head.as_deref() != Some(bytes.as_slice()) {
+        return Err(format!(
+            "{shown} is not its HEAD blob: grove signs only a committed file"
+        ));
+    }
+    Ok(())
+}
+
 /// Numbers actions within one invocation, so `TIME-PID-N` is unique per host.
 #[derive(Default)]
 pub struct Counter(usize);
@@ -116,6 +149,13 @@ pub fn run(
         let Step::Run { argv, cwd, class } = step else {
             break; // a manual step never reaches here: runs_here is false
         };
+        let signs = item.signs.as_ref().filter(|_| *class == Class::Sign);
+        if let Some(signs) = signs {
+            still_shown(signs).map_err(|why| {
+                crate::error::Error::new(format!("signed nothing: {why}"))
+                    .try_(format!("grove show {}", item.short))
+            })?;
+        }
         counter.0 += 1;
         let started = std::time::SystemTime::now();
         let action = format!(
@@ -176,6 +216,14 @@ pub fn run(
         }
         let ok = ran.ok();
         done.push(ran);
+        if let Some(signs) = signs.filter(|_| ok) {
+            still_shown(signs).map_err(|why| {
+                crate::error::Error::new(format!(
+                    "the file changed while it was signed, so the signature may not be over what was shown: {why}"
+                ))
+                .try_(format!("rm {}.sig, then grove show {}", signs.file.display(), item.short))
+            })?;
+        }
         if !ok {
             if !quiet {
                 eprintln!(
@@ -241,6 +289,77 @@ mod tests {
         }
         assert!(matches!(policy(Manual, true, true), Policy::NeedsYou(_)));
         assert!(matches!(policy(None, true, true), Policy::NeedsYou(_)));
+    }
+
+    /// A checkout holding `plan.md`, committed: its path and the Signs grove showed for it.
+    fn committed_plan() -> (tempfile::TempDir, crate::inbox::Signs) {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str]| {
+            let ok = Command::new("git")
+                .arg("-C")
+                .arg(dir.path())
+                .args([
+                    "-c",
+                    "user.name=t",
+                    "-c",
+                    "user.email=t@example.org",
+                    "-c",
+                    "commit.gpgsign=false",
+                ])
+                .args(args)
+                .env("GIT_CONFIG_GLOBAL", "/dev/null")
+                .env("GIT_CONFIG_NOSYSTEM", "1")
+                .env("GIT_CONFIG_COUNT", "0")
+                .env_remove("GIT_CONFIG_PARAMETERS")
+                .output()
+                .unwrap()
+                .status
+                .success();
+            assert!(ok, "git {args:?}");
+        };
+        git(&["init", "-q"]);
+        let file = dir.path().join("plan.md");
+        std::fs::write(&file, "plan\n").unwrap();
+        git(&["add", "plan.md"]);
+        git(&["commit", "-q", "-m", "plan"]);
+        let signs = crate::inbox::Signs {
+            file: crate::git::canonical(&file),
+            sha256: crate::inbox::digest(b"plan\n"),
+            matches_head: true,
+            namespace: "landing-plan",
+            key: None,
+            entries: Vec::new(),
+            tags: Vec::new(),
+        };
+        (dir, signs)
+    }
+
+    #[test]
+    fn a_signed_file_must_be_what_was_shown_and_head() {
+        let (_dir, signs) = committed_plan();
+        assert_eq!(still_shown(&signs), Ok(()));
+
+        let mut other = signs.clone();
+        other.sha256 = crate::inbox::digest(b"other\n");
+        assert!(
+            still_shown(&other)
+                .unwrap_err()
+                .contains("not the SHA-256 grove showed")
+        );
+
+        // Changed in the working tree after it was shown: neither the digest nor HEAD match.
+        std::fs::write(&signs.file, "plan, edited\n").unwrap();
+        assert!(
+            still_shown(&signs)
+                .unwrap_err()
+                .contains("not the SHA-256 grove showed")
+        );
+        let mut edited = signs.clone();
+        edited.sha256 = crate::inbox::digest(b"plan, edited\n");
+        assert!(still_shown(&edited).unwrap_err().contains("not its HEAD blob"));
+
+        std::fs::remove_file(&signs.file).unwrap();
+        assert!(still_shown(&signs).unwrap_err().contains("cannot read"));
     }
 
     #[test]

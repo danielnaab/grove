@@ -175,16 +175,32 @@ $ grove inbox --json
       "repo": null,
       "at": "2026-11-30T09:00:00Z",
       "facts": {
-        "plan": {
+        "created": {
+          "value": "2026-11-30T09:00:00Z",
+          "source": "landing plan",
+          "observed_at": "[..]"
+        },
+        "entries": {
+          "value": [
+            "merge git.example.org/daniel/tool#3 main -> aaaaaaaaaaaa",
+            "tag git.example.org/daniel/tool v9.9.9 at aaaaaaaaaaaa"
+          ],
+          "source": "landing plan",
+          "observed_at": "[..]"
+        },
+        "expires": {
+          "value": "2099-01-01T00:00:00Z",
+          "source": "landing plan",
+          "observed_at": "[..]"
+        },
+        "path": {
+          "value": "[HOME]/records/landing/2026-11/2026-11-30-tool-0.3.0.md",
+          "source": "landing plan",
+          "observed_at": "[..]"
+        },
+        "sha256": {
           "value": {
-            "created": "2026-11-30T09:00:00Z",
-            "entries": [
-              "merge git.example.org/daniel/tool#3 main -> aaaaaaaaaaaa",
-              "tag git.example.org/daniel/tool v9.9.9 at aaaaaaaaaaaa"
-            ],
-            "expires": "2099-01-01T00:00:00Z",
             "matches_head": true,
-            "path": "[HOME]/records/landing/2026-11/2026-11-30-tool-0.3.0.md",
             "sha256": "1267b33689860d6a572b9a29f6147db3c0890dde56f30941a360f5a142b3061c"
           },
           "source": "landing plan",
@@ -219,22 +235,6 @@ $ grove inbox --json
           "argv": [
             "asst",
             "land",
-            "--plan",
-            "2026-11-30-tool-0.3.0.md",
-            "--dry-run",
-            "--sign-tags",
-            "--json"
-          ],
-          "cwd": "[HOME]/records/landing/2026-11",
-          "class": "read"
-        }
-      ],
-      "signs": {
-        "file": "[HOME]/records/landing/2026-11/2026-11-30-tool-0.3.0.md",
-        "sha256": "1267b33689860d6a572b9a29f6147db3c0890dde56f30941a360f5a142b3061c",
-        "matches_head": true,
-        "namespace": "landing-plan",
-        "key": "[HOME]/keys/person.pub",
 ...
   "summary": {
     "items": 16,

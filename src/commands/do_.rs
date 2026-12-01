@@ -246,16 +246,26 @@ fn print_header(ctx: &Context, item: &Item) {
     for (n, step) in item.next.iter().enumerate() {
         println!("  {}  {}", n + 1, inbox::shown_step(ctx, step));
     }
+    if let Some(signs) = &item.signs {
+        for (n, line) in inbox::signs_lines(ctx, signs).iter().enumerate() {
+            println!("  {}  {line}", if n == 0 { "signs" } else { "     " });
+        }
+    }
 }
 
 /// The prompt for a confirm class: it repeats host, class and the steps, on stderr, and reads stdin.
 fn ask(ctx: &Context, item: &Item) -> bool {
     let steps: Vec<String> = item.next.iter().map(|s| inbox::shown_step(ctx, s)).collect();
-    let question = format!(
-        "run {} on {}: {}?",
+    let mut question = format!(
+        "run {} on {}: {}",
         item.class.name(),
         item.where_,
         steps.join("; ")
     );
+    if let Some(signs) = &item.signs {
+        question.push_str(", signing ");
+        question.push_str(&inbox::signs_lines(ctx, signs).join("; "));
+    }
+    question.push('?');
     act::ask(&question, &mut std::io::stdin().lock(), &mut std::io::stderr())
 }

@@ -121,6 +121,33 @@ $ grove show stop:testhost:repo:git.example.org/daniel/alpha --json
 
 ```
 
+A landing plan that is signed and stopped at its tag: landing it signs the tag, so `signs` lists it:
+
+```console
+$ grove show 8340
+plan.land  834076  plan 2026-11-29-kit-1.2.1: stopped, 1 of 2 entries landed
+  id         plan:2026-11-29-kit-1.2.1
+  at         2026-11-29T15:00:00Z
+  class      merge, runs here (testhost)
+  next       cd ~/records/landing/2026-11 && asst land --plan 2026-11-29-kit-1.2.1.md --sign-tags
+  signs      ~/records/landing/2026-11/2026-11-29-kit-1.2.1.md
+             sha256 [..], the plan at HEAD
+             namespace git, key ~/keys/person.pub
+             tag v9.9.9 at aaaaaaaaaaaa
+  ends when  the lander's outcome says every entry landed
+  rev        [..]
+
+facts
+  created    2026-11-29T15:00:00Z                                                                                            landing plan, now
+  entries    merge git.example.org/daniel/kit#3 main -> aaaaaaaaaaaa, tag git.example.org/daniel/kit v9.9.9 at aaaaaaaaaaaa  landing plan, now
+  expires    2099-01-01T00:00:00Z                                                                                            landing plan, now
+  outcome    landed 1, of 2, signer daniel@person, stopped entry 2 is a tag for the person key                               landing outcome, now
+  path       ~/records/landing/2026-11/2026-11-29-kit-1.2.1.md                                                               landing plan, now
+  sha256     matches_head true, sha256 cb6a9af0fe1e8cf8a717f5bc4f742c1caf443ec8623ab652634f65af43158c33                      landing plan, now
+  signature  present                                                                                                         landing plan, now
+
+```
+
 ## Errors
 
 ```console

@@ -468,6 +468,33 @@ pub fn tilde_text(ctx: &Context, text: &str) -> String {
     text.replace(&format!("{home}/"), "~/")
 }
 
+/// What a signing step signs, for people: the lines `grove do`, its prompt and `grove show` print under `signs`.
+pub fn signs_lines(ctx: &Context, signs: &Signs) -> Vec<String> {
+    let mut lines = vec![
+        ctx.tilde(&signs.file),
+        format!(
+            "sha256 {}, {}",
+            signs.sha256,
+            if signs.matches_head {
+                "the plan at HEAD"
+            } else {
+                "NOT the plan at HEAD"
+            }
+        ),
+        format!(
+            "namespace {}, key {}",
+            signs.namespace,
+            signs
+                .key
+                .as_deref()
+                .map_or_else(|| "unknown (git config user.signingkey)".into(), |k| ctx.tilde(k))
+        ),
+    ];
+    lines.extend(signs.entries.iter().cloned());
+    lines.extend(signs.tags.iter().map(|t| format!("tag {t}")));
+    lines
+}
+
 /// A step for people.
 pub fn shown_step(ctx: &Context, step: &Step) -> String {
     tilde_text(ctx, &step.display(|p: &Path| ctx.tilde(p)))

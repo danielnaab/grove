@@ -1,7 +1,8 @@
 # grove: agent instructions
 
-grove keeps a person's git checkouts in view. It is **read only**, and it is the first Rust code of a tool
-family (grove, pot, tuteur). The conventions below are the family's shared dev kit. Follow them here, and copy
+grove keeps a person's git checkouts in view. It reads facts read-only, and acts only by running an item's
+printed `next` as the person at the terminal, on their key press (`grove do`). It is the first Rust code of a
+tool family (grove, pot, tuteur). The conventions below are the family's shared dev kit. Follow them here, and copy
 them when you start the next tool.
 
 Orientation: [README.md](README.md). Design: [docs/concepts/](docs/concepts/). CLI behavior is specified by the
@@ -9,20 +10,37 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
 
 ## Hard rules
 
-- **Never change a repository.** No command may change HEAD, a branch, the index or the working tree of any
-  repository grove observes. `grove sync` runs `git fetch` and nothing else. Never merge, pull, checkout, reset,
-  stash, commit or push on a user's repository, not even "to help".
+- **Reads never change a repository; only `grove do` acts.** No command but `grove do` (and the TUI's run key,
+  which calls it) may change HEAD, a branch, the index or the working tree of any repository, or write outside
+  grove's state directory. `grove sync` runs `git fetch` and nothing else. grove's own code never merges, pulls,
+  checks out, resets, stashes, commits or pushes, not even "to help"; `grove do` runs a producer's printed `next`
+  argv, exactly as shown, with the class the producer assigned.
 - **Reads must not write either.** Run `git status` and friends with `git --no-optional-locks`, because plain
   `git status` refreshes the index and takes `index.lock`. Run fetch with `GIT_TERMINAL_PROMPT=0` and
   `-c gc.auto=0 -c maintenance.auto=false`.
+- **A person starts every action.** `grove do` shows host, class, argv and cwd first. `read` and `local` run on
+  one key, or without a tty only with `--execute`. `push`, `sign`, `merge` and `host` need a fresh `y` on a tty,
+  one per invocation, and never run without one (exit 10). A signing step signs only the bytes it showed.
+  Cross-host items are shown, never run. Every step is appended to `actions.jsonl` (who, when, host, argv,
+  exit); no output is kept.
 - **Production repositories are observed only.** A repository listed in `hosts.<this host>.production` is never
-  fetched. grove shows it and nothing more.
-- **No secrets.** grove holds no keys, tokens or push rights. `grove config check` rejects values that look like
-  secrets and never prints the value it rejected. Do not add a feature that needs a credential.
+  fetched, and `grove do` never runs a step that changes it.
+- **No stored secrets; forge reads only, by a credential command.** grove holds no keys, tokens or push rights,
+  and writes none to `grove.toml`, its state, its cache or its log. The one credential grove handles is a forge
+  read credential: for each refresh it runs the argv in `[forges.NAME] credential` (such as `["gh", "auth",
+  "token"]`), keeps the first line of its output in memory, sends it only in the `Authorization` header to that
+  forge's API over HTTPS, and never prints, logs or caches it. Without a credential, forge facts are `unknown`
+  and everything else works. The forge client sends `GET` requests and nothing else; forge writes exist only as
+  `next` commands of their owners' tools (`fj`, `gh`, `asst land --plan`). Signing uses the person's key through
+  `ssh-keygen -f PATH`; grove never reads a key. `grove config check` rejects values that look like secrets and
+  never prints the value it rejected. Do not add any other feature that needs a credential.
+- **grove runs on the host, never inside a pot run.** When `POT_POLICY` is set, `grove do` refuses (exit 1), and
+  grove runs no credential command and reads no forge cache (forge facts are `unknown`, exit 0).
 - **Config comes from the committed tree**: `git -C ~/.workstation show HEAD:grove/grove.toml`, never the working
   tree. `grove config check --file PATH` is the only way to read a file that is not committed, and it says so.
 - **Tests never touch the real `~/src` or `~/.workstation`.** Every test builds a throwaway world with
-  [`tests/fixtures/world.sh`](tests/fixtures/world.sh) and points `HOME` at it.
+  [`tests/fixtures/world.sh`](tests/fixtures/world.sh) and points `HOME` at it. Forge tests use the fake forge
+  server on `127.0.0.1` (`tests/support/fake_forge.rs`); no test reaches a real forge.
 - **No `unsafe`** (`unsafe_code = "forbid"` in `Cargo.toml`). **No async runtime.** Use `std::thread::scope` to
   run git calls in parallel.
 - Exit code **125 belongs to pot**. Never return it.
@@ -51,7 +69,7 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
    | 0    | ok |
    | 1    | error: nothing useful was produced (including bad usage; clap's 2 is mapped to 1) |
    | 3    | partial: the output is valid, but some sources were unreadable or some remotes failed |
-   | 10   | needs you: a person has to decide (reserved; no G0 command returns it yet) |
+   | 10   | needs you: a person has to decide (`grove inbox` with visible items; `grove do` without a tty, declined, cross-host, manual or production) |
    | 125  | pot's. Never used. |
 
 6. Addresses are a short name, `owner/name`, a path, `.`, or `@group`. There is no query language.
@@ -63,8 +81,11 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
   sources`, and `cargo test`.
 - Advisories need the network: run `cargo deny check advisories` in the dev shell.
 - Keep dependencies few. Before adding a crate, check whether std or an existing dependency covers it, and say why
-  in the commit message. Current runtime dependencies: clap, serde, serde_json, toml, glob.
-- Version: `0.1.0`. Stay pre-1.0 until the `grove/1` output and the contracts grove reads are stable.
+  in the commit message. Current runtime dependencies: clap, serde, serde_json, toml, glob. G2 adds, each in the
+  commit that first needs it: sha2 (SHA-256 for item ids, revs and signed-file digests; std has none), ureq
+  (blocking HTTP for forge reads, `native-tls-no-default`: no async runtime, and no license outside
+  `deny.toml`'s list), and ratatui and crossterm behind the default `tui` feature.
+- Version: see `Cargo.toml`. Stay pre-1.0 until the `grove/1` output and the contracts grove reads are stable.
 
 ## Tests: behavior first
 
@@ -82,14 +103,20 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
 
 ## Contracts grove reads
 
-- `runs/1` from `pot runs --json` and `status/1` from `tuteur status --json` (graft's, when tuteur is not on
-  `PATH`: tuteur 0.1.x reads graft's layout, so grove picks the tool by `PATH`, not per checkout). Their JSON
-  Schemas and golden fixtures live in tuteur's and pot's repositories. grove treats them as data: it parses them leniently, ignores unknown
-  fields, and turns a missing or unreadable source into `unknown` facts.
+- `runs/1` from `pot runs --json` and `doctor/1` from `pot doctor --json` (pot 0.7.0); `status/1` from `tuteur
+  status --json` (graft's, when tuteur is not on `PATH`: tuteur 0.1.x reads graft's layout, so grove picks the
+  tool by `PATH`, not per checkout) and `release/1` from `tuteur release verify --json` (tuteur 0.3.1);
+  `landing-plan/1` plans with their `.sig` and `.outcome.json` from the landing records, and `asst land --plan
+  FILE --dry-run --json` as their preflight (asst's); forge facts from grove's own read-only adapters
+  (`grove forge --json`). Their JSON Schemas and golden fixtures live in their owners' repositories. grove
+  treats them as data: it parses them leniently, ignores unknown fields, and turns a missing or unreadable
+  source into `unknown` facts.
+- The release-flow conventions (a `CHANGELOG.md` section per tag, signed `vX.Y.Z` tags, pot's `release.json`)
+  are called "release conventions" in grove, not `release/1`, which is tuteur's `release verify` contract.
 - The readers live in `src/sources/` behind one boundary (`Sources`). Nothing else in grove knows the contracts'
   shapes. Tests drive them with the golden fixtures through stub `pot`, `tuteur` and `graft` scripts on `PATH`.
-- Status (2026-11-22): the schemas and golden fixtures are copied into [tests/contracts/](tests/contracts/)
-  (`status/1` from tuteur v0.1.0; commits noted there). Copy them again when a contract changes.
+- The schemas and golden fixtures are copied into [tests/contracts/](tests/contracts/), with the commit each
+  came from noted there. Copy them again when a contract changes.
 
 ## Docs
 

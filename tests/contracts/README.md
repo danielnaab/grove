@@ -10,7 +10,9 @@ sources:
 
 # Contract fixtures grove reads
 
-Copied, unchanged, from the repositories that own each contract. grove's readers in `src/sources/` are tested
+Copied from the repositories that own each contract, unchanged except for names: grove is public, so a
+private workspace and instance name in pot's `runs/1` and `doctor/1` fixtures are replaced by neutral ones
+(`notes`, `work`), consistently in every file. grove's readers in `src/sources/` are tested
 against them. Copy them again when a contract changes, and note the new commit here.
 
 | here | there |

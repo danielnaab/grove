@@ -168,6 +168,7 @@ impl Switch<'_> {
                 Class::Host,
             )],
             blocked,
+            signs: None,
             ends_when: "the host activated HEAD",
         })
     }
@@ -209,6 +210,7 @@ fn report_item(ctx: &Context, host: &Host) -> Option<Draft> {
             host.name
         ))],
         blocked: None,
+        signs: None,
         ends_when: "a verified report from the last 2 days",
     })
 }

@@ -24,6 +24,8 @@ The inbox reads local sources and the host reports grove keeps (forge items come
 | `pin.behind` | `tuteur status --json` (status/1), `flake.lock` | pin behind its provider's latest release, or off release (as `grove rollout`) | `tuteur upgrade …` or `nix flake update …` (local); a flake input that names its tag is manual |
 | `host.step` | `~/.config/grove/activated/REPO` (this host), host reports (others) | host and config repository whose activated commit is not the repository's `HEAD` here | `hosts.HOST.after` as `sh -c` in the repository (host) |
 | `host.report` | host reports | report not verified, or older than 2 days | on that host, `grove here --report`, signed and copied (manual) |
+| `plan.sign` | landing plans (`landing-plan/1`) under `release.plans`, at its checkout's `HEAD` | plan with no `ID.md.sig` beside it, not expired | `ssh-keygen -Y sign -f KEY -n landing-plan ID.md` (sign), then the lander's preflight `asst land --plan ID.md --dry-run --sign-tags --json` (read) |
+| `plan.land` | landing plans, their `.sig` and the lander's `ID.outcome.json` | signed plan the lander has not landed in full; or an expired plan not landed | `asst land --plan ID.md --sign-tags` (merge); expired: ask the lead for a new plan (manual) |
 | `pot.doctor` | `pot doctor --json` (doctor/1) here, and each host report | row `pot doctor` marks, on a host | pot's `fix`, or "run `pot doctor`" (manual) |
 
 Every item has:
@@ -36,6 +38,10 @@ Every item has:
 - **`where`** and **`runs_here`**: the host it runs on, and whether it may run here. It may not when a step
   changes a production repository of this host, the item is for another host, a step is manual, or grove is
   inside a pot run; `why_not` says which.
+- **`signs`**, on an item whose step signs (`plan.sign`): the file and its SHA-256, whether it is byte-identical
+  to its checkout's `HEAD` blob (`matches_head`; when it is not, the item does not run), the namespace, the key's
+  path (`git config user.signingkey`), and the plan's entries. On `plan.land`, `tags` lists the tags the lander
+  signs with the same key.
 - **`facts`**, each with its `source` and `observed_at`, and `next`: steps of `{argv, cwd, class}` (run without
   a shell) or `{manual}`.
 
@@ -44,7 +50,7 @@ A config repository's pull and bump are not host items: its checkout already giv
 here.
 
 Items you [snoozed or dismissed](snooze.md) are left out and counted (`hidden` in JSON); `--all` lists them
-too, each with how it is hidden. Items are grouped (`runs`, `repos`, then `hosts`), newest first within a
+too, each with how it is hidden. Items are grouped (`release`, `runs`, `repos`, then `hosts`), newest first within a
 group. `grove inbox` runs nothing; [`grove do`](do.md) runs an item's steps.
 
 Exit codes: **10** when any item is visible (a person has to decide; hidden items do not count), **3** when a
@@ -57,6 +63,16 @@ path change with the fixture's temporary directory, so they show as `[..]` here.
 ```console
 $ grove inbox
 ? 10
+release
+  a16105  plan.sign     plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01        sign
+    next: cd ~/records/landing/2026-11 && ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan 2026-11-30-tool-0.3.0.md
+    next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-30-tool-0.3.0.md --dry-run --sign-tags --json
+  834076  plan.land     plan 2026-11-29-kit-1.2.1: stopped, 1 of 2 entries landed       merge
+    next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-29-kit-1.2.1.md --sign-tags
+  cdec8b  plan.land     plan 2026-11-01-alpha: expired 2026-11-02, not landed           manual
+    next: ask the lead for a new plan from the remaining entries
+    not here: a step is for a person to do
+
 runs
   40c7fd  run.review    beta: pot run a1b2 in review, 2 commits (1 unsigned)            read
     next: cd ~/src/beta && pot review a1b2 --fetch
@@ -94,7 +110,7 @@ hosts
     next: on old-mac: grove here --report, signed and copied here (see the setup guide)
     not here: it runs on old-mac; grove shows it and never runs it here
 
-13 items: 2 runs, 6 repos, 5 hosts; 6 cannot run here
+16 items: 3 release, 2 runs, 6 repos, 5 hosts; 7 cannot run here
 
 ```
 
@@ -150,79 +166,79 @@ $ grove inbox --json
   "observed_at": "[..]",
   "items": [
     {
-      "id": "run:testhost:a1b2:2026-11-20T09:00:00",
-      "short": "40c7fd",
-      "rev": "89815fcb827e",
-      "kind": "run.review",
-      "group": "runs",
-      "title": "beta: pot run a1b2 in review, 2 commits (1 unsigned)",
-      "repo": "git.example.org/daniel/beta",
-      "at": "2026-11-20T09:30:00",
+      "id": "plan:2026-11-30-tool-0.3.0",
+      "short": "a16105",
+      "rev": "c5c672afe9ec",
+      "kind": "plan.sign",
+      "group": "release",
+      "title": "plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01",
+      "repo": null,
+      "at": "2026-11-30T09:00:00Z",
       "facts": {
-        "attention": {
-          "value": [
-            "1 unsigned"
-          ],
-          "source": "pot",
-          "observed_at": "[..]"
-        },
-        "commits": {
+        "plan": {
           "value": {
-            "total": 2,
-            "unsigned": 1
+            "created": "2026-11-30T09:00:00Z",
+            "entries": [
+              "merge git.example.org/daniel/tool#3 main -> aaaaaaaaaaaa",
+              "tag git.example.org/daniel/tool v9.9.9 at aaaaaaaaaaaa"
+            ],
+            "expires": "2099-01-01T00:00:00Z",
+            "matches_head": true,
+            "path": "[HOME]/records/landing/2026-11/2026-11-30-tool-0.3.0.md",
+            "sha256": "1267b33689860d6a572b9a29f6147db3c0890dde56f30941a360f5a142b3061c"
           },
-          "source": "pot",
+          "source": "landing plan",
           "observed_at": "[..]"
         },
-        "ended": {
-          "value": "2026-11-20T09:30:00",
-          "source": "pot",
-          "observed_at": "[..]"
-        },
-        "run": {
-          "value": "a1b2",
-          "source": "pot",
-          "observed_at": "[..]"
-        },
-        "started": {
-          "value": "2026-11-20T09:00:00",
-          "source": "pot",
-          "observed_at": "[..]"
-        },
-        "state": {
-          "value": "review",
-          "source": "pot",
-          "observed_at": "[..]"
-        },
-        "workspace": {
-          "value": "[HOME]/src/beta",
-          "source": "pot",
+        "signature": {
+          "value": "none",
+          "source": "landing plan",
           "observed_at": "[..]"
         }
       },
-      "class": "read",
+      "class": "sign",
       "where": "testhost",
       "runs_here": true,
       "why_not": null,
       "next": [
         {
           "argv": [
-            "pot",
-            "review",
-            "a1b2",
-            "--fetch"
+            "ssh-keygen",
+            "-Y",
+            "sign",
+            "-f",
+            "[HOME]/keys/person.pub",
+            "-n",
+            "landing-plan",
+            "2026-11-30-tool-0.3.0.md"
           ],
-          "cwd": "[HOME]/src/beta",
+          "cwd": "[HOME]/records/landing/2026-11",
+          "class": "sign"
+        },
+        {
+          "argv": [
+            "asst",
+            "land",
+            "--plan",
+            "2026-11-30-tool-0.3.0.md",
+            "--dry-run",
+            "--sign-tags",
+            "--json"
+          ],
+          "cwd": "[HOME]/records/landing/2026-11",
           "class": "read"
         }
       ],
-      "hidden": null,
-      "ends_when": "the run is fetched or discarded"
-    },
+      "signs": {
+        "file": "[HOME]/records/landing/2026-11/2026-11-30-tool-0.3.0.md",
+        "sha256": "1267b33689860d6a572b9a29f6147db3c0890dde56f30941a360f5a142b3061c",
+        "matches_head": true,
+        "namespace": "landing-plan",
+        "key": "[HOME]/keys/person.pub",
 ...
   "summary": {
-    "items": 13,
-    "runs_here": 6,
+    "items": 16,
+    "runs_here": 8,
     "elsewhere": 4
   },
   "sources": {
@@ -239,6 +255,9 @@ $ grove inbox --json
       "state": "ok"
     },
     "doctor": {
+      "state": "ok"
+    },
+    "landing": {
       "state": "ok"
     }
   }

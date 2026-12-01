@@ -69,6 +69,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
                 blocked: setup.groups.is_production(f.consumer).then(|| {
                     format!("{} is production on {}: observed only", repo.name, ctx.host)
                 }),
+                signs: None,
                 ends_when: "the pin is at the latest release",
             }
         })

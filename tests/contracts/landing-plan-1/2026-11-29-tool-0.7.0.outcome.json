@@ -1,0 +1,34 @@
+{
+  "outcome": 1,
+  "written": "2026-11-29T17:08:35.678277+00:00",
+  "path": "2026-11-29-tool-0.7.0.md",
+  "dry_run": false,
+  "digest": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+  "id": "2026-11-29-tool-0.7.0",
+  "expires": "2026-11-30T10:00:00-06:00",
+  "signer": "daniel@person",
+  "signers": "/nix/store/00000000000000000000000000000000-pot-release-signers (releaseSigners of /nix/store/00000000000000000000000000000000-pot-root-home-manager.json)",
+  "reasons": [],
+  "entries": [
+    {
+      "index": 1,
+      "kind": "merge",
+      "entry": "merge github.com/example/tool#5 main -> aaaaaaaaaaaa",
+      "action": "merged",
+      "reasons": [],
+      "notes": ["check `release` passed"],
+      "commands": []
+    },
+    {
+      "index": 2,
+      "kind": "tag",
+      "entry": "tag github.com/example/tool v0.7.0 at aaaaaaaaaaaa",
+      "action": "needs-daniel",
+      "reasons": [],
+      "notes": ["changelog = sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"],
+      "commands": ["git -C ~/src/tool tag -s -m 'tool v0.7.0' v0.7.0 aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"]
+    }
+  ],
+  "expects": ["~/.workstation"],
+  "stopped": "entry 2 is a tag for Daniel's key"
+}

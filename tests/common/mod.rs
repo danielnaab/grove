@@ -73,7 +73,12 @@ impl World {
             ("XDG_STATE_HOME", format!("{home}/.local/state")),
             ("XDG_CONFIG_HOME", format!("{home}/.config")),
             ("GIT_CONFIG_NOSYSTEM", "1".into()),
-            ("GIT_CONFIG_GLOBAL", "/dev/null".into()),
+            // Config passed in the environment (an agent's commit signing key) reaches past GIT_CONFIG_GLOBAL, and
+            // trycmd inherits the test's environment: empty them.
+            ("GIT_CONFIG_COUNT", "0".into()),
+            ("GIT_CONFIG_PARAMETERS", String::new()),
+            // The world's own global config: the estate's holds the person's signing key path (a throwaway key).
+            ("GIT_CONFIG_GLOBAL", format!("{home}/.gitconfig")),
             ("BROWSER", String::new()),
             ("NO_COLOR", "1".into()),
             ("TZ", "UTC".into()),

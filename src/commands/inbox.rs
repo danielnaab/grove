@@ -84,7 +84,12 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
         ("pins", &inbox.sources.tuteur),
         ("hosts", &inbox.sources.hosts),
         ("doctor", &inbox.sources.doctor),
+        ("landing", &inbox.sources.landing),
     ] {
+        // No release.plans is a choice, not something unknown.
+        if what == "landing" && matches!(state, State::Absent(_)) {
+            continue;
+        }
         // No pot is said once, by `runs`.
         if what == "doctor"
             && matches!(inbox.sources.pot, State::Absent(_))

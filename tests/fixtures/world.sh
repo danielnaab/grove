@@ -324,6 +324,9 @@ cat >>"$ws/grove/grove.toml" <<'TOML'
 
 [aliases]
 kit = ["https://mirror.example.com/daniel/kit"]
+
+[release]
+plans = "~/records/landing"
 TOML
 printf 'mac namespaces="grove-report" %s\n' "$(cat "$keys/mac.pub")" >"$ws/grove/allowed_signers"
 lock() { # TOOL_TAG TOOL_REV
@@ -395,3 +398,76 @@ mac_pot='
 report mac "$activated" v0.1.0 "$tool_v0_1" "$mac_pot"
 ssh-keygen -q -Y sign -n grove-report -f "$keys/mac" "$hosts/mac.json"
 report old-mac "$activated" v0.1.0 "$tool_v0_1"
+
+# ---- Landing plans (landing-plan/1, asst's) in ~/records, and the person's signing key. ----
+#
+#   ~/records/landing/2026-11/2026-11-30-tool-0.3.0.md   unsigned, not expired: plan.sign
+#   ~/records/landing/2026-11/2026-11-29-kit-1.2.1.md    signed, its outcome stopped at the tag: plan.land
+#   ~/records/landing/2026-11/2026-11-20-site.md         signed, every entry landed: no item
+#   ~/records/landing/2026-11/2026-11-01-alpha.md        expired, never signed: plan.land, manual
+#   ~/records/landing/index.md                           not a plan (no toml block)
+#   ~/.gitconfig     user.signingkey = ~/keys/person.pub, gpg.format = ssh (the tests point GIT_CONFIG_GLOBAL here)
+#   ~/keys/person    a throwaway key, made on each run, that signs the fixture's signed plans
+mkdir -p "$HOME/keys"
+ssh-keygen -q -t ed25519 -N '' -C person -f "$HOME/keys/person"
+printf '[gpg]\n\tformat = ssh\n[user]\n\tsigningkey = %s\n' "$HOME/keys/person.pub" >"$HOME/.gitconfig"
+recs="$HOME/records"
+landing="$recs/landing/2026-11"
+g init -q "$recs"
+mkdir -p "$landing"
+printf -- '---\ntype: Index\n---\n\n# Landing plans\n' >"$recs/landing/index.md"
+sha() { printf '%040d' 0 | tr 0 "$1"; }
+landing_plan() { # ID CREATED EXPIRES REPO
+  cat >"$landing/$1.md" <<PLAN
+---
+type: Landing plan
+title: "$1"
+---
+
+\`\`\`toml
+plan = 1
+id = "$1"
+created = $2
+expires = $3
+prepared_by = { principal = "agent@platform-vm" }
+
+[[entry]]
+kind = "merge"
+repo = "$4"
+pr = 3
+head = { ref = "agent/release", sha = "$(sha a)" }
+base = { ref = "main", sha = "$(sha b)" }
+check = "release"
+diff = { files = 2, insertions = 10, deletions = 1 }
+
+[[entry]]
+kind = "tag"
+repo = "$4"
+tag = "v9.9.9"
+sha = "$(sha a)"
+message = "v9.9.9"
+changelog = "sha256:$(printf '%064d' 0 | tr 0 c)"
+\`\`\`
+PLAN
+}
+outcome() { # ID ACTION1 ACTION2 STOPPED
+  local digest
+  digest=$(sha256sum "$landing/$1.md" | cut -d' ' -f1)
+  cat >"$landing/$1.outcome.json" <<JSON
+{"outcome": 1, "written": "2026-11-29T12:00:00+00:00", "path": "$1.md", "dry_run": false,
+ "digest": "sha256:$digest", "id": "$1", "signer": "daniel@person", "reasons": [],
+ "entries": [{"index": 1, "kind": "merge", "action": "$2"}, {"index": 2, "kind": "tag", "action": "$3"}],
+ "expects": [], "stopped": $4}
+JSON
+}
+landing_plan 2026-11-30-tool-0.3.0 2026-11-30T09:00:00Z 2099-01-01T00:00:00Z git.example.org/daniel/tool
+landing_plan 2026-11-29-kit-1.2.1 2026-11-29T09:00:00-06:00 2099-01-01T00:00:00Z git.example.org/daniel/kit
+landing_plan 2026-11-20-site 2026-11-20T09:00:00Z 2099-01-01T00:00:00Z git.example.org/daniel/site
+landing_plan 2026-11-01-alpha 2026-11-01T09:00:00Z 2026-11-02T09:00:00Z git.example.org/daniel/alpha
+for id in 2026-11-29-kit-1.2.1 2026-11-20-site; do
+  ssh-keygen -q -Y sign -n landing-plan -f "$HOME/keys/person" "$landing/$id.md"
+done
+outcome 2026-11-29-kit-1.2.1 merged needs-daniel '"entry 2 is a tag for the person key"'
+outcome 2026-11-20-site done tagged null
+g -C "$recs" add -A
+g -C "$recs" commit -q -m "landing plans"

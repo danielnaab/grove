@@ -20,6 +20,7 @@
 //! is not installed. Facts name the tool that answered; the report's `tuteur` source covers both.
 
 mod doctor;
+pub mod landing;
 mod pot;
 mod release;
 mod tuteur;

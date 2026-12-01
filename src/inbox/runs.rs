@@ -125,6 +125,7 @@ fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
             Class::Read,
         )],
         blocked: None,
+        signs: None,
         ends_when: "the run is fetched or discarded",
     }
 }
@@ -168,6 +169,7 @@ fn stopped(
         facts,
         next: vec![grant_step(stop.fix.as_deref(), &run.id, &path)],
         blocked: None,
+        signs: None,
         ends_when: "a grant covers it, or a newer run of the workspace starts",
     }
 }

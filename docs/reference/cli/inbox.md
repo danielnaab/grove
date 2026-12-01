@@ -12,7 +12,7 @@ sources:
 it (`next`). The inbox is derived from facts each time it runs; nothing marks an item done. An item ends when the
 facts that produced it change (the branch is pushed, the run is fetched).
 
-The inbox reads local sources and the host reports grove keeps (forge items come later):
+The inbox reads local sources, the host reports grove keeps, and the forges in `[forges]` ([`grove forge`](forge.md), whose transcript shows forge items; none are configured here):
 
 | kind | from | one item per | next (class) |
 |---|---|---|---|
@@ -28,6 +28,8 @@ The inbox reads local sources and the host reports grove keeps (forge items come
 | `plan.sign` | landing plans (`landing-plan/1`) under `release.plans`, at its checkout's `HEAD` | plan with no `ID.md.sig` beside it, not expired | `ssh-keygen -Y sign -f KEY -n landing-plan ID.md` (sign), then the lander's preflight `asst land --plan ID.md --dry-run --sign-tags --json` (read) |
 | `plan.land` | landing plans, their `.sig` and the lander's `ID.outcome.json` | signed plan the lander has not landed in full; or an expired plan not landed | `asst land --plan ID.md --sign-tags` (merge); expired: ask the lead for a new plan (manual) |
 | `pot.doctor` | `pot doctor --json` (doctor/1) here, and each host report | row `pot doctor` marks, on a host | pot's `fix`, or "run `pot doctor`" (manual) |
+| `forge.pr` | forge facts (`grove forge`), from the cache when fresh | open pull request that is yours, an agent's (`agent/*`), or requests your review; a review request in a repository not checked out | `grove open . --pr N` in the checkout (read); not checked out: open its URL (manual) |
+| `forge.ci` | forge facts | default branch whose CI is red | `grove open . --ci` in the checkout (read) |
 
 A `release.unreleased` item's facts are the release conventions (a `CHANGELOG.md` section per tag, signed
 `vX.Y.Z` tags, pot's `release.json`) and tuteur's check of the latest release: `latest`, `verified` (release/1),
@@ -270,6 +272,10 @@ $ grove inbox --json
     },
     "landing": {
       "state": "ok"
+    },
+    "forge": {
+      "state": "absent",
+      "detail": "no [forges] in grove.toml"
     }
   }
 }

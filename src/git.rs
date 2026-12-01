@@ -285,6 +285,15 @@ pub fn rev_parse(dir: &Path, rev: &str) -> Result<Option<String>> {
     Ok(read(dir, &["rev-parse", "--verify", "--quiet", rev])?.map(|s| s.trim().to_string()))
 }
 
+/// The branch `refs/remotes/REMOTE/HEAD` points to (the remote's default branch, as of the clone or
+/// `git remote set-head`), or `None` when git does not know it.
+pub fn remote_head(dir: &Path, remote: &str) -> Result<Option<String>> {
+    let prefix = format!("refs/remotes/{remote}/");
+    Ok(read(dir, &["symbolic-ref", "--quiet", &format!("{prefix}HEAD")])?
+        .and_then(|s| s.trim().strip_prefix(&prefix).map(str::to_string))
+        .filter(|b| !b.is_empty()))
+}
+
 /// The contents of `path` at `rev` (`git show REV:PATH`), or `None` when it is not there.
 pub fn show(dir: &Path, rev: &str, path: &str) -> Result<Option<String>> {
     read(dir, &["show", &format!("{rev}:{path}")])

@@ -3,6 +3,7 @@
 
 pub mod config_check;
 pub mod do_;
+pub mod forge;
 pub mod here;
 pub mod hide;
 pub mod inbox;

@@ -85,9 +85,15 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
         ("hosts", &inbox.sources.hosts),
         ("doctor", &inbox.sources.doctor),
         ("landing", &inbox.sources.landing),
+        ("forge", &inbox.sources.forge),
     ] {
-        // No release.plans is a choice, not something unknown.
-        if what == "landing" && matches!(state, State::Absent(_)) {
+        // No release.plans, or no [forges], is a choice, not something unknown.
+        let chosen = match (what, state) {
+            ("landing", State::Absent(_)) => true,
+            ("forge", State::Absent(d)) => d.starts_with("no [forges]"),
+            _ => false,
+        };
+        if chosen {
             continue;
         }
         // No pot is said once, by `runs`.

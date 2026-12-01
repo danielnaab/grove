@@ -1,0 +1,397 @@
+{
+ "/api/v1/repos/daniel/alpha/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/status": {
+  "body": {
+   "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "state": "success",
+   "statuses": [
+    {
+     "context": "check / test (pull_request)",
+     "description": "",
+     "id": 0,
+     "status": "success",
+     "target_url": "https://git.example.org/daniel/alpha/actions/runs/20"
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v1/repos/daniel/alpha/commits/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb/status": {
+  "body": {
+   "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+   "state": "pending",
+   "statuses": [
+    {
+     "context": "check / test (pull_request)",
+     "description": "",
+     "id": 0,
+     "status": "pending",
+     "target_url": "https://git.example.org/daniel/alpha/actions/runs/21"
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v1/repos/daniel/alpha/commits/main/status": {
+  "body": {
+   "sha": "1111111111111111111111111111111111111111",
+   "state": "success",
+   "statuses": [
+    {
+     "context": "check / test (push)",
+     "description": "",
+     "id": 0,
+     "status": "success",
+     "target_url": "https://git.example.org/daniel/alpha/actions/runs/10"
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v1/repos/daniel/alpha/pulls?state=open&limit=50": {
+  "body": [
+   {
+    "base": {
+     "label": "main",
+     "ref": "main",
+     "sha": "0000000000000000000000000000000000000000"
+    },
+    "draft": false,
+    "head": {
+     "label": "readme",
+     "ref": "readme",
+     "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    },
+    "html_url": "https://git.example.org/daniel/alpha/pulls/3",
+    "id": 203,
+    "mergeable": true,
+    "number": 3,
+    "requested_reviewers": null,
+    "state": "open",
+    "title": "alpha: tidy the README",
+    "updated_at": "2026-11-29T09:00:00Z",
+    "user": {
+     "avatar_url": "",
+     "full_name": "",
+     "id": 1,
+     "login": "daniel"
+    }
+   },
+   {
+    "base": {
+     "label": "main",
+     "ref": "main",
+     "sha": "0000000000000000000000000000000000000000"
+    },
+    "draft": false,
+    "head": {
+     "label": "agent/alpha-build",
+     "ref": "agent/alpha-build",
+     "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "html_url": "https://git.example.org/daniel/alpha/pulls/4",
+    "id": 204,
+    "mergeable": true,
+    "number": 4,
+    "requested_reviewers": null,
+    "state": "open",
+    "title": "alpha: fix the build",
+    "updated_at": "2026-11-30T08:00:00Z",
+    "user": {
+     "avatar_url": "",
+     "full_name": "",
+     "id": 1,
+     "login": "bot"
+    }
+   }
+  ],
+  "headers": {
+   "X-Total-Count": "2"
+  }
+ },
+ "/api/v1/repos/daniel/beta/commits/main/status": {
+  "body": {
+   "sha": "2222222222222222222222222222222222222222",
+   "state": "failure",
+   "statuses": [
+    {
+     "context": "check / test (push)",
+     "description": "",
+     "id": 0,
+     "status": "failure",
+     "target_url": "https://git.example.org/daniel/beta/actions/runs/812"
+    },
+    {
+     "context": "check / lint (push)",
+     "description": "",
+     "id": 1,
+     "status": "success",
+     "target_url": "https://git.example.org/daniel/beta/actions/runs/811"
+    }
+   ],
+   "total_count": 2
+  }
+ },
+ "/api/v1/repos/daniel/epsilon": {
+  "body": {
+   "default_branch": "main",
+   "full_name": "daniel/epsilon",
+   "id": 9,
+   "name": "epsilon"
+  }
+ },
+ "/api/v1/repos/daniel/epsilon/commits/main/status": {
+  "body": {
+   "sha": "4444444444444444444444444444444444444444",
+   "state": "warning",
+   "statuses": [
+    {
+     "context": "check / test (push)",
+     "description": "",
+     "id": 0,
+     "status": "warning",
+     "target_url": ""
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v1/repos/daniel/wiki/commits/cccccccccccccccccccccccccccccccccccccccc/status": {
+  "body": {
+   "sha": "cccccccccccccccccccccccccccccccccccccccc",
+   "state": "pending",
+   "statuses": [
+    {
+     "context": "check / test (pull_request)",
+     "description": "",
+     "id": 0,
+     "status": "pending",
+     "target_url": "https://git.example.org/daniel/wiki/actions/runs/815"
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v1/repos/daniel/wiki/commits/main/status": {
+  "body": {
+   "sha": "3333333333333333333333333333333333333333",
+   "state": "",
+   "statuses": null,
+   "total_count": 0
+  }
+ },
+ "/api/v1/repos/daniel/wiki/pulls?state=open&limit=50": {
+  "body": [
+   {
+    "base": {
+     "label": "main",
+     "ref": "main",
+     "sha": "0000000000000000000000000000000000000000"
+    },
+    "draft": false,
+    "head": {
+     "label": "agent/forge-notes",
+     "ref": "agent/forge-notes",
+     "sha": "cccccccccccccccccccccccccccccccccccccccc"
+    },
+    "html_url": "https://git.example.org/daniel/wiki/pulls/41",
+    "id": 241,
+    "mergeable": true,
+    "number": 41,
+    "requested_reviewers": [
+     {
+      "avatar_url": "",
+      "full_name": "",
+      "id": 1,
+      "login": "daniel"
+     }
+    ],
+    "state": "open",
+    "title": "forge notes",
+    "updated_at": "2026-11-30T15:40:19Z",
+    "user": {
+     "avatar_url": "",
+     "full_name": "",
+     "id": 1,
+     "login": "bot"
+    }
+   }
+  ],
+  "headers": {
+   "X-Total-Count": "1"
+  }
+ },
+ "/api/v1/repos/issues/search?type=pulls&state=open&owner=daniel&limit=50": {
+  "body": [
+   {
+    "html_url": "https://git.example.org/daniel/wiki/pulls/41",
+    "id": 141,
+    "number": 41,
+    "pull_request": {
+     "draft": false,
+     "merged": false
+    },
+    "repository": {
+     "full_name": "daniel/wiki",
+     "id": 7,
+     "name": "wiki",
+     "owner": "daniel"
+    },
+    "state": "open",
+    "title": "forge notes",
+    "updated_at": "2026-11-30T15:40:19Z",
+    "user": {
+     "avatar_url": "",
+     "full_name": "",
+     "id": 1,
+     "login": "bot"
+    }
+   },
+   {
+    "html_url": "https://git.example.org/daniel/alpha/pulls/3",
+    "id": 103,
+    "number": 3,
+    "pull_request": {
+     "draft": false,
+     "merged": false
+    },
+    "repository": {
+     "full_name": "daniel/alpha",
+     "id": 7,
+     "name": "alpha",
+     "owner": "daniel"
+    },
+    "state": "open",
+    "title": "alpha: tidy the README",
+    "updated_at": "2026-11-29T09:00:00Z",
+    "user": {
+     "avatar_url": "",
+     "full_name": "",
+     "id": 1,
+     "login": "daniel"
+    }
+   }
+  ],
+  "headers": {
+   "X-Total-Count": "3"
+  }
+ },
+ "/api/v1/repos/issues/search?type=pulls&state=open&owner=daniel&limit=50&page=2": {
+  "body": [
+   {
+    "html_url": "https://git.example.org/daniel/alpha/pulls/4",
+    "id": 104,
+    "number": 4,
+    "pull_request": {
+     "draft": false,
+     "merged": false
+    },
+    "repository": {
+     "full_name": "daniel/alpha",
+     "id": 7,
+     "name": "alpha",
+     "owner": "daniel"
+    },
+    "state": "open",
+    "title": "alpha: fix the build",
+    "updated_at": "2026-11-30T08:00:00Z",
+    "user": {
+     "avatar_url": "",
+     "full_name": "",
+     "id": 1,
+     "login": "bot"
+    }
+   }
+  ],
+  "headers": {
+   "X-Total-Count": "3"
+  }
+ },
+ "/api/v1/repos/issues/search?type=pulls&state=open&review_requested=true&limit=50": {
+  "body": [
+   {
+    "html_url": "https://git.example.org/daniel/wiki/pulls/41",
+    "id": 141,
+    "number": 41,
+    "pull_request": {
+     "draft": false,
+     "merged": false
+    },
+    "repository": {
+     "full_name": "daniel/wiki",
+     "id": 7,
+     "name": "wiki",
+     "owner": "daniel"
+    },
+    "state": "open",
+    "title": "forge notes",
+    "updated_at": "2026-11-30T15:40:19Z",
+    "user": {
+     "avatar_url": "",
+     "full_name": "",
+     "id": 1,
+     "login": "bot"
+    }
+   },
+   {
+    "html_url": "https://git.example.org/someone/other/pulls/7",
+    "id": 107,
+    "number": 7,
+    "pull_request": {
+     "draft": false,
+     "merged": false
+    },
+    "repository": {
+     "full_name": "someone/other",
+     "id": 7,
+     "name": "other",
+     "owner": "someone"
+    },
+    "state": "open",
+    "title": "another owner's pull request",
+    "updated_at": "2026-11-30T11:00:00Z",
+    "user": {
+     "avatar_url": "",
+     "full_name": "",
+     "id": 1,
+     "login": "someone"
+    }
+   },
+   {
+    "html_url": "https://git.example.org/daniel/journal/pulls/2",
+    "id": 102,
+    "number": 2,
+    "pull_request": {
+     "draft": false,
+     "merged": false
+    },
+    "repository": {
+     "full_name": "daniel/journal",
+     "id": 7,
+     "name": "journal",
+     "owner": "daniel"
+    },
+    "state": "open",
+    "title": "journal: a pull request in a repository not checked out",
+    "updated_at": "2026-11-28T12:00:00Z",
+    "user": {
+     "avatar_url": "",
+     "full_name": "",
+     "id": 1,
+     "login": "bot"
+    }
+   }
+  ],
+  "headers": {
+   "X-Total-Count": "3"
+  }
+ },
+ "/api/v1/user": {
+  "body": {
+   "email": "daniel@example.org",
+   "full_name": "Daniel",
+   "id": 1,
+   "login": "daniel"
+  }
+ },
+ "_comment": "Forgejo 11.0.1 API shapes (forge note \u00a73), trimmed; names neutral. Served by tests/support/fake_forge.rs."
+}

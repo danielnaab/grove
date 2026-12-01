@@ -66,7 +66,19 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
         Command::Ls { address, path } => commands::ls::run(ctx, address.as_deref(), path),
         Command::Status { address } => commands::status::run(ctx, &address),
         Command::Sync { address } => commands::sync::run(ctx, address.as_deref()),
-        Command::Open { address, print } => commands::open::run(ctx, &address, print),
+        Command::Open {
+            address,
+            print,
+            pr,
+            ci,
+        } => {
+            let page = match (pr, ci) {
+                (Some(n), _) => commands::open::Page::Pull(n),
+                (None, true) => commands::open::Page::Ci,
+                (None, false) => commands::open::Page::Repo,
+            };
+            commands::open::run(ctx, &address, print, page)
+        }
         Command::Rollout { provider } => commands::rollout::run(ctx, provider.as_deref()),
         Command::Here { report } => commands::here::run(ctx, report),
         Command::Inbox { address, all } => commands::inbox::run(ctx, address.as_deref(), all),
@@ -89,6 +101,20 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
                 execute,
             },
         ),
+        Command::Forge {
+            address,
+            refresh,
+            cached,
+        } => {
+            let mode = if refresh {
+                forge::read::Mode::Refresh
+            } else if cached {
+                forge::read::Mode::Cached
+            } else {
+                forge::read::Mode::Auto
+            };
+            commands::forge::run(ctx, address.as_deref(), mode)
+        }
         Command::Config {
             command: ConfigCommand::Check { file },
         } => commands::config_check::run(ctx, file.as_deref()),

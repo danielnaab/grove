@@ -24,6 +24,8 @@ not installed. That is why pins and runs show as `?`.
 - [`grove do`](do.md): run an item's steps as you, confirmed by class (the only command that changes anything)
 - [`grove snooze`, `grove dismiss`, `grove unhide`](snooze.md): hide an item until a time or until it changes
 - [`grove log`](log.md): what `grove do` ran
+- [`grove forge`](forge.md): pull requests, review requests and CI from the forges, read only (runs against
+  fake forges on `127.0.0.1`)
 - [`grove config check`](config-check.md): validate grove.toml
 
 ```console
@@ -46,6 +48,7 @@ Commands:
   dismiss  Hide an item until it changes
   unhide   Show a snoozed or dismissed item again
   log      What grove do ran, newest first, from the action log
+  forge    Open pull requests, review requests and CI from the forges in [forges], read only
   config   Check grove.toml
   help     Print this message or the help of the given subcommand(s)
 

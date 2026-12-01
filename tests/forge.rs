@@ -1,0 +1,617 @@
+//! Forge reads against the fake forge (`tests/support/fake_forge.rs`), cases of forge note §14. No test reaches a
+//! real forge. After every case, the fixture credential's bytes must appear in no output and no file under grove's
+//! state directory.
+
+mod common;
+#[path = "support/fake_forge.rs"]
+mod fake_forge;
+
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+use common::{Run, World, run};
+use fake_forge::{FakeForge, Override};
+
+const CREDENTIAL: &str = "fixture-credential-0123456789";
+
+/// The base world plus forge repositories, a grove.toml whose `[forges]` point at two fake forges, and a
+/// credential command (`cred`) on grove's `PATH`.
+struct ForgeWorld {
+    world: World,
+    forgejo: FakeForge,
+    github: FakeForge,
+}
+
+/// The world's extra repositories: wiki (an SSH remote on the LAN host), other (another owner), and three on GitHub:
+/// tool (no origin/HEAD), lib (origin/HEAD is trunk) and corp (another owner).
+fn forge_world(credential: &[&str]) -> ForgeWorld {
+    let world = World::build();
+    let forgejo = FakeForge::start("forgejo", "token", CREDENTIAL, false);
+    let github = FakeForge::start("github", "Bearer", CREDENTIAL, true);
+    for (name, url) in [
+        ("wiki", "ssh://git@platform-vm:2222/daniel/wiki.git"),
+        ("other", "https://git.example.org/someone/other.git"),
+        ("tool", "https://github.com/danielnaab/tool.git"),
+        ("lib", "git@github.com:danielnaab/lib.git"),
+        ("corp", "https://github.com/example-org/corp.git"),
+    ] {
+        let dir = world.src(name);
+        std::fs::create_dir_all(&dir).unwrap();
+        world.git(&dir, &["init", "-q", "-b", "main"]);
+        std::fs::write(dir.join("README"), format!("{name}\n")).unwrap();
+        world.git(&dir, &["add", "README"]);
+        world.git(&dir, &["commit", "-q", "-m", name]);
+        world.git(&dir, &["remote", "add", "origin", url]);
+    }
+    let lib = world.src("lib");
+    world.git(&lib, &["update-ref", "refs/remotes/origin/trunk", "HEAD"]);
+    world.git(
+        &lib,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/trunk",
+        ],
+    );
+    let wiki = world.src("wiki");
+    world.git(&wiki, &["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    world.git(
+        &wiki,
+        &[
+            "symbolic-ref",
+            "refs/remotes/origin/HEAD",
+            "refs/remotes/origin/main",
+        ],
+    );
+
+    world.stub("cred", &format!("#!/bin/sh\necho {CREDENTIAL}\n"));
+    let credential = credential
+        .iter()
+        .map(|w| format!("\"{w}\""))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let ws = world.home.join(".workstation");
+    let toml = ws.join("grove/grove.toml");
+    world.git(&ws, &["checkout", "-q", "--", "grove/grove.toml"]);
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    let _ = std::fmt::Write::write_fmt(
+        &mut text,
+        format_args!(
+            "\n[forges.forgejo]\nkind = \"forgejo\"\nurl = \"{}\"\nhosts = [\"git.example.org\", \"platform-vm\"]\n\
+         owners = [\"daniel\"]\nskip = [\"@infra\"]\ncredential = [{credential}]\n\n\
+         [forges.github]\nkind = \"github\"\nurl = \"{}\"\nhosts = [\"github.com\"]\nowners = [\"danielnaab\"]\n\
+         credential = [{credential}]\n",
+            forgejo.url(),
+            github.url()
+        ),
+    );
+    std::fs::write(&toml, text).unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "grove: forges"]);
+    ForgeWorld {
+        world,
+        forgejo,
+        github,
+    }
+}
+
+impl ForgeWorld {
+    fn grove(&self, args: &[&str]) -> Run {
+        let out = run(self.world.grove(args));
+        self.assert_no_leak(&out);
+        out
+    }
+
+    fn state(&self) -> std::path::PathBuf {
+        self.world.home.join(".local/state/grove")
+    }
+
+    /// The credential is in no output and no file grove's state holds.
+    fn assert_no_leak(&self, out: &Run) {
+        assert!(
+            !out.stdout.contains(CREDENTIAL),
+            "the credential leaked to stdout"
+        );
+        assert!(
+            !out.stderr.contains(CREDENTIAL),
+            "the credential leaked to stderr"
+        );
+        for file in files(&self.state()) {
+            let bytes = std::fs::read(&file).unwrap_or_default();
+            assert!(
+                !bytes
+                    .windows(CREDENTIAL.len())
+                    .any(|w| w == CREDENTIAL.as_bytes()),
+                "the credential leaked into {}",
+                file.display()
+            );
+        }
+    }
+}
+
+fn files(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            found.extend(files(&path));
+        } else {
+            found.push(path);
+        }
+    }
+    found
+}
+
+fn paths(forge: &FakeForge) -> Vec<String> {
+    forge.log().into_iter().map(|l| l.path).collect()
+}
+
+fn repo<'a>(json: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    json["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["name"] == name)
+        .unwrap_or_else(|| panic!("no repo {name} in {json}"))
+}
+
+fn forge<'a>(json: &'a serde_json::Value, name: &str) -> &'a serde_json::Value {
+    json["forges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == name)
+        .unwrap()
+}
+
+#[test]
+fn no_forges_configured() {
+    let world = World::build();
+    let out = run(world.grove(&["forge"]));
+    assert_eq!(out.code, 0, "{}", out.stderr);
+    assert!(
+        out.stdout.starts_with("no [forges] in grove.toml"),
+        "{}",
+        out.stdout
+    );
+    let out = run(world.grove(&["forge", "--json"]));
+    assert_eq!(out.json()["forges"], serde_json::json!([]));
+    assert!(!world.home.join(".local/state/grove/forge").exists());
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // one refresh, then the cache, then a conditional refresh: one story
+fn first_refresh_then_cache_then_conditional() {
+    let fw = forge_world(&["cred"]);
+    let out = fw.grove(&["forge", "--json"]);
+    assert_eq!(out.code, 0, "{}\n{}", out.stdout, out.stderr);
+    let json = out.json();
+
+    // The request count of the forge note's formula for this estate (§8).
+    // Forgejo: me + search (2 pages) + reviews + default-branch CI ×4 + epsilon's default branch + pulls ×2 + PR CI ×3.
+    assert_eq!(
+        forge(&json, "forgejo")["requests"]["total"],
+        14,
+        "{:#?}",
+        paths(&fw.forgejo)
+    );
+    // GitHub: me + review search + tool's default branch + default-branch CI ×2×2 + pulls (tool 2 pages, lib) + PR CI ×3×2.
+    assert_eq!(
+        forge(&json, "github")["requests"]["total"],
+        16,
+        "{:#?}",
+        paths(&fw.github)
+    );
+    for log in fw.forgejo.log().into_iter().chain(fw.github.log()) {
+        assert_eq!(log.method, "GET");
+        assert_eq!(log.auth, "ok", "{}", log.path);
+    }
+
+    // Owners and skip: another owner's and a skipped repository are never requested.
+    let asked = [paths(&fw.forgejo), paths(&fw.github)].concat();
+    for never in ["someone/other", "example-org/corp", "daniel/gamma"] {
+        assert!(!asked.iter().any(|p| p.contains(never)), "{never} was requested");
+    }
+    let names: Vec<&str> = json["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["alpha", "beta", "epsilon", "lib", "tool", "wiki"]);
+
+    // Canonical identity: the SSH remote on platform-vm is the forge's URL.
+    let wiki = repo(&json, "wiki");
+    assert_eq!(wiki["id"], format!("{}/daniel/wiki", fw.forgejo.host()));
+    let pull = &wiki["pulls"]["value"][0];
+    assert_eq!(
+        (
+            &pull["number"],
+            &pull["agent"],
+            &pull["review_requested"],
+            &pull["mine"],
+            &pull["ci"]["state"]
+        ),
+        (
+            &41.into(),
+            &true.into(),
+            &true.into(),
+            &false.into(),
+            &"pending".into()
+        )
+    );
+    assert_eq!(wiki["ci"]["value"]["state"], "none");
+    assert_eq!(repo(&json, "beta")["ci"]["value"]["state"], "failure");
+    assert_eq!(repo(&json, "beta")["pulls"]["value"], serde_json::json!([]));
+    assert_eq!(repo(&json, "epsilon")["default_branch"]["source"], "forgejo");
+    assert_eq!(repo(&json, "epsilon")["ci"]["value"]["state"], "success");
+    let alpha = &repo(&json, "alpha")["pulls"]["value"];
+    assert_eq!(
+        (&alpha[0]["mine"], &alpha[1]["agent"]),
+        (&true.into(), &true.into())
+    );
+
+    // GitHub: paging, origin/HEAD that is not main, folding check runs and statuses.
+    let tool = repo(&json, "tool");
+    assert_eq!(tool["pulls"]["value"].as_array().unwrap().len(), 2);
+    assert_eq!(tool["pulls"]["value"][0]["ci"]["state"], "pending");
+    assert_eq!(tool["pulls"]["value"][1]["ci"]["state"], "none");
+    let lib = repo(&json, "lib");
+    assert_eq!(lib["default_branch"]["value"], "trunk");
+    assert_eq!(lib["default_branch"]["source"], "git");
+    assert_eq!(lib["ci"]["value"]["state"], "failure");
+    assert_eq!(lib["ci"]["value"]["contexts"].as_array().unwrap().len(), 2);
+    assert_eq!(lib["pulls"]["value"][0]["review_requested"], true);
+
+    // Review requests: another owner's hit is dropped; a repository not checked out is kept.
+    let hits = &forge(&json, "forgejo")["review_requested"]["value"];
+    let hit_repos: Vec<&str> = hits
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|h| h["repo"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        hit_repos,
+        [
+            format!("{}/daniel/wiki", fw.forgejo.host()),
+            format!("{}/daniel/journal", fw.forgejo.host())
+        ]
+    );
+    assert_eq!(hits[1]["checked_out"], false);
+
+    // The cache: private, and no raw bodies.
+    let dir = fw.state().join("forge");
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&dir).unwrap().permissions()) & 0o777,
+        0o700
+    );
+    let cache = dir.join("github.json");
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&cache).unwrap().permissions()) & 0o777,
+        0o600
+    );
+    let cached: serde_json::Value = serde_json::from_slice(&std::fs::read(&cache).unwrap()).unwrap();
+    assert_eq!(cached["schema"], "grove-forge-cache/1");
+    assert!(!std::fs::read_to_string(&cache).unwrap().contains("html_url"));
+
+    // A fresh cache: no request at all.
+    fw.forgejo.take_log();
+    fw.github.take_log();
+    let out = fw.grove(&["forge", "--json"]);
+    assert_eq!(out.code, 0);
+    assert!(fw.forgejo.log().is_empty() && fw.github.log().is_empty());
+    assert_eq!(forge(&out.json(), "github")["requests"]["total"], 0);
+
+    // --refresh: GitHub revalidates with If-None-Match and gets 304s; Forgejo re-reads in full. `me` and the
+    // repository fallback are cached a day.
+    let out = fw.grove(&["forge", "--refresh", "--json"]);
+    assert_eq!(out.code, 0, "{}", out.stdout);
+    let json = out.json();
+    let gh = fw.github.take_log();
+    assert_eq!(gh.len(), 14, "{gh:#?}");
+    assert!(gh.iter().all(|l| l.if_none_match.is_some()), "{gh:#?}");
+    assert_eq!(forge(&json, "github")["requests"]["not_modified"], 14);
+    let fj = fw.forgejo.take_log();
+    assert_eq!(fj.len(), 12, "{fj:#?}");
+    assert!(fj.iter().all(|l| l.if_none_match.is_none()));
+    assert_eq!(repo(&json, "lib")["ci"]["value"]["state"], "failure");
+}
+
+#[test]
+fn cached_with_an_empty_cache_makes_no_request() {
+    let fw = forge_world(&["cred"]);
+    let out = fw.grove(&["forge", "--cached", "--json"]);
+    assert_eq!(out.code, 3, "{}", out.stdout);
+    assert!(fw.forgejo.log().is_empty() && fw.github.log().is_empty());
+    assert!(repo(&out.json(), "alpha")["pulls"]["unknown"].is_string());
+}
+
+#[test]
+fn credential_command_absent_or_failing() {
+    let fw = forge_world(&["no-such-credential-helper"]);
+    let out = fw.grove(&["forge", "--json"]);
+    assert_eq!(
+        out.code, 0,
+        "an absent credential command is not partial: {}",
+        out.stdout
+    );
+    let json = out.json();
+    assert!(
+        forge(&json, "forgejo")["refresh"]["unknown"]
+            .as_str()
+            .unwrap()
+            .contains("not found")
+    );
+    assert!(fw.forgejo.log().is_empty() && fw.github.log().is_empty());
+
+    let fw = forge_world(&["false"]);
+    std::os::unix::fs::symlink(common::which("false"), fw.world.bin.join("false")).unwrap();
+    let out = fw.grove(&["forge"]);
+    assert_eq!(out.code, 3, "{}", out.stdout);
+    assert!(
+        out.stdout
+            .contains("? forgejo: refresh: credential command false exited 1"),
+        "{}",
+        out.stdout
+    );
+    assert!(fw.forgejo.log().is_empty());
+}
+
+#[test]
+fn refused_credential_leaves_the_other_forge_alone() {
+    let fw = forge_world(&["cred"]);
+    fw.forgejo.set("*", Override::Status(401));
+    let out = fw.grove(&["forge", "--json"]);
+    assert_eq!(out.code, 3);
+    let json = out.json();
+    assert_eq!(
+        forge(&json, "forgejo")["refresh"]["unknown"],
+        "credential refused (401)"
+    );
+    assert_eq!(forge(&json, "github")["refresh"]["value"], "ok");
+    assert!(repo(&json, "tool")["pulls"]["value"].is_array());
+    assert!(repo(&json, "alpha")["pulls"]["unknown"].is_string());
+}
+
+#[test]
+fn rate_limited_blocks_until_the_reset() {
+    let fw = forge_world(&["cred"]);
+    fw.github.set("*", Override::RateLimited(3600));
+    let out = fw.grove(&["forge", "--json"]);
+    assert_eq!(out.code, 3);
+    let refresh = forge(&out.json(), "github")["refresh"]["unknown"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(refresh.starts_with("rate limited until "), "{refresh}");
+    fw.github.clear();
+    fw.github.take_log();
+    let out = fw.grove(&["forge", "--refresh", "--json"]);
+    assert_eq!(out.code, 3);
+    assert!(fw.github.log().is_empty(), "a request before the reset");
+    assert!(
+        forge(&out.json(), "github")["refresh"]["unknown"]
+            .as_str()
+            .unwrap()
+            .starts_with("rate limited until")
+    );
+    assert_eq!(forge(&out.json(), "forgejo")["refresh"]["value"], "ok");
+}
+
+#[test]
+fn one_repository_not_found_and_a_failed_refresh_keeps_the_cache() {
+    let fw = forge_world(&["cred"]);
+    fw.forgejo.set(
+        "/api/v1/repos/daniel/beta/commits/main/status",
+        Override::Status(404),
+    );
+    let out = fw.grove(&["forge", "--json"]);
+    assert_eq!(out.code, 3);
+    let json = out.json();
+    assert_eq!(repo(&json, "beta")["ci"]["unknown"], "not found (404)");
+    assert_eq!(repo(&json, "alpha")["ci"]["value"]["state"], "success");
+
+    // The forge fails as a whole: cached values stay, with their old observed_at, and the failure is beside them.
+    fw.forgejo.clear();
+    fw.forgejo.set("*", Override::Status(502));
+    let out = fw.grove(&["forge", "--refresh", "--json"]);
+    assert_eq!(out.code, 3);
+    let json = out.json();
+    assert_eq!(forge(&json, "forgejo")["refresh"]["unknown"], "forge error (502)");
+    assert_eq!(repo(&json, "wiki")["pulls"]["value"][0]["number"], 41);
+}
+
+#[test]
+fn inside_a_pot_run_no_credential_and_no_cache() {
+    let fw = forge_world(&["cred"]);
+    assert_eq!(fw.grove(&["forge"]).code, 0);
+    let marker = fw.world.root.join("credential-ran");
+    fw.world.stub(
+        "cred",
+        &format!("#!/bin/sh\ntouch {}\necho {CREDENTIAL}\n", marker.display()),
+    );
+    fw.forgejo.take_log();
+    let mut cmd = fw.world.grove(&["forge", "--refresh", "--json"]);
+    cmd.env("POT_POLICY", "/x");
+    let out = run(cmd);
+    fw.assert_no_leak(&out);
+    assert_eq!(out.code, 0);
+    assert!(!marker.exists(), "the credential command ran inside a pot run");
+    assert!(fw.forgejo.log().is_empty());
+    let json = out.json();
+    assert!(
+        repo(&json, "wiki")["pulls"]["unknown"]
+            .as_str()
+            .unwrap()
+            .contains("inside a pot run")
+    );
+}
+
+#[test]
+fn a_corrupt_cache_is_empty_and_rewritten() {
+    let fw = forge_world(&["cred"]);
+    let dir = fw.state().join("forge");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("forgejo.json"), "{ not json").unwrap();
+    let out = fw.grove(&["forge", "--json"]);
+    assert_eq!(out.code, 0, "{}", out.stdout);
+    let text = std::fs::read_to_string(dir.join("forgejo.json")).unwrap();
+    assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok());
+}
+
+#[test]
+fn two_refreshes_at_once_make_one_refresh_of_requests() {
+    let fw = forge_world(&["cred"]);
+    let a = fw.world.grove(&["forge", "--refresh", "--json"]).spawn().unwrap();
+    let b = fw.world.grove(&["forge", "--refresh", "--json"]).spawn().unwrap();
+    let (a, b) = (a.wait_with_output().unwrap(), b.wait_with_output().unwrap());
+    assert!(a.status.success() && b.status.success());
+    assert_eq!(fw.forgejo.log().len(), 14, "{:#?}", paths(&fw.forgejo));
+    assert_eq!(fw.github.log().len(), 16);
+    let text = std::fs::read_to_string(fw.state().join("forge/github.json")).unwrap();
+    assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok());
+}
+
+#[test]
+fn a_stalled_request_is_unknown_within_the_deadline() {
+    let fw = forge_world(&["cred"]);
+    fw.github.set(
+        "/api/v3/repos/danielnaab/lib/pulls?state=open&per_page=100",
+        Override::Stall(Duration::from_secs(40)),
+    );
+    let started = Instant::now();
+    let out = fw.grove(&["forge", "--json"]);
+    assert!(
+        started.elapsed() < Duration::from_secs(32),
+        "{:?}",
+        started.elapsed()
+    );
+    assert_eq!(out.code, 3);
+    let json = out.json();
+    assert!(
+        repo(&json, "lib")["pulls"]["unknown"]
+            .as_str()
+            .unwrap()
+            .contains("timed out")
+    );
+    assert!(repo(&json, "alpha")["pulls"]["value"].is_array());
+}
+
+#[test]
+fn canonical_identity_in_ls_and_open() {
+    let fw = forge_world(&["cred"]);
+    let out = fw.grove(&["open", "wiki", "--print"]);
+    assert_eq!(out.stdout.trim(), format!("{}/daniel/wiki", fw.forgejo.url()));
+    let out = fw.grove(&["open", "wiki", "--print", "--pr", "41"]);
+    assert_eq!(
+        out.stdout.trim(),
+        format!("{}/daniel/wiki/pulls/41", fw.forgejo.url())
+    );
+    let out = fw.grove(&["open", "lib", "--print", "--pr", "9"]);
+    assert_eq!(
+        out.stdout.trim(),
+        format!("{}/danielnaab/lib/pull/9", fw.github.url())
+    );
+    let out = fw.grove(&["open", "beta", "--print", "--ci"]);
+    assert_eq!(
+        out.stdout.trim(),
+        format!("{}/daniel/beta/actions", fw.forgejo.url())
+    );
+}
+
+#[test]
+fn inbox_pr_and_ci_items() {
+    let fw = forge_world(&["cred"]);
+    let out = fw.grove(&["inbox", "--json"]);
+    assert_eq!(out.code, 10, "{}\n{}", out.stdout, out.stderr);
+    let json = out.json();
+    assert_eq!(json["sources"]["forge"]["state"], "ok");
+    let items: Vec<&serde_json::Value> = json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["group"] == "forge")
+        .collect();
+    let ids: Vec<&str> = items.iter().map(|i| i["id"].as_str().unwrap()).collect();
+    let (fj, gh) = (fw.forgejo.host(), fw.github.host());
+    let mut want = vec![
+        format!("ci:{fj}/daniel/beta@main"),
+        format!("ci:{gh}/danielnaab/lib@trunk"),
+        format!("pr:{fj}/daniel/alpha#3"),
+        format!("pr:{fj}/daniel/alpha#4"),
+        format!("pr:{fj}/daniel/journal#2"),
+        format!("pr:{fj}/daniel/wiki#41"),
+        format!("pr:{gh}/danielnaab/lib#9"),
+        format!("pr:{gh}/danielnaab/tool#12"),
+    ];
+    want.sort();
+    let mut got: Vec<String> = ids.iter().map(ToString::to_string).collect();
+    got.sort();
+    assert_eq!(got, want);
+
+    let wiki = items
+        .iter()
+        .find(|i| i["id"] == format!("pr:{fj}/daniel/wiki#41"))
+        .unwrap();
+    assert_eq!(wiki["kind"], "forge.pr");
+    assert_eq!(wiki["class"], "read");
+    assert_eq!(
+        wiki["next"][0]["argv"],
+        serde_json::json!(["grove", "open", ".", "--pr", "41"])
+    );
+    assert_eq!(wiki["facts"]["pull"]["source"], "forgejo");
+    let journal = items
+        .iter()
+        .find(|i| i["id"] == format!("pr:{fj}/daniel/journal#2"))
+        .unwrap();
+    assert_eq!(journal["class"], "manual");
+    let beta = items
+        .iter()
+        .find(|i| i["kind"] == "forge.ci" && i["repo"] == format!("{fj}/daniel/beta"))
+        .unwrap();
+    assert_eq!(
+        beta["next"][0]["argv"],
+        serde_json::json!(["grove", "open", ".", "--ci"])
+    );
+
+    // Unknown is not ended: with the forge down, the items stay, from the cache with their ages.
+    fw.forgejo.set("*", Override::Status(503));
+    fw.github.set("*", Override::Status(503));
+    assert_eq!(fw.grove(&["forge", "--refresh"]).code, 3);
+    let out = fw.grove(&["inbox", "--json"]);
+    assert_eq!(out.code, 3, "{}", out.stdout);
+    let json = out.json();
+    assert_eq!(json["sources"]["forge"]["state"], "failed");
+    let again = json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["group"] == "forge")
+        .count();
+    assert_eq!(again, 8);
+}
+
+/// `docs/reference/cli/forge.md`, against the fake forges. Their hosts are `[FORGEJO]` and `[GITHUB]`.
+#[test]
+fn forge_transcript() {
+    let fw = forge_world(&["cred"]);
+    let cases = trycmd::TestCases::new();
+    cases.register_bin("grove", Path::new(env!("CARGO_BIN_EXE_grove")));
+    for (key, value) in fw.world.env() {
+        cases.env(key, value);
+    }
+    cases
+        .insert_var("[HOME]", fw.world.home.display().to_string())
+        .unwrap()
+        .insert_var("[FORGEJO]", fw.forgejo.host())
+        .unwrap()
+        .insert_var("[GITHUB]", fw.github.host())
+        .unwrap();
+    cases.case("docs/reference/cli/forge.md").run();
+    drop(cases);
+    fw.assert_no_leak(&Run {
+        code: 0,
+        stdout: String::new(),
+        stderr: String::new(),
+    });
+}

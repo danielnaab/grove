@@ -7,7 +7,8 @@
 //!   configure HOST and the command that activates each), `[aliases] ADDRESS = [URL, ...]` (other URLs that name
 //!   a repository, such as a mirror), `[release] prepare = [ARGV]` (what prepares a release, with `{repo}`, `{path}`
 //!   and `{version}` filled in; Decision 3 of the inbox note) and `[release] plans = "DIR"` (where landing plans
-//!   live, in a checkout; Decision 5). Unknown keys are errors that name the key and its line.
+//!   live, in a checkout; Decision 5), and `[forges.NAME]` (a forge grove reads, read only: `kind`, `url`, `hosts`,
+//!   `owners`, `skip`, `credential`; forge note §5 and §6). Unknown keys are errors that name the key and its line.
 //! - Every value keeps its line, so `config check` can say which file and line set it.
 //! - Order: TOML syntax, then the secret scan (`secrets`), then the schema. A secret is reported even inside an
 //!   unknown key, and its value is never printed.
@@ -31,6 +32,53 @@ pub const REPO_PATH: &str = "grove/grove.toml";
 /// What grove fills in `release.prepare`: the repository's identity (`host/owner/name`), its checkout's path, and
 /// the version to prepare (`X.Y.Z`).
 pub const PLACEHOLDERS: &[&str] = &["{repo}", "{path}", "{version}"];
+
+/// What a forge is: the API grove speaks to it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ForgeKind {
+    Forgejo,
+    GitHub,
+}
+
+impl ForgeKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            ForgeKind::Forgejo => "forgejo",
+            ForgeKind::GitHub => "github",
+        }
+    }
+}
+
+/// `[forges.NAME]`: a forge grove reads, read only (forge note §5).
+#[derive(Debug, Clone)]
+pub struct ForgeConfig {
+    pub name: String,
+    pub kind: ForgeKind,
+    /// The forge's web URL, without a trailing slash: `https://git.example.org`. Its host names the forge in ids.
+    pub url: String,
+    /// The URL's host, with its port when it has one: `git.example.org`.
+    pub host: String,
+    /// Other host names its remotes use (`platform-vm` for SSH on the LAN).
+    pub hosts: Vec<String>,
+    /// Only repositories of these owners are read.
+    pub owners: Vec<String>,
+    /// Addresses never read: `@tag`, a name, or `owner/name`.
+    pub skip: Vec<String>,
+    /// The argv that prints a read credential (no shell; `~` expanded in its words).
+    pub credential: Option<Vec<String>>,
+}
+
+impl ForgeConfig {
+    /// Whether a remote on `host` (as `forge::parse` gives it) is on this forge.
+    pub fn serves(&self, host: &str) -> bool {
+        host.eq_ignore_ascii_case(&self.host) || self.hosts.iter().any(|h| h.eq_ignore_ascii_case(host))
+    }
+
+    /// Whether `owner` is one grove reads on this forge.
+    pub fn reads_owner(&self, owner: &str) -> bool {
+        self.owners.iter().any(|o| o.eq_ignore_ascii_case(owner))
+    }
+}
 
 /// Where the config came from.
 #[derive(Debug, Clone)]
@@ -89,6 +137,8 @@ pub struct Config {
     pub prepare: Option<Vec<String>>,
     /// `release.plans`: the directory landing plans live in, as written (`~` not expanded).
     pub plans: Option<String>,
+    /// `forges.NAME`, in file order.
+    pub forges: Vec<ForgeConfig>,
     /// Every value, in file order, for `config check`.
     pub entries: Vec<Entry>,
 }
@@ -132,6 +182,12 @@ impl Config {
         )
     }
 
+    /// Parse text that must be valid (unit tests).
+    #[cfg(test)]
+    pub fn parse_text(text: &str) -> Config {
+        parse(text, "t.toml", "", Origin::File("t.toml".into())).expect("valid config")
+    }
+
     fn defaults(origin: Origin) -> Config {
         Config {
             origin,
@@ -144,6 +200,7 @@ impl Config {
             aliases: Vec::new(),
             prepare: None,
             plans: None,
+            forges: Vec::new(),
             entries: Vec::new(),
         }
     }
@@ -388,11 +445,14 @@ impl Schema<'_> {
                 "hosts" => self.hosts(value),
                 "aliases" => self.aliases(value),
                 "release" => self.release(value),
+                "forges" => self.forges(value),
                 other => self.unknown(
                     &key.span(),
                     "",
                     other,
-                    &["version", "discover", "tags", "hosts", "aliases", "release"],
+                    &[
+                        "version", "discover", "tags", "hosts", "aliases", "release", "forges",
+                    ],
                 ),
             }
         }
@@ -512,6 +572,110 @@ impl Schema<'_> {
         }
     }
 
+    /// `forges.NAME`: `kind`, `url`, `owners` (required), `hosts`, `skip`, `credential`.
+    fn forges(&mut self, value: &Spanned<DeValue<'_>>) {
+        const KEYS: &[&str] = &["kind", "url", "hosts", "owners", "skip", "credential"];
+        let Some(forges) = self.table(value, "forges") else {
+            return;
+        };
+        for (name, value) in in_order(forges) {
+            let line = self.line(&name.span());
+            let name = name.get_ref().to_string();
+            let path = join("forges", &name);
+            let Some(table) = self.table(value, &path) else {
+                continue;
+            };
+            let mut forge = ForgeConfig {
+                name: name.clone(),
+                kind: ForgeKind::Forgejo,
+                url: String::new(),
+                host: String::new(),
+                hosts: Vec::new(),
+                owners: Vec::new(),
+                skip: Vec::new(),
+                credential: None,
+            };
+            let (mut kind, mut url, mut owners) = (false, false, false);
+            let problems = self.problems.len();
+            for (key, value) in in_order(table) {
+                let key_line = self.line(&key.span());
+                let field = key.get_ref().as_ref();
+                let full = join(&path, field);
+                match field {
+                    "kind" => match value.get_ref().as_str() {
+                        Some("forgejo") => forge.kind = ForgeKind::Forgejo,
+                        Some("github") => forge.kind = ForgeKind::GitHub,
+                        _ => {
+                            self.problem(&value.span(), format!("{full} must be \"forgejo\" or \"github\""));
+                            continue;
+                        }
+                    },
+                    "url" => {
+                        let Some((text, host)) = value.get_ref().as_str().and_then(forge_url) else {
+                            self.problem(
+                                &value.span(),
+                                format!(
+                                    "{full} must be https://HOST[:PORT] (http:// only for a loopback address)"
+                                ),
+                            );
+                            continue;
+                        };
+                        forge.url = text;
+                        forge.host = host;
+                    }
+                    "hosts" | "owners" | "skip" | "credential" => {
+                        let Some(words) = self.strings(value, &full) else {
+                            continue;
+                        };
+                        if field == "credential" && words.first().is_none_or(String::is_empty) {
+                            self.problem(&value.span(), format!("{full}: the first word must be a program"));
+                            continue;
+                        }
+                        if field == "owners"
+                            && (words.is_empty() || words.iter().any(|w| w.is_empty() || w == "*"))
+                        {
+                            self.problem(
+                                &value.span(),
+                                format!("{full}: list the owners grove reads (there is no wildcard)"),
+                            );
+                            continue;
+                        }
+                        match field {
+                            "hosts" => forge.hosts.clone_from(&words),
+                            "owners" => forge.owners.clone_from(&words),
+                            "skip" => forge.skip.clone_from(&words),
+                            _ => forge.credential = Some(words.clone()),
+                        }
+                    }
+                    other => {
+                        self.unknown(&key.span(), &path, other, KEYS);
+                        continue;
+                    }
+                }
+                match field {
+                    "kind" => kind = true,
+                    "url" => url = true,
+                    "owners" => owners = true,
+                    _ => {}
+                }
+                self.entry(full, entry_value(value), key_line);
+            }
+            for (have, key, what) in [
+                (kind, "kind", "kind = \"forgejo\" or \"github\""),
+                (url, "url", "url = \"https://HOST\""),
+                (owners, "owners", "owners = [\"OWNER\"]"),
+            ] {
+                if !have && self.problems.len() == problems {
+                    self.problems
+                        .push((line, format!("{path}.{key} is missing (add {what})")));
+                }
+            }
+            if self.problems.len() == problems {
+                self.config.forges.push(forge);
+            }
+        }
+    }
+
     /// `hosts.HOST.after`: a table of `ADDRESS = "COMMAND"`.
     fn after(&mut self, host: &str, value: &Spanned<DeValue<'_>>) {
         let path = format!("hosts.{host}.after");
@@ -534,6 +698,49 @@ impl Schema<'_> {
             });
         }
     }
+}
+
+/// A value for `config check`: a string or a list of strings as written.
+fn entry_value(value: &Spanned<DeValue<'_>>) -> serde_json::Value {
+    match value.get_ref() {
+        DeValue::String(s) => json!(s.as_ref()),
+        DeValue::Array(items) => json!(
+            items
+                .iter()
+                .filter_map(|i| i.get_ref().as_str().map(ToString::to_string))
+                .collect::<Vec<_>>()
+        ),
+        _ => serde_json::Value::Null,
+    }
+}
+
+/// A forge URL: `https://HOST[:PORT]` (a trailing slash allowed), or `http://` for a loopback address, which is
+/// what tests use. Returns the URL without a trailing slash, and its host (with the port).
+pub fn forge_url(text: &str) -> Option<(String, String)> {
+    let text = text.trim_end_matches('/');
+    let (scheme, host) = text.split_once("://")?;
+    if host.is_empty() || host.contains(['/', '@', '?', '#', ' ']) {
+        return None;
+    }
+    match scheme {
+        "https" => {}
+        "http" if loopback(host) => {}
+        _ => return None,
+    }
+    Some((text.to_string(), host.to_ascii_lowercase()))
+}
+
+/// `127.0.0.1`, `localhost` or `[::1]`, with or without a port.
+pub fn loopback(host: &str) -> bool {
+    let name = if host.starts_with('[') {
+        host.split(']')
+            .next()
+            .map(|h| format!("{h}]"))
+            .unwrap_or_default()
+    } else {
+        host.split(':').next().unwrap_or_default().to_string()
+    };
+    matches!(name.as_str(), "127.0.0.1" | "localhost" | "[::1]")
 }
 
 /// The `{NAME}` placeholders in a word.
@@ -643,6 +850,60 @@ mod tests {
         );
         assert_eq!(placeholders("{repo}@v{version}"), ["{repo}", "{version}"]);
         assert_eq!(placeholders("plain"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn forges() {
+        let config = check(
+            "version = 1\n[forges.home]\nkind = \"forgejo\"\nurl = \"https://git.example.org/\"\nhosts = [\"platform-vm\"]\n\
+             owners = [\"daniel\"]\nskip = [\"@work\"]\ncredential = [\"cat\", \"~/.config/grove-forge/forgejo\"]\n\
+             [forges.github]\nkind = \"github\"\nurl = \"https://github.com\"\nowners = [\"danielnaab\"]\n",
+        )
+        .unwrap();
+        let home = &config.forges[0];
+        assert_eq!((home.name.as_str(), home.kind), ("home", ForgeKind::Forgejo));
+        assert_eq!(
+            (home.url.as_str(), home.host.as_str()),
+            ("https://git.example.org", "git.example.org")
+        );
+        assert!(home.serves("platform-vm") && home.serves("GIT.example.org") && !home.serves("github.com"));
+        assert!(home.reads_owner("daniel") && !home.reads_owner("someone"));
+        assert_eq!(config.forges[1].credential, None);
+        let keys: Vec<_> = config.entries.iter().map(|e| e.key.as_str()).collect();
+        assert!(keys.contains(&"forges.home.credential"));
+
+        let err =
+            check("version = 1\n[forges.a]\nkind = \"github\"\nurl = \"https://github.com\"\n").unwrap_err();
+        assert_eq!(
+            err.message,
+            "t.toml:2: forges.a.owners is missing (add owners = [\"OWNER\"])"
+        );
+        let err = check("version = 1\n[forges.a]\nkind = \"gitlab\"\n").unwrap_err();
+        assert_eq!(
+            err.message,
+            "t.toml:3: forges.a.kind must be \"forgejo\" or \"github\""
+        );
+        let err = check(
+            "version = 1\n[forges.a]\nkind = \"github\"\nurl = \"http://github.com\"\nowners = [\"x\"]\n",
+        )
+        .unwrap_err();
+        assert!(
+            err.message.starts_with("t.toml:4: forges.a.url must be https://"),
+            "{}",
+            err.message
+        );
+        let err =
+            check("version = 1\n[forges.a]\nkind = \"github\"\nurl = \"https://h\"\nowners = [\"*\"]\n")
+                .unwrap_err();
+        assert!(err.message.contains("no wildcard"), "{}", err.message);
+        let err = check("version = 1\n[forges.a]\ntoken_command = [\"x\"]\n").unwrap_err();
+        assert!(err.message.contains("secrets"), "{}", err.message);
+        assert_eq!(
+            forge_url("http://127.0.0.1:8080"),
+            Some(("http://127.0.0.1:8080".into(), "127.0.0.1:8080".into()))
+        );
+        assert_eq!(forge_url("https://h/path"), None);
+        assert!(loopback("[::1]:80") && loopback("localhost") && !loopback("127.0.0.2"));
     }
 
     #[test]

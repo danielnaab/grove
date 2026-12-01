@@ -1,5 +1,6 @@
-//! `grove open ADDRESS [--print]`: open the forge page with `$BROWSER`, else `xdg-open` (Linux) or `open`
-//! (macOS). `--print` prints the URL instead.
+//! `grove open ADDRESS [--pr N | --ci] [--print]`: open the forge page with `$BROWSER`, else `xdg-open` (Linux)
+//! or `open` (macOS). `--print` prints the URL instead. `--pr N` opens a pull request (`/pulls/N` on Forgejo,
+//! `/pull/N` on GitHub), `--ci` the repository's CI runs (`/actions`): the inbox's `forge.pr` and `forge.ci` steps.
 
 use std::process::{Command, Stdio};
 
@@ -18,7 +19,15 @@ const OPENER: &str = if cfg!(target_os = "macos") {
     "xdg-open"
 };
 
-pub fn run(ctx: &Context, address: &str, print: bool) -> Result<Exit> {
+/// Which page of the repository.
+#[derive(Debug, Clone, Copy)]
+pub enum Page {
+    Repo,
+    Pull(u64),
+    Ci,
+}
+
+pub fn run(ctx: &Context, address: &str, print: bool, page: Page) -> Result<Exit> {
     let setup = Setup::load(ctx)?;
     let repo = &setup.repos[setup.one(ctx, address, "open")?];
     let try_status = format!("grove status {}", repo.name);
@@ -35,8 +44,13 @@ pub fn run(ctx: &Context, address: &str, print: bool) -> Result<Exit> {
         .try_(try_status));
     };
 
+    let url = match page {
+        Page::Repo => forge.url.clone(),
+        Page::Pull(n) => forge.pull_url(n),
+        Page::Ci => forge.ci_url(),
+    };
     if !print {
-        browse(&forge.url).map_err(|e| e.try_(format!("grove open {address} --print")))?;
+        browse(&url).map_err(|e| e.try_(format!("grove open {address} --print")))?;
     }
     if ctx.json {
         #[derive(Serialize)]
@@ -49,14 +63,14 @@ pub fn run(ctx: &Context, address: &str, print: bool) -> Result<Exit> {
             "open",
             Body {
                 repo: &repo.name,
-                url: &forge.url,
+                url: &url,
                 opened: !print,
             },
         );
     } else if print {
-        println!("{}", forge.url);
+        println!("{url}");
     } else {
-        println!("opened {}", forge.url);
+        println!("opened {url}");
     }
     Ok(Exit::Ok)
 }

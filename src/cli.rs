@@ -46,6 +46,12 @@ pub enum Command {
         /// Print the URL instead of opening it
         #[arg(long)]
         print: bool,
+        /// Open pull request N instead
+        #[arg(long, value_name = "N", conflicts_with = "ci")]
+        pr: Option<u64>,
+        /// Open the repository's CI runs instead
+        #[arg(long)]
+        ci: bool,
     },
     /// Each provider's latest release against every pin of it, in repositories and on hosts
     Rollout {
@@ -113,6 +119,17 @@ pub enum Command {
         #[arg(long)]
         since: Option<String>,
     },
+    /// Open pull requests, review requests and CI from the forges in [forges], read only
+    Forge {
+        /// Only these repositories: a name, owner/name, path, `.` or @group
+        address: Option<String>,
+        /// Refresh now, however fresh the cache is
+        #[arg(long, conflicts_with = "cached")]
+        refresh: bool,
+        /// Never touch the network: the cache alone, with its ages
+        #[arg(long)]
+        cached: bool,
+    },
     /// Check grove.toml
     Config {
         #[command(subcommand)]
@@ -147,6 +164,7 @@ impl Command {
             Command::Snooze { .. } => "snooze",
             Command::Dismiss { .. } => "dismiss",
             Command::Unhide { .. } => "unhide",
+            Command::Forge { .. } => "forge",
             Command::Config { .. } => "config check",
         }
     }

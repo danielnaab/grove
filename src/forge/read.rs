@@ -1,0 +1,742 @@
+//! A forge read: which repositories, a refresh (or the cache alone), and the facts it gives (forge note §5, §7,
+//! §11, §12). `grove forge` prints them; the inbox's `forge.pr` and `forge.ci` items are made from them.
+//!
+//! - **Which repositories:** a repository is on a forge when its primary remote's host is the forge's (or one of
+//!   its `hosts`), its owner is one of the forge's `owners`, and no `skip` address names it.
+//! - **When to refresh:** serve the cache when the last refresh is younger than 5 minutes, else refresh (blocking,
+//!   up to 8 requests in flight per forge); `--refresh` refreshes now, `--cached` never touches the network. A rate
+//!   limit blocks every request to that forge until its reset.
+//! - **Refresh order:** the credential command; then `me`, the open-PR search per owner (Forgejo), the review
+//!   requests, the default branch's CI per repository and (GitHub) the pulls list per repository; then the pulls of
+//!   each Forgejo repository with open PRs; then the CI of each open PR's head SHA. 30 seconds per refresh.
+//! - **Inside a pot run** (`POT_POLICY` set) grove runs no credential command and reads no cache: every forge fact
+//!   is unknown, and that is not partial.
+//! - **Unknown is a result:** a failed refresh serves the cache with its ages and says why beside it; a forge
+//!   without its credential command (not on `PATH`) is unknown and not partial; anything else unknown is partial.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant, SystemTime};
+
+use serde::Serialize;
+
+use super::api::{self, Call, ForgeError, Pull, PullRef, Read, Seen};
+use super::cache::{self, Cache, Locked};
+use super::forgejo::Forgejo;
+use super::github::GitHub;
+use super::http::Http;
+use super::secret::{self, Missing};
+use crate::commands::Setup;
+use crate::config::{ForgeConfig, ForgeKind};
+use crate::context::Context;
+use crate::fact::Fact;
+use crate::output;
+use crate::sources::State;
+
+/// How long a refresh's facts are served without asking the forge again.
+pub const TTL: Duration = Duration::from_secs(300);
+const REFRESH_DEADLINE: Duration = Duration::from_secs(30);
+const INSIDE_POT: &str = "inside a pot run (POT_POLICY is set): grove reads no forge";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Mode {
+    /// The cache when fresh, else a refresh.
+    Auto,
+    Refresh,
+    Cached,
+}
+
+/// Every configured forge's facts, and the repositories on them.
+#[derive(Debug, Serialize)]
+pub struct Report {
+    pub forges: Vec<ForgeView>,
+    pub repos: Vec<RepoView>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ForgeView {
+    pub name: String,
+    pub kind: &'static str,
+    pub url: String,
+    pub me: Fact<String>,
+    /// `ok`, or unknown with why the last refresh failed; its `observed_at` is when it ran.
+    pub refresh: Fact<String>,
+    pub requests: Requests,
+    /// Open pull requests that request your review in the owners' repositories.
+    pub review_requested: Fact<Vec<ReviewHit>>,
+    /// `ok`, `absent` (no credential command, inside a pot run) or `failed`: what the exit code is made of.
+    #[serde(skip)]
+    pub state: State,
+}
+
+/// This invocation's HTTP requests to a forge (0 when served from the cache).
+#[derive(Debug, Default, Clone, Copy, Serialize)]
+pub struct Requests {
+    pub total: usize,
+    pub not_modified: usize,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ReviewHit {
+    /// The repository's canonical identity: `FORGE_HOST/OWNER/NAME`.
+    pub repo: String,
+    pub number: u64,
+    pub title: String,
+    pub author: String,
+    pub updated_at: Option<String>,
+    pub url: String,
+    /// Whether grove has a checkout of the repository.
+    pub checked_out: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RepoView {
+    /// The canonical identity: `FORGE_HOST/OWNER/NAME`.
+    pub id: String,
+    pub name: String,
+    pub forge: String,
+    pub slug: String,
+    pub url: String,
+    pub default_branch: Fact<String>,
+    pub ci: Fact<CiView>,
+    pub pulls: Fact<Vec<PullView>>,
+    /// The main checkout.
+    #[serde(skip)]
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CiView {
+    #[serde(rename = "ref")]
+    pub reference: String,
+    pub sha: Option<String>,
+    pub state: api::State,
+    pub contexts: Vec<api::Context>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PullView {
+    #[serde(flatten)]
+    pub pull: Pull,
+    /// The author is the credential's login.
+    pub mine: bool,
+    /// The head branch starts with `agent/`.
+    pub agent: bool,
+    /// You are a requested reviewer, or the review search found it.
+    pub review_requested: bool,
+    pub ci: PullCi,
+}
+
+/// A pull request's CI at its head: a state (`unknown` with a reason when it could not be read) and contexts.
+#[derive(Debug, Clone, Serialize)]
+pub struct PullCi {
+    pub state: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unknown: Option<String>,
+    pub contexts: Vec<api::Context>,
+}
+
+impl Report {
+    /// The forge source's state: `failed` when anything is partial, else `absent` when a forge could not be read
+    /// at all for a reason that is not a failure, else `ok`.
+    pub fn state(&self) -> State {
+        let failed: Vec<String> = self
+            .forges
+            .iter()
+            .filter_map(|f| match &f.state {
+                State::Failed(why) => Some(format!("{}: {why}", f.name)),
+                _ => None,
+            })
+            .collect();
+        if !failed.is_empty() {
+            return State::Failed(failed.join("; "));
+        }
+        let absent: Vec<String> = self
+            .forges
+            .iter()
+            .filter_map(|f| match &f.state {
+                State::Absent(why) => Some(format!("{}: {why}", f.name)),
+                _ => None,
+            })
+            .collect();
+        if absent.is_empty() {
+            State::Ok
+        } else {
+            State::Absent(absent.join("; "))
+        }
+    }
+}
+
+/// A repository grove reads on a forge.
+struct Target {
+    index: usize,
+    name: String,
+    slug: String,
+    id: String,
+    url: String,
+    path: PathBuf,
+    /// From `refs/remotes/REMOTE/HEAD`.
+    local_branch: Option<String>,
+}
+
+/// Read every configured forge, for the repositories `which` names (`None`: all of them).
+pub fn read(ctx: &Context, setup: &Setup, which: Option<&[usize]>, mode: Mode) -> Report {
+    let http = super::http::Ureq::new();
+    read_with(ctx, setup, which, mode, &http)
+}
+
+pub fn read_with(
+    ctx: &Context,
+    setup: &Setup,
+    which: Option<&[usize]>,
+    mode: Mode,
+    http: &dyn Http,
+) -> Report {
+    let inside_pot = std::env::var_os("POT_POLICY").is_some();
+    let views = crate::parallel::map(&setup.config.forges, |forge| {
+        let targets = targets(setup, forge, which);
+        if inside_pot {
+            return inert(ctx, forge, &targets);
+        }
+        one_forge(ctx, setup, forge, &targets, which.is_some(), mode, http)
+    });
+    let mut forges = Vec::new();
+    let mut repos = Vec::new();
+    for (forge, forge_repos) in views {
+        forges.push(forge);
+        repos.extend(forge_repos);
+    }
+    repos.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+    Report { forges, repos }
+}
+
+/// Whether `skip` names repository `index` (`@tag`, a name, `owner/name`) or a slug (`owner/name`).
+fn skipped(setup: &Setup, forge: &ForgeConfig, index: Option<usize>, slug: &str) -> bool {
+    forge.skip.iter().any(|s| {
+        if let Some(tag) = s.strip_prefix('@') {
+            return index.is_some_and(|i| {
+                setup
+                    .groups
+                    .tags
+                    .iter()
+                    .any(|(name, _, members)| name == tag && members.contains(&i))
+            });
+        }
+        s.eq_ignore_ascii_case(slug) || index.is_some_and(|i| setup.repos[i].name == *s)
+    })
+}
+
+fn targets(setup: &Setup, forge: &ForgeConfig, which: Option<&[usize]>) -> Vec<Target> {
+    let indices: Vec<usize> = which.map_or_else(|| (0..setup.repos.len()).collect(), <[usize]>::to_vec);
+    indices
+        .into_iter()
+        .filter_map(|index| {
+            let repo = &setup.repos[index];
+            let f = repo.forge.as_ref()?;
+            if f.configured.as_deref() != Some(forge.name.as_str())
+                || !forge.reads_owner(f.owner())
+                || skipped(setup, forge, Some(index), &f.slug)
+            {
+                return None;
+            }
+            let local_branch = repo
+                .primary_remote()
+                .and_then(|r| crate::git::remote_head(&repo.path, &r.name).ok().flatten());
+            Some(Target {
+                index,
+                name: repo.name.clone(),
+                slug: f.slug.clone(),
+                id: f.id().to_string(),
+                url: f.url.clone(),
+                path: repo.path.clone(),
+                local_branch,
+            })
+        })
+        .collect()
+}
+
+/// Inside a pot run: every fact unknown, no command run, no cache read.
+fn inert(ctx: &Context, forge: &ForgeConfig, targets: &[Target]) -> (ForgeView, Vec<RepoView>) {
+    let source = forge.kind.name();
+    let now = ctx.now;
+    let view = ForgeView {
+        name: forge.name.clone(),
+        kind: source,
+        url: forge.url.clone(),
+        me: unknown(source, now),
+        refresh: unknown(source, now),
+        requests: Requests::default(),
+        review_requested: unknown(source, now),
+        state: State::Absent(INSIDE_POT.into()),
+    };
+    let repos = targets
+        .iter()
+        .map(|t| RepoView {
+            id: t.id.clone(),
+            name: t.name.clone(),
+            forge: forge.name.clone(),
+            slug: t.slug.clone(),
+            url: t.url.clone(),
+            default_branch: t
+                .local_branch
+                .clone()
+                .map_or_else(|| unknown(source, now), |b| Fact::known(b, "git", now)),
+            ci: unknown(source, now),
+            pulls: unknown(source, now),
+            path: t.path.clone(),
+        })
+        .collect();
+    (view, repos)
+}
+
+fn unknown<T>(source: &str, now: SystemTime) -> Fact<T> {
+    Fact::unknown(INSIDE_POT, source, now)
+}
+
+/// The API base: `URL/api/v1` (Forgejo), `https://api.github.com` (github.com) or `URL/api/v3` (GitHub
+/// Enterprise Server, and the tests' fake forge).
+fn api_base(forge: &ForgeConfig) -> String {
+    match forge.kind {
+        ForgeKind::Forgejo => format!("{}/api/v1", forge.url),
+        ForgeKind::GitHub if forge.host == "github.com" => "https://api.github.com".into(),
+        ForgeKind::GitHub => format!("{}/api/v3", forge.url),
+    }
+}
+
+/// Why a forge is not being refreshed now.
+enum Offline {
+    /// The cache is fresh (or `--cached`).
+    Cache,
+    Blocked(SystemTime),
+    Busy,
+    Credential(Missing),
+}
+
+#[allow(clippy::too_many_lines)] // one refresh, in order; the steps read best together
+fn one_forge(
+    ctx: &Context,
+    setup: &Setup,
+    forge: &ForgeConfig,
+    targets: &[Target],
+    narrowed: bool,
+    mode: Mode,
+    http: &dyn Http,
+) -> (ForgeView, Vec<RepoView>) {
+    let state_dir = ctx.state_dir();
+    let now = ctx.now;
+    let source = forge.kind.name();
+    let mut cache = Cache::load(&state_dir, &forge.name);
+    let seen_refresh = cache.refreshed_at.clone();
+    let blocked = cache.blocked_until().filter(|t| *t > now);
+    let expired = cache
+        .refreshed_at()
+        .is_none_or(|at| now.duration_since(at).unwrap_or_default() >= TTL);
+    let deadline = Instant::now() + REFRESH_DEADLINE;
+
+    let mut lock = None;
+    let mut offline = Offline::Cache;
+    let mut credential = None;
+    let wanted = match mode {
+        Mode::Cached => false,
+        Mode::Refresh => true,
+        Mode::Auto => expired,
+    };
+    if let Some(until) = blocked {
+        offline = Offline::Blocked(until);
+    } else if wanted {
+        match cache::lock(&state_dir, &forge.name, deadline) {
+            Locked::Free(l) => lock = Some(l),
+            Locked::Waited(l) => {
+                cache = Cache::load(&state_dir, &forge.name);
+                if cache.refreshed_at == seen_refresh {
+                    lock = Some(l);
+                }
+            }
+            Locked::Busy => offline = Offline::Busy,
+        }
+        if lock.is_some() {
+            match secret::obtain(ctx, forge.credential.as_deref()) {
+                Ok(s) => credential = Some(s),
+                Err(missing) => offline = Offline::Credential(missing),
+            }
+        }
+    }
+    let online = credential.is_some();
+
+    let mut cx = Call::new(http, api_base(forge), cache, now, deadline);
+    cx.offline = !online;
+    if let Some(secret) = &credential {
+        cx.auth = Some(match forge.kind {
+            ForgeKind::Forgejo => ("token", secret),
+            ForgeKind::GitHub => ("Bearer", secret),
+        });
+    }
+    cx.headers = match forge.kind {
+        ForgeKind::Forgejo => vec![("Accept", "application/json")],
+        ForgeKind::GitHub => vec![
+            ("Accept", "application/vnd.github+json"),
+            ("X-GitHub-Api-Version", "2022-11-28"),
+        ],
+    };
+    cx.conditional = forge.kind == ForgeKind::GitHub;
+    let adapter: Box<dyn api::Forge> = match forge.kind {
+        ForgeKind::Forgejo => Box::new(Forgejo),
+        ForgeKind::GitHub => Box::new(GitHub { api: cx.api.clone() }),
+    };
+    let gathered = gather(adapter.as_ref(), &cx, forge, targets);
+
+    // What the refresh was, and how the cache records it.
+    let failures = cx.failures.lock().expect("failures lock").clone();
+    let blocked_now = *cx.blocked.lock().expect("blocked lock");
+    let mut cache = cx.cache.into_inner().expect("cache lock");
+    let refresh: Fact<String>;
+    let state: State;
+    if online {
+        let failed = failures.first().map(ToString::to_string);
+        // A refresh of some repositories (an address) is not a refresh of the forge: it neither makes the cache
+        // fresh nor prunes the others' entries. A rate limit is recorded either way.
+        if !narrowed {
+            cache.refreshed_at = Some(output::timestamp(now));
+            cache.refresh = cache::Refresh {
+                result: if failed.is_some() { "failed" } else { "ok" }.into(),
+                error: failed.clone(),
+                blocked_until: None,
+            };
+            if failed.is_none() {
+                let touched = cx.touched.lock().expect("touched lock");
+                cache.entries.retain(|k, _| touched.contains(k));
+            }
+        }
+        cache.refresh.blocked_until = blocked_now.map(output::timestamp);
+        let _ = cache.save(&state_dir, &forge.name);
+        refresh = match &failed {
+            None => Fact::known("ok".to_string(), source, now),
+            Some(why) => Fact::unknown(why.clone(), source, now),
+        };
+        state = failed.map_or(State::Ok, State::Failed);
+    } else {
+        let at = cache.refreshed_at().unwrap_or(now);
+        (refresh, state) = match offline {
+            Offline::Credential(Missing::Failed(why)) => {
+                (Fact::unknown(why.clone(), source, now), State::Failed(why))
+            }
+            Offline::Credential(missing) => {
+                let why = missing.reason();
+                (Fact::unknown(why.clone(), source, now), State::Absent(why))
+            }
+            Offline::Blocked(until) => {
+                let why = ForgeError::RateLimited { until }.to_string();
+                (Fact::unknown(why.clone(), source, at), State::Failed(why))
+            }
+            Offline::Busy => {
+                let why = "another grove holds the forge cache's lock".to_string();
+                (Fact::unknown(why.clone(), source, now), State::Failed(why))
+            }
+            Offline::Cache => match (cache.refresh.result.as_str(), &cache.refresh.error) {
+                ("ok", _) => (Fact::known("ok".to_string(), source, at), State::Ok),
+                ("", _) => {
+                    let why = "never refreshed (grove forge --refresh)".to_string();
+                    (Fact::unknown(why.clone(), source, now), State::Failed(why))
+                }
+                (_, error) => {
+                    let why = error.clone().unwrap_or_else(|| "the last refresh failed".into());
+                    (Fact::unknown(why.clone(), source, at), State::Failed(why))
+                }
+            },
+        };
+    }
+    drop(lock);
+
+    let requests = Requests {
+        total: cx.requests.load(Ordering::Relaxed),
+        not_modified: cx.not_modified.load(Ordering::Relaxed),
+    };
+    let (view, repos) = assemble(ctx, setup, forge, targets, gathered, narrowed, refresh, requests);
+    let unknown = view.me.get().is_none()
+        || view.review_requested.get().is_none()
+        || repos
+            .iter()
+            .any(|r| r.pulls.get().is_none() || r.ci.get().is_none());
+    let state = match state {
+        State::Ok if unknown => State::Failed("some forge facts are unknown".into()),
+        other => other,
+    };
+    (ForgeView { state, ..view }, repos)
+}
+
+/// What a refresh (or the cache) gave, per request.
+struct Gathered {
+    me: Read<String>,
+    reviews: Read<Vec<PullRef>>,
+    branch: Vec<Read<String>>,
+    ci: Vec<Option<Read<api::Ci>>>,
+    pulls: Vec<Read<Vec<Pull>>>,
+    /// CI per head SHA, keyed `slug@sha`.
+    pull_ci: BTreeMap<String, Read<api::Ci>>,
+}
+
+enum Task<'t> {
+    Me,
+    Search(&'t str),
+    Reviews,
+    Repo(usize),
+}
+
+enum Out {
+    Me(Read<String>),
+    Search(String, Option<Read<BTreeSet<String>>>),
+    Reviews(Read<Vec<PullRef>>),
+    Repo(
+        usize,
+        Read<String>,
+        Option<Read<api::Ci>>,
+        Option<Read<Vec<Pull>>>,
+    ),
+}
+
+fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[Target]) -> Gathered {
+    let owners: BTreeSet<String> = targets
+        .iter()
+        .map(|t| t.slug.split('/').next().unwrap_or_default().to_ascii_lowercase())
+        .collect();
+    let mut tasks = vec![Task::Me, Task::Reviews];
+    tasks.extend(owners.iter().map(|o| Task::Search(o.as_str())));
+    tasks.extend((0..targets.len()).map(Task::Repo));
+    let outs = crate::parallel::map(&tasks, |task| match task {
+        Task::Me => Out::Me(adapter.me(cx)),
+        Task::Reviews => Out::Reviews(adapter.review_requests(cx, &forge.owners)),
+        Task::Search(owner) => Out::Search((*owner).to_string(), adapter.repos_with_pulls(cx, owner)),
+        Task::Repo(i) => {
+            let t = &targets[*i];
+            let branch = match &t.local_branch {
+                Some(b) => Ok(Seen {
+                    value: b.clone(),
+                    observed_at: cx.now,
+                }),
+                None => adapter.default_branch(cx, &t.slug),
+            };
+            let ci = branch.as_ref().ok().map(|b| adapter.ci(cx, &t.slug, &b.value));
+            let pulls = (adapter.kind() == ForgeKind::GitHub).then(|| adapter.open_pulls(cx, &t.slug));
+            Out::Repo(*i, branch, ci, pulls)
+        }
+    });
+
+    let mut me = Err(ForgeError::NotCached("not read".into()));
+    let mut reviews = Err(ForgeError::NotCached("not read".into()));
+    let mut searches: BTreeMap<String, Read<BTreeSet<String>>> = BTreeMap::new();
+    let mut branch: Vec<Read<String>> = (0..targets.len())
+        .map(|_| Err(ForgeError::NotCached("not read".into())))
+        .collect();
+    let mut ci: Vec<Option<Read<api::Ci>>> = (0..targets.len()).map(|_| None).collect();
+    let mut pulls: Vec<Option<Read<Vec<Pull>>>> = (0..targets.len()).map(|_| None).collect();
+    for out in outs {
+        match out {
+            Out::Me(r) => me = r,
+            Out::Reviews(r) => reviews = r,
+            Out::Search(owner, Some(r)) => {
+                searches.insert(owner, r);
+            }
+            Out::Search(_, None) => {}
+            Out::Repo(i, b, c, p) => {
+                branch[i] = b;
+                ci[i] = c;
+                pulls[i] = p;
+            }
+        }
+    }
+
+    // Forgejo: the pulls of the repositories the searches found; the others have none, as of the search.
+    let need: Vec<usize> = (0..targets.len()).filter(|&i| pulls[i].is_none()).collect();
+    let read_pulls = crate::parallel::map(&need, |&i| {
+        let t = &targets[i];
+        let owner = t.slug.split('/').next().unwrap_or_default().to_ascii_lowercase();
+        match searches.get(&owner) {
+            Some(Ok(found)) if !found.value.iter().any(|s| s.eq_ignore_ascii_case(&t.slug)) => Ok(Seen {
+                value: Vec::new(),
+                observed_at: found.observed_at,
+            }),
+            Some(Err(e)) => Err(e.clone()),
+            _ => adapter.open_pulls(cx, &t.slug),
+        }
+    });
+    for (i, r) in need.into_iter().zip(read_pulls) {
+        pulls[i] = Some(r);
+    }
+    let pulls: Vec<Read<Vec<Pull>>> = pulls
+        .into_iter()
+        .map(|p| p.unwrap_or_else(|| Err(ForgeError::NotCached("not read".into()))))
+        .collect();
+
+    // CI of each open PR's head.
+    let heads: Vec<(String, String)> = targets
+        .iter()
+        .zip(&pulls)
+        .filter_map(|(t, p)| p.as_ref().ok().map(|p| (t, p)))
+        .flat_map(|(t, p)| {
+            p.value
+                .iter()
+                .filter(|pull| !pull.head_sha.is_empty())
+                .map(|pull| (t.slug.clone(), pull.head_sha.clone()))
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let read_ci = crate::parallel::map(&heads, |(slug, sha)| adapter.ci(cx, slug, sha));
+    let pull_ci = heads
+        .into_iter()
+        .zip(read_ci)
+        .map(|((slug, sha), r)| (format!("{slug}@{sha}"), r))
+        .collect();
+    Gathered {
+        me,
+        reviews,
+        branch,
+        ci,
+        pulls,
+        pull_ci,
+    }
+}
+
+fn fact<T, U>(read: Read<T>, source: &str, now: SystemTime, map: impl FnOnce(T) -> U) -> Fact<U> {
+    match read {
+        Ok(seen) => Fact::known(map(seen.value), source, seen.observed_at),
+        Err(e) => Fact::unknown(e.to_string(), source, now),
+    }
+}
+
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)] // one forge's facts, assembled in one place
+fn assemble(
+    ctx: &Context,
+    setup: &Setup,
+    forge: &ForgeConfig,
+    targets: &[Target],
+    gathered: Gathered,
+    narrowed: bool,
+    refresh: Fact<String>,
+    requests: Requests,
+) -> (ForgeView, Vec<RepoView>) {
+    let now = ctx.now;
+    let source = forge.kind.name();
+    let me = fact(gathered.me, source, now, |m| m);
+    let login = me.get().cloned();
+    let is_me = |name: &str| login.as_deref().is_some_and(|m| m.eq_ignore_ascii_case(name));
+
+    let by_slug: BTreeMap<String, usize> = targets
+        .iter()
+        .enumerate()
+        .map(|(i, t)| (t.slug.to_ascii_lowercase(), i))
+        .collect();
+    // Hits in the owners' repositories, not skipped, and (with an address) only in the named repositories.
+    let reviews: Read<Vec<PullRef>> = gathered.reviews.map(|seen| Seen {
+        value: seen
+            .value
+            .into_iter()
+            .filter(|p| {
+                let owner = p.slug.split('/').next().unwrap_or_default();
+                let target = by_slug.get(&p.slug.to_ascii_lowercase());
+                forge.reads_owner(owner)
+                    && !skipped(setup, forge, target.map(|&i| targets[i].index), &p.slug)
+                    && (!narrowed || target.is_some())
+            })
+            .collect(),
+        observed_at: seen.observed_at,
+    });
+    let review_keys: BTreeSet<(String, u64)> = reviews
+        .as_ref()
+        .map(|seen| {
+            seen.value
+                .iter()
+                .map(|p| (p.slug.to_ascii_lowercase(), p.number))
+                .collect()
+        })
+        .unwrap_or_default();
+    let review_requested = fact(reviews, source, now, |hits| {
+        hits.into_iter()
+            .map(|p| ReviewHit {
+                repo: format!("{}/{}", forge.host, p.slug),
+                checked_out: by_slug.contains_key(&p.slug.to_ascii_lowercase()),
+                number: p.number,
+                title: p.title,
+                author: p.author,
+                updated_at: p.updated_at,
+                url: p.url,
+            })
+            .collect()
+    });
+
+    let mut repos = Vec::new();
+    let pull_ci = gathered.pull_ci;
+    for (((t, branch), ci), pulls) in targets
+        .iter()
+        .zip(gathered.branch)
+        .zip(gathered.ci)
+        .zip(gathered.pulls)
+    {
+        let branch_source = if t.local_branch.is_some() { "git" } else { source };
+        let default_branch = fact(branch, branch_source, now, |b| b);
+        let ci = match (ci, default_branch.get()) {
+            (Some(read), Some(name)) => fact(read, source, now, |c| CiView {
+                reference: name.clone(),
+                state: c.state(),
+                sha: c.sha,
+                contexts: c.contexts,
+            }),
+            _ => Fact::unknown("the default branch is unknown", source, now),
+        };
+        let pulls = fact(pulls, source, now, |pulls| {
+            pulls
+                .into_iter()
+                .map(|pull| {
+                    let ci = match pull_ci.get(&format!("{}@{}", t.slug, pull.head_sha)) {
+                        Some(Ok(seen)) => PullCi {
+                            state: seen.value.state().name().into(),
+                            unknown: None,
+                            contexts: seen.value.contexts.clone(),
+                        },
+                        Some(Err(e)) => PullCi {
+                            state: "unknown".into(),
+                            unknown: Some(e.to_string()),
+                            contexts: Vec::new(),
+                        },
+                        None => PullCi {
+                            state: "unknown".into(),
+                            unknown: Some("no head commit".into()),
+                            contexts: Vec::new(),
+                        },
+                    };
+                    PullView {
+                        mine: is_me(&pull.author),
+                        agent: pull.head.starts_with("agent/"),
+                        review_requested: pull.requested_reviewers.iter().any(|r| is_me(r))
+                            || review_keys.contains(&(t.slug.to_ascii_lowercase(), pull.number)),
+                        ci,
+                        pull,
+                    }
+                })
+                .collect()
+        });
+        repos.push(RepoView {
+            id: t.id.clone(),
+            name: t.name.clone(),
+            forge: forge.name.clone(),
+            slug: t.slug.clone(),
+            url: t.url.clone(),
+            default_branch,
+            ci,
+            pulls,
+            path: t.path.clone(),
+        });
+    }
+    let view = ForgeView {
+        name: forge.name.clone(),
+        kind: source,
+        url: forge.url.clone(),
+        me,
+        refresh,
+        requests,
+        review_requested,
+        state: State::Ok,
+    };
+    (view, repos)
+}

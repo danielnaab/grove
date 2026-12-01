@@ -1,0 +1,237 @@
+{
+ "/api/v3/repos/danielnaab/lib/commits/ffffffffffffffffffffffffffffffffffffffff/check-runs?per_page=100": {
+  "body": {
+   "check_runs": [
+    {
+     "conclusion": "success",
+     "head_sha": "ffffffffffffffffffffffffffffffffffffffff",
+     "html_url": "https://github.com/danielnaab/lib/actions/runs/4",
+     "id": 0,
+     "name": "ci / build",
+     "status": "completed"
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v3/repos/danielnaab/lib/commits/ffffffffffffffffffffffffffffffffffffffff/status": {
+  "body": {
+   "sha": "ffffffffffffffffffffffffffffffffffffffff",
+   "state": "pending",
+   "statuses": [],
+   "total_count": 0
+  }
+ },
+ "/api/v3/repos/danielnaab/lib/commits/trunk/check-runs?per_page=100": {
+  "body": {
+   "check_runs": [
+    {
+     "conclusion": "failure",
+     "head_sha": "6666666666666666666666666666666666666666",
+     "html_url": "https://github.com/danielnaab/lib/actions/runs/2",
+     "id": 0,
+     "name": "ci / build",
+     "status": "completed"
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v3/repos/danielnaab/lib/commits/trunk/status": {
+  "body": {
+   "sha": "6666666666666666666666666666666666666666",
+   "state": "success",
+   "statuses": [
+    {
+     "context": "deploy/preview",
+     "state": "success",
+     "target_url": "https://preview.example.org/lib"
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v3/repos/danielnaab/lib/pulls?state=open&per_page=100": {
+  "body": [
+   {
+    "base": {
+     "ref": "main",
+     "sha": "0000000000000000000000000000000000000000"
+    },
+    "draft": false,
+    "head": {
+     "label": "danielnaab:feature/parse",
+     "ref": "feature/parse",
+     "sha": "ffffffffffffffffffffffffffffffffffffffff"
+    },
+    "html_url": "https://github.com/danielnaab/lib/pull/9",
+    "id": 309,
+    "number": 9,
+    "requested_reviewers": [],
+    "state": "open",
+    "title": "lib: faster parsing",
+    "updated_at": "2026-11-30T12:00:00Z",
+    "user": {
+     "login": "contributor",
+     "type": "User"
+    }
+   }
+  ]
+ },
+ "/api/v3/repos/danielnaab/tool": {
+  "body": {
+   "default_branch": "main",
+   "full_name": "danielnaab/tool",
+   "id": 5,
+   "name": "tool",
+   "private": false
+  }
+ },
+ "/api/v3/repos/danielnaab/tool/commits/dddddddddddddddddddddddddddddddddddddddd/check-runs?per_page=100": {
+  "body": {
+   "check_runs": [
+    {
+     "conclusion": null,
+     "head_sha": "dddddddddddddddddddddddddddddddddddddddd",
+     "html_url": "https://github.com/danielnaab/tool/actions/runs/3",
+     "id": 0,
+     "name": "ci / test",
+     "status": "in_progress"
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v3/repos/danielnaab/tool/commits/dddddddddddddddddddddddddddddddddddddddd/status": {
+  "body": {
+   "sha": "dddddddddddddddddddddddddddddddddddddddd",
+   "state": "pending",
+   "statuses": [],
+   "total_count": 0
+  }
+ },
+ "/api/v3/repos/danielnaab/tool/commits/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/check-runs?per_page=100": {
+  "body": {
+   "check_runs": [],
+   "total_count": 0
+  }
+ },
+ "/api/v3/repos/danielnaab/tool/commits/eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee/status": {
+  "body": {
+   "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+   "state": "pending",
+   "statuses": [],
+   "total_count": 0
+  }
+ },
+ "/api/v3/repos/danielnaab/tool/commits/main/check-runs?per_page=100": {
+  "body": {
+   "check_runs": [
+    {
+     "conclusion": "success",
+     "head_sha": "5555555555555555555555555555555555555555",
+     "html_url": "https://github.com/danielnaab/tool/actions/runs/1",
+     "id": 0,
+     "name": "ci / test",
+     "status": "completed"
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v3/repos/danielnaab/tool/commits/main/status": {
+  "body": {
+   "sha": "5555555555555555555555555555555555555555",
+   "state": "pending",
+   "statuses": [],
+   "total_count": 0
+  }
+ },
+ "/api/v3/repos/danielnaab/tool/pulls?state=open&per_page=100": {
+  "body": [
+   {
+    "base": {
+     "ref": "main",
+     "sha": "0000000000000000000000000000000000000000"
+    },
+    "draft": false,
+    "head": {
+     "label": "danielnaab:agent/tool-docs",
+     "ref": "agent/tool-docs",
+     "sha": "dddddddddddddddddddddddddddddddddddddddd"
+    },
+    "html_url": "https://github.com/danielnaab/tool/pull/12",
+    "id": 312,
+    "number": 12,
+    "requested_reviewers": [],
+    "state": "open",
+    "title": "tool: document the flags",
+    "updated_at": "2026-11-30T14:00:00Z",
+    "user": {
+     "login": "danielnaab",
+     "type": "User"
+    }
+   }
+  ],
+  "headers": {
+   "Link": "<{base}/api/v3/repos/danielnaab/tool/pulls?state=open&per_page=100&page=2>; rel=\"next\", <{base}/api/v3/repos/danielnaab/tool/pulls?state=open&per_page=100&page=2>; rel=\"last\""
+  }
+ },
+ "/api/v3/repos/danielnaab/tool/pulls?state=open&per_page=100&page=2": {
+  "body": [
+   {
+    "base": {
+     "ref": "main",
+     "sha": "0000000000000000000000000000000000000000"
+    },
+    "draft": false,
+    "head": {
+     "label": "danielnaab:fix/typo",
+     "ref": "fix/typo",
+     "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+    },
+    "html_url": "https://github.com/danielnaab/tool/pull/13",
+    "id": 313,
+    "number": 13,
+    "requested_reviewers": [],
+    "state": "open",
+    "title": "tool: fix a typo",
+    "updated_at": "2026-11-27T10:00:00Z",
+    "user": {
+     "login": "someone",
+     "type": "User"
+    }
+   }
+  ],
+  "headers": {
+   "Link": "<{base}/api/v3/repos/danielnaab/tool/pulls?state=open&per_page=100&page=1>; rel=\"prev\""
+  }
+ },
+ "/api/v3/search/issues?q=is:pr+is:open+review-requested:@me+user:danielnaab&per_page=100": {
+  "body": {
+   "incomplete_results": false,
+   "items": [
+    {
+     "html_url": "https://github.com/danielnaab/lib/pull/9",
+     "number": 9,
+     "pull_request": {},
+     "repository_url": "https://api.github.com/repos/danielnaab/lib",
+     "title": "lib: faster parsing",
+     "updated_at": "2026-11-30T12:00:00Z",
+     "user": {
+      "login": "contributor"
+     }
+    }
+   ],
+   "total_count": 1
+  }
+ },
+ "/api/v3/user": {
+  "body": {
+   "id": 2,
+   "login": "danielnaab",
+   "type": "User"
+  }
+ },
+ "_comment": "GitHub REST API (2022-11-28) shapes (forge note \u00a74), trimmed; names neutral. Served under /api/v3, the Enterprise layout."
+}

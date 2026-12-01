@@ -36,6 +36,9 @@
           commonArgs = {
             inherit src;
             strictDeps = true;
+            # Forge reads use ureq with native-tls: OpenSSL on Linux (Security.framework on macOS).
+            nativeBuildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.pkg-config ];
+            buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.openssl ];
             # Tests build throwaway git worlds and run grove against them.
             # rollout's estate signs tags and host reports with ssh-keygen.
             nativeCheckInputs = [

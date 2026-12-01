@@ -3,7 +3,7 @@
 //! `sync.md` fetches, which moves remote-tracking refs, so it gets a world of its own; so does `do.md`, which runs
 //! steps and writes the action log. `rollout.md`, `here.md`,
 //! `inbox.md` and `show.md` run in the estate (providers, consumers, host reports, pot runs). The other
-//! transcripts only read and share one.
+//! transcripts only read and share one. `forge.md` runs against fake forges, in `tests/forge.rs`.
 //! `TRYCMD=overwrite cargo test` rewrites expected output; review that diff like code.
 
 mod common;
@@ -35,6 +35,7 @@ fn read_only_transcripts() {
         .skip("docs/reference/cli/do.md")
         .skip("docs/reference/cli/log.md")
         .skip("docs/reference/cli/snooze.md")
+        .skip("docs/reference/cli/forge.md")
         .run();
 }
 

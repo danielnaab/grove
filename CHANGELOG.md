@@ -56,6 +56,33 @@ G2 v1, slice 3: release and landing-plan items, signing, pot doctor items.
   `doctor`.
 - `grove.toml`: `[release] prepare` (an argv) and `[release] plans` (a directory).
 
+G2 v1, slice 4: read-only forge adapters, pull request and CI items (design: `docs/concepts/forge.md`, grove#5).
+
+- `[forges.NAME]` in grove.toml: `kind` (`forgejo` or `github`), `url`, `hosts`, `owners` (required, no
+  wildcard), `skip`, and `credential`, an argv that prints a read credential (`["gh", "auth", "token"]`,
+  `["cat", PATH]`). The credential is held in memory for one refresh, sent only in the `Authorization` header to
+  that forge's API over HTTPS, and never printed, logged or cached.
+- Canonical forge identity: a remote on a forge's host or one of its `hosts` is rewritten to the forge's URL, in
+  `grove ls`, `grove open` and the inbox's ids (`ssh://git@platform-vm:2222/daniel/notes` is
+  `git.example.org/daniel/notes`).
+- `grove forge [ADDRESS] [--refresh | --cached] [--json]`: open pull requests (`mine`, `agent`,
+  `review_requested`, CI at the head), review requests across the owners' repositories, CI on each default branch
+  (from `origin/HEAD`, else the forge), and the requests made (`total`, `not_modified`). Forgejo (`/api/v1`) and
+  GitHub (REST; check runs and statuses folded). Every request is a `GET`; redirects are not followed.
+- The forge cache, `~/.local/state/grove/forge/NAME.json` (`0700`/`0600`, facts only, no credential): served for 5
+  minutes; GitHub entries revalidated with `If-None-Match` (a 304 moves `observed_at`); rate limits block that
+  forge until their reset; a failed refresh serves the cache with its ages. Up to 8 requests in flight per forge;
+  5 s to connect, 15 s per request, 30 s per refresh; one refresh at a time per forge (a lock file).
+- Inbox items `forge.pr` (`pr:FORGE_HOST/OWNER/NAME#N`: yours, an agent's `agent/*`, or requesting your review;
+  next `grove open . --pr N`, read; a review request in a repository not checked out is manual) and `forge.ci`
+  (`ci:FORGE_HOST/OWNER/NAME@BRANCH`: red CI on a default branch; next `grove open . --ci`, read). The inbox's
+  `sources` gain `forge`.
+- `grove open ADDRESS --pr N` and `--ci`.
+- Inside a pot run (`POT_POLICY` set) grove runs no credential command and reads no forge cache: forge facts are
+  unknown, exit 0. A credential command that is not installed is unknown with exit 0; any other forge failure is
+  partial (exit 3).
+- New dependency: ureq 3 (`native-tls-no-default`; OpenSSL on Linux, in the Nix build).
+
 ## 0.3.0
 
 grove reads two new contracts: tuteur's `release/1` and pot's `doctor/1`.

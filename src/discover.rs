@@ -5,7 +5,8 @@
 //! 2. Group checkouts by canonical git common dir. One common dir is one repository, and its worktrees are merged
 //!    under it.
 //! 3. Add worktrees that the scan missed, from `git worktree list --porcelain`.
-//! 4. Name each repository by its main checkout's directory name. `owner/name` comes from the forge remote.
+//! 4. Name each repository by its main checkout's directory name. `owner/name` comes from the forge remote, whose
+//!    URL is rewritten to a configured forge's (`forge::canonical`).
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -89,7 +90,9 @@ pub fn discover(ctx: &Context, config: &Config) -> Result<Vec<Repo>> {
         )
         .collect();
         let remotes = git::remotes(&main)?;
-        let forge = forge::primary(&remotes).and_then(|r| forge::parse(&r.url));
+        let forge = forge::primary(&remotes)
+            .and_then(|r| forge::parse(&r.url))
+            .map(|f| forge::canonical(&config.forges, f));
         let name = main
             .file_name()
             .map_or_else(|| main.display().to_string(), |n| n.to_string_lossy().into());

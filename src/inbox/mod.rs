@@ -2,8 +2,8 @@
 //!
 //! Producers turn facts into items, one module per source: `git` (unpushed, behind, dirty), `runs` (pot runs in
 //! review, stops), `pins` (pins behind their provider's latest release), `hosts` (switches, stale reports) and
-//! `doctor` (rows pot doctor marks, here and in reports), `plans` (landing plans to sign or land) and `release`
-//! (providers with unreleased commits).
+//! `doctor` (rows pot doctor marks, here and in reports), `plans` (landing plans to sign or land), `release`
+//! (providers with unreleased commits) and `forge` (pull requests and red CI, from the forge adapters).
 //! Nothing is stored: an item that the producers no longer emit has ended.
 //!
 //! - `id` says what an item is about (`KIND:HOST:…`), never its state, so it is stable across refreshes.
@@ -11,10 +11,11 @@
 //! - `rev` is the first 12 hex digits of SHA-256 of the canonical JSON of the facts whose change makes the item
 //!   new (`serde_json::Value` objects keep their keys sorted, which makes the JSON canonical).
 //!
-//! Local sources and host reports (forge items come later). Collecting reads only; it marks hidden items and drops
-//! spent entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
+//! Collecting reads only (a forge refresh writes only grove's forge cache); it marks hidden items and drops spent
+//! entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
 
 mod doctor;
+mod forge;
 mod git;
 mod hosts;
 mod pins;
@@ -147,6 +148,8 @@ pub struct Sources {
     pub doctor: State,
     /// Landing plans under `release.plans`.
     pub landing: State,
+    /// The forges in `[forges]`.
+    pub forge: State,
 }
 
 impl Sources {
@@ -158,6 +161,7 @@ impl Sources {
             &self.hosts,
             &self.doctor,
             &self.landing,
+            &self.forge,
         ]
         .into_iter()
         .any(|s| matches!(s, State::Failed(_)))
@@ -271,6 +275,8 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     let (plans, landing) = plans::load(ctx, setup);
     drafts.extend(plans::items(ctx, &plans));
     drafts.extend(release::items(ctx, setup, &sources, &plans)?);
+    let (forge_drafts, forge) = forge::items(ctx, setup);
+    drafts.extend(forge_drafts);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
     let mut items: Vec<Item> = drafts.into_iter().map(|d| finish(ctx, d, inside_pot)).collect();
@@ -284,6 +290,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
         hosts,
         doctor,
         landing,
+        forge,
     };
     apply_hidden(ctx, &mut items, &sources);
 
@@ -319,6 +326,7 @@ fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
             "doctor" => return sources.doctor == State::Ok && sources.hosts == State::Ok,
             "plan" => &sources.landing,
             "release" => return sources.git == State::Ok && sources.landing == State::Ok,
+            "pr" | "ci" => &sources.forge,
             _ => return false,
         };
         *state == State::Ok
@@ -388,13 +396,19 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
 }
 
 /// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`,
-/// `doctor:HOST`; and `plan` and `release`, whose ids are the same on every host.
+/// `doctor:HOST`; and `plan`, `release`, `pr` and `ci`, whose ids are the same on every host.
 fn prefix(kind: &str, host: &str) -> String {
     if kind.starts_with("plan.") {
         return "plan".into();
     }
     if kind == "release.unreleased" {
         return "release".into();
+    }
+    if kind == "forge.pr" {
+        return "pr".into();
+    }
+    if kind == "forge.ci" {
+        return "ci".into();
     }
     let short = match kind {
         "run.review" => "run",
@@ -440,7 +454,7 @@ pub fn digest(bytes: &[u8]) -> String {
 pub fn repo_identity(ctx: &Context, repo: &crate::discover::Repo) -> String {
     repo.forge.as_ref().map_or_else(
         || format!("{}:{}", ctx.host, repo.path.display()),
-        |f| f.url.trim_start_matches("https://").to_string(),
+        |f| f.id().to_string(),
     )
 }
 
@@ -578,6 +592,7 @@ mod tests {
                 hosts: State::Ok,
                 doctor: State::Ok,
                 landing: State::Ok,
+                forge: State::Ok,
             },
         };
         assert_eq!(inbox.find("git.dirty:h:/y").unwrap().id, "git.dirty:h:/y");

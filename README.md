@@ -50,7 +50,8 @@ those tools.
 ## Docs
 
 - Concepts (why): [read only](docs/concepts/read-only.md), [facts and sources](docs/concepts/facts.md),
-  [repositories, worktrees and addresses](docs/concepts/repositories.md)
+  [repositories, worktrees and addresses](docs/concepts/repositories.md),
+  [the inbox: items, identity and actions](docs/concepts/inbox.md) (G2 design, draft)
 - Guides (how): [set up grove](docs/guides/setup.md), [develop and test grove](docs/guides/develop.md)
 - Reference (exact): [CLI transcripts](docs/reference/cli/), [grove.toml](docs/reference/config.md),
   [JSON output and exit codes](docs/reference/json-and-exit-codes.md)

@@ -12,9 +12,9 @@ sources:
 | code | meaning |
 |---|---|
 | 0 | ok. Facts from an absent tool (not on `PATH`) are `unknown`, and that alone is still 0 |
-| 1 | error: nothing useful was produced. This includes usage errors |
-| 3 | partial: the output is valid, but some sources were unreadable or some remotes failed |
-| 10 | needs you: a person has to decide. `grove inbox` when items are visible (3 wins over it); `grove do` without a terminal, declined, for another host, manual, or changing a production repository |
+| 1 | error: nothing useful was produced. This includes usage errors, and `grove do` when nothing ran (an unknown or ended item, inside a pot run) or a step failed |
+| 3 | partial: the output is valid, but some sources were unreadable or some remotes failed; `grove do` with several items, when some ran and some failed |
+| 10 | needs you: a person has to decide. `grove inbox` when items are visible (3 wins over it); `grove do` without a terminal, declined, for another host, manual, changing a production repository, or with a stale `--rev` |
 
 grove never exits 125, which belongs to pot (design record, "For agents"). A step `grove do` runs that exits 125 makes `grove do` exit 1.
 

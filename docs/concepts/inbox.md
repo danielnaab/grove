@@ -1,10 +1,12 @@
 ---
-status: draft
+status: current
 sources:
   - "potting-shed: session record 2026-11-30, grove G2 revised (Decisions 1-14 and Defaults): notebook/records/sessions/2026-11/2026-11-30-grove-dashboard.md"
   - "potting-shed: grove design 2026-11-19, §3 The surface and §4 Facts (notebook/records/sessions/2026-11/2026-11-19-grove-design/design.md)"
   - "potting-shed: release flow task and its stage 3 design §2-§6 (notebook/tasks/2026-11/release-flow.md, notebook/records/sessions/2026-11/2026-11-28-roadmap-team/design-release-flow.md)"
   - "potting-shed: tasks grove-inbox-model and grove-g2-v1 (notebook/tasks/2026-12/)"
+  - "Decisions: Daniel took every recommendation, 2026-12-01 (potting-shed: notebook/records/sessions/2026-12/2026-12-01-roadmap-streams.md)"
+  - "grove forge adapters note, docs/concepts/forge.md (grove#5): canonical forge identity and the forge facts' shape"
   - "pot contracts/runs-1.md and doctor-1.md (pot 0.8.0); tuteur release/1 (0.3.1); asst land --plan and its outcome files (assistant f1fc5a1 and later)"
   - "grove 0.3.0 source and transcripts; real output of grove ls/status/rollout/here, pot runs --json, pot doctor --json, tuteur status --json on platform-vm, 2026-12-01"
 ---
@@ -13,10 +15,10 @@ sources:
 
 G2 turns grove from a lens into Daniel's daily start: `grove` opens a full-screen dashboard of what needs him
 across repositories and hosts, and a key runs an item's printed `next` as him. This note is the design G2 v1 is
-built from, test-first. It applies the 2026-11-30 decisions (TUI with CLI parity, actions are `next` commands
+built from, test-first; its open questions were decided on 2026-12-01 (end of this note). It applies the 2026-11-30 decisions (TUI with CLI parity, actions are `next` commands
 confirmed by class, a JSONL log, cross-host items shown not run, forge reads in grove, triage plus release stage
-3b first) and settles what they left open. Forge facts come from the forge adapters note; this note only consumes
-them.
+3b first) and settles what they left open. Forge facts come from the forge adapters note (`forge.md`, in review as
+[grove#5](https://github.com/danielnaab/grove/pull/5)); this note only consumes them.
 
 Three rules carry over unchanged from [facts](facts.md): every fact has `source` and `observed_at`; `unknown` is a
 result and never acts; progress is derived, never stored.
@@ -32,7 +34,7 @@ each step its action class, so grove never guesses a class from a command line.
 | `git.behind` | git, as of last fetch | clean checkout behind its upstream | `git -C PATH merge --ff-only @{u}` (local) | level, or ahead (then `git.unpushed`) |
 | `git.dirty` | git | dirty checkout | none: `grove status REPO` on Enter (read) | tree clean |
 | `run.review` | `runs/1` | run in `review` | `pot review ID --fetch` (read; decision 5's example) | fetched or discarded |
-| `run.stopped` | `runs/1` | workspace whose newest run is a `stop` not `grantedSince` | `cd WS && pot grant` (see Decision 1) | a grant covers it, or a newer run of that workspace started |
+| `run.stopped` | `runs/1` | workspace whose newest run is a `stop` not `grantedSince` | `pot grant` in the workspace (sign; Decision 1) | a grant covers it, or a newer run of that workspace started |
 | `pin.behind` | `status/1`, `flake.lock` (as `grove rollout`) | consumer pin behind or off release | `tuteur upgrade -C PATH P@vX` (local) | the pin is at the latest release |
 | `host.step` | `grove here` (this host), host reports (others) | host, config repo, step (pull, bump, switch) | pull (local), bump (local or manual), switch: `hosts.HOST.after` as `sh -c` (host) | activated = HEAD and pins current |
 | `host.report` | host reports | report unverified, or older than 2 days | manual: `grove here --report` on that host | a fresh verified report |
@@ -51,8 +53,10 @@ Notes on the choices:
   It is an item so it is seen, and it can be dismissed.
 - **Expired plans** become `plan.land` with a manual next ("ask the lead for a new plan from the remaining
   entries"), because only an agent rewrites a plan.
-- **Forge facts** are assumed to arrive as `{forge, repo, kind: pr|ci, number?, branch?, head_sha, state, review_requested?,
-  author, url, source, observed_at}` per item (an assumption; the forge note owns the shape). Forge writes stay
+- **Forge facts** arrive as the forge note's library structs (its §12), never by parsing `grove forge` output.
+  `forge.pr`: `forge`, `repo` (the canonical id), `number`, `title`, `author`, `head`, `head_sha`, `base`,
+  `draft`, `review_requested`, `mine`, `agent`, `ci.state`, `url`, `source`, `observed_at`. `forge.ci`: `forge`,
+  `repo`, `branch`, `sha`, `state`, the failing contexts (name, URL), `source`, `observed_at`. Forge writes stay
   `next` commands of `fj`, `gh` and `asst land --plan`.
 - **Not in v1:** live agents (v2), recipe dispatch (after v2), steward issues and Alertmanager (asst attention keeps
   those).
@@ -62,7 +66,8 @@ Notes on the choices:
 An item has two derived keys.
 
 - **`id`**: what the item is about, never its state. Stable across refreshes and across hosts, because every part
-  is an identity that does not move: a host name, an absolute path on that host, a forge `host/owner/name`, a run's
+  is an identity that does not move: a host name, an absolute path on that host, a repository's canonical forge
+  identity `FORGE_HOST/OWNER/NAME`, a run's
   id and start time, a plan id. Grammar: `KIND:PART:…`, colon-separated, the last part may contain anything.
 - **`rev`**: the facts whose change makes the item new to Daniel. The first 12 hex of SHA-256 over the canonical
   JSON of those facts. It drives un-hiding (§5) and the guard in `grove do --rev` (§4).
@@ -75,12 +80,16 @@ An item has two derived keys.
 | `pin.behind` | `pin:HOST:CONSUMER_PATH:VIA` (`VIA` as rollout prints it: `pattern kit`, `flake input tool`) | pin and latest tag |
 | `host.step` | `host:HOST:STEP:REPO` | activated commit, HEAD |
 | `host.report`, `pot.doctor` | `report:HOST`, `doctor:HOST:CHECK` | report time bucketed by day; check text |
-| `release.unreleased` | `release:FORGE/OWNER/NAME` | `origin/main` SHA, latest tag |
+| `release.unreleased` | `release:FORGE_HOST/OWNER/NAME` | `origin/main` SHA, latest tag |
 | `plan.*` | `plan:PLAN_ID` | file digest, `.sig` present, outcome digest |
-| `forge.*` | `pr:FORGE/OWNER/NAME#N`, `ci:FORGE/OWNER/NAME@BRANCH` | head SHA, CI state, review state |
+| `forge.*` | `pr:FORGE_HOST/OWNER/NAME#N`, `ci:FORGE_HOST/OWNER/NAME@BRANCH` | head SHA, CI state, `review_requested`, `draft` |
 
-A repository's `FORGE/OWNER/NAME` comes from its primary remote through `forge::parse` (an SSH port dropped, as
-today); a repository with no forge remote uses `HOST:PATH` of its main checkout.
+A repository's `FORGE_HOST/OWNER/NAME` is its **canonical forge identity** (forge note §5, decision 6): its primary
+remote's `owner/name` under the host of the forge's `url`, when the remote's host is that host or one of the
+forge's `[forges.NAME] hosts`. An SSH remote on the LAN (`ssh://git@platform-vm:2222/daniel/notes.git`) and the
+web URL (`https://git.example.org/daniel/notes`) both give `git.example.org/daniel/notes`, so the id does not
+change with the remote's spelling. A remote on no configured forge falls back to `forge::parse`'s host (an SSH
+port dropped, as today); a repository with no forge remote uses `HOST:PATH` of its main checkout.
 
 **Handles.** Typing ids is unpleasant, so each item also has `short`: the first 6 hex of SHA-256 of its `id`,
 lengthened when two collide. Every command accepts a full id or a unique `short` prefix of at least 4. Because
@@ -151,7 +160,7 @@ producers no longer emit has ended. Two guards keep "ended" honest:
       "kind": "run.review",
       "group": "runs",
       "title": "pot run 9b0e in review: 3 commits on notes (1 unsigned)",
-      "repo": "platform-vm/daniel/notes",
+      "repo": "git.example.org/daniel/notes",
       "at": "2026-12-01T09:40:02Z",
       "facts": {
         "run": { "value": { "id": "9b0e", "state": "review", "attention": ["1 unsigned"] }, "source": "pot", "observed_at": "2026-12-01T16:02:11Z" }
@@ -249,7 +258,7 @@ State file: `$XDG_STATE_HOME/grove/hidden.json`, beside `sync.json`, safe to del
   "hidden": 1,
   "items": {
     "run:platform-vm:9b0e:2026-12-01T09:12:44": { "how": "snooze", "rev": "e19c44a0b2d7", "until": "2026-12-02T16:05:00Z", "at": "2026-12-01T16:05:00Z" },
-    "git.dirty:platform-vm:/home/daniel/src/agentic-coding-quickstart": { "how": "dismiss", "rev": "0b91c7e2f004", "until": null, "at": "2026-12-01T16:06:10Z" }
+    "git.dirty:platform-vm:/home/daniel/src/scratch": { "how": "dismiss", "rev": "0b91c7e2f004", "until": null, "at": "2026-12-01T16:06:10Z" }
   }
 }
 ```
@@ -305,12 +314,12 @@ items. grove still wraps no tool's verbs; it runs their printed commands.
 │ ▸ plan   notebook-kit 3.2.0: sign        sign  │   landing plan, now                              │
 │   rel    tuteur: 4 unreleased            push  │ signs  …/2026-12/2026-12-01-notebook-kit-3.2.0.md│
 │ runs                                           │        sha256 d7264978…c022 = HEAD               │
-│   run    9b0e review notes   read  │        landing-plan as daniel@routine            │
+│   run    9b0e review notes               read  │        landing-plan as daniel@routine            │
 │   stop   potting-shed needs pot grant    sign  │        merge notebook-kit#5 main -> 6847c9b35aff │
 │ repos                                          │        tag notebook-kit v3.2.0 at 6847c9b35aff   │
 │   pin    tuteur kbk v2.1.0 -> v3.0.1    local  │ on platform-vm, in …/landing/2026-12             │
 │ hosts                                          │ 1 ssh-keygen -Y sign -f ~/.ssh/id_ed25519 -n …   │
-│   host   mac switch  elsewhere  host   │ 2 asst land --plan … --dry-run --sign-tags --json│
+│   host   mac switch  elsewhere           host  │ 2 asst land --plan … --dry-run --sign-tags --json│
 ├────────────────────────────────────────────────┴──────────────────────────────────────────────────┤
 │ 16:06 ✓ ssh-keygen -Y sign … (sign, 7s)   15:40 ✓ pot review 9b0e --fetch (read)   15:12 ✗ exit 1 │
 ├───────────────────────────────────────────────────────────────────────────────────────────────────┤
@@ -332,7 +341,8 @@ items. grove still wraps no tool's verbs; it runs their printed commands.
 - **Refresh:** local facts (git, pot, tuteur, landing records, host reports) are re-read on a background thread
   (`std::thread`; no async runtime) after every action, on `r`, and every 10 s while the screen is open, not per
   keystroke (git over ~50 checkouts takes 1-2 s). The screen draws from the latest snapshot and the title shows
-  its age. Forge facts come from the cache with their ages and refresh on `r` or by the forge note's TTL.
+  its age. Forge facts come from the cache with their ages; they refresh on start when stale, on `r`, and every
+  TTL (5 minutes) while the screen is open, in a background thread (forge decision 5).
 
 ## 9. Code layout: the TUI is a thin view
 
@@ -386,79 +396,33 @@ key -> Intent.
 
 ## 11. AGENTS.md changes (Daniel's)
 
-AGENTS.md is an authority file; these are proposals, applied by Daniel with G2 v1. [read only](read-only.md) and
-[JSON and exit codes](../reference/json-and-exit-codes.md) change with them in the implementation.
+AGENTS.md is an authority file. This note's proposed rule text and the forge note's are merged into one edit,
+[grove#6](https://github.com/danielnaab/grove/pull/6), Daniel's to merge: reads never change a repository and only
+`grove do` acts; a person starts every action, confirmed by class; production repositories are never acted on;
+one "No stored secrets" rule; grove runs on the host, never inside a pot run; exit 10 for `grove inbox` with
+visible items and for `grove do` needing a person; the G2 dependencies; and the contracts grove reads, with the
+release-flow conventions called "release conventions". [read only](read-only.md) and
+[JSON and exit codes](../reference/json-and-exit-codes.md) change in the same PR.
 
-**Opening paragraph**, replace "It is **read only**, and it is the first Rust code" with:
+## Decisions (Daniel, 2026-12-01)
 
-> grove reads facts read-only, and acts only by running an item's printed `next` as the person at the terminal,
-> on their key press (`grove do`). It is the first Rust code
+Daniel took every recommendation.
 
-**Hard rules**, replace the first, third and fourth bullets with:
+1. **`pot grant` from grove** (the `run.stopped` next) is offered as a confirm-class action, class `sign`: shown,
+   then a fresh `y`. It writes grants in Daniel's name, so it never runs on one key.
+2. **`grove do --execute` without a tty** runs `read` and `local` items, logged as `confirmed: --execute` (for the
+   lead agent and the transcript tests). Confirm classes never run without a tty.
+3. **`release-prepare`** runs what a `grove.toml` key names: `[release] prepare = [ARGV with {repo} and
+   {version}]`, read from the committed tree like everything else, class `push`.
+4. **The signing key** is the path from `git config user.signingkey`, what `asst land --sign-tags` already uses,
+   so plan and tags are signed by the same key.
+5. **Plans are read** from `[release] plans = "~/src/potting-shed/notebook/records/landing"`, at that checkout's
+   `HEAD` tree, and signing is allowed only when the working file equals the `HEAD` blob: Daniel signs what was
+   reviewed and merged.
+6. **`grove inbox` exits 10 when items are visible**, as 10 was reserved for; 3 wins over it.
+7. **The `release/1` name clash:** grove calls the release flow's conventions "release conventions"; `release/1`
+   stays tuteur's `release verify` contract (§11).
+8. **Item handles:** `short` is the first 6 hex of SHA-256 of the id (lengthened on collision), stable everywhere.
 
-> - **Reads never change a repository; only `grove do` acts.** No command but `grove do` (and the TUI's run key,
->   which calls it) may change HEAD, a branch, the index or the working tree of any repository, or write outside
->   grove's state directory. `grove sync` runs `git fetch` and nothing else. grove's own code never merges, pulls,
->   checks out, resets, stashes, commits or pushes; `grove do` runs a producer's printed `next` argv, exactly as
->   shown, with the class the producer assigned.
-> - **A person starts every action.** `grove do` shows host, class, argv and cwd first. `read` and `local` run on
->   one key, or without a tty only with `--execute`. `push`, `sign`, `merge` and `host` need a fresh `y` on a tty,
->   one per invocation, and never run without one (exit 10). A signing step signs only the bytes it showed. Cross-
->   host items are shown, never run. Every step is appended to `actions.jsonl` (who, when, host, argv, exit); no
->   output is kept.
-> - **Production repositories are observed only.** A repository listed in `hosts.<this host>.production` is never
->   fetched, and `grove do` never runs a step that changes it.
-> - **No stored secrets.** grove holds no keys, tokens or push rights and writes none to `grove.toml`, its state,
->   its cache or its log. Forge reads use a credential by command reference (`gh auth token`, fj's keyring),
->   asked per refresh, kept in memory and never printed. Signing uses the person's key through `ssh-keygen -f
->   PATH`; grove never reads a key. Forge writes exist only as `next` commands of their owners' tools (`fj`, `gh`,
->   `asst land --plan`). `grove config check` rejects values that look like secrets and never prints the value
->   it rejected.
-> - **grove runs on the host, never inside a pot run.** `grove do` refuses when `POT_POLICY` is set.
-
-**Family CLI conventions**, exit table row 10:
-
-> | 10   | needs you: a person has to decide (`grove inbox` with visible items; `grove do` without a tty, declined, cross-host, manual or production) |
-
-**Dev kit**, the dependency sentence:
-
-> Current runtime dependencies: clap, serde, serde_json, toml, glob, sha2; ratatui and crossterm behind the
-> default `tui` feature.
-
-**Contracts grove reads**, replace the first bullet with:
-
-> - `runs/1` from `pot runs --json` and `doctor/1` from `pot doctor --json` (pot 0.7.0); `status/1` from `tuteur
->   status --json` (graft's, when tuteur is not on `PATH`: tuteur 0.1.x reads graft's layout, so grove picks the
->   tool by `PATH`, not per checkout) and `release/1` from `tuteur release verify --json` (tuteur 0.3.1);
->   `landing-plan/1` plans with their `.sig` and `.outcome.json` from the landing records, and `asst land --plan
->   FILE --dry-run --json` as their preflight (asst's); forge facts from grove's own read-only adapters
->   (`grove forge --json`). Their JSON Schemas and golden fixtures live in their owners' repositories. grove treats
->   them as data: it parses them leniently, ignores unknown fields, and turns a missing or unreadable source into
->   `unknown` facts.
-> - The release-flow conventions (a `CHANGELOG.md` section per tag, signed `vX.Y.Z` tags, pot's `release.json`)
->   are called "release conventions" in grove, not `release/1`, which is tuteur's `release verify` contract.
-
-## Decisions for Daniel
-
-1. **`pot grant` from grove** (the `run.stopped` next). It writes grants in Daniel's name, a trust decision.
-   Recommend: offer it, as a confirm-class action (`sign`: shown, then a fresh `y`). Alternative: shown with the
-   copy key only, never run by grove.
-2. **`grove do --execute` without a tty** for `read` and `local` items (the lead agent, and transcript tests).
-   Recommend: allow it, logged as `confirmed: --execute`; confirm classes never run without a tty. Alternative: no
-   tty, no action ever (tests then need a pty harness, and the lead runs the owners' commands itself).
-3. **What `release-prepare` runs** before the pot recipe exists. Recommend: a `grove.toml` key, `[release] prepare
-   = [ARGV with {repo} and {version}]`, read from the committed tree like everything else, class `push`.
-   Alternative: hard-code `pot dispatch --detach` of a potting-shed recipe once it exists, and leave the item
-   without a runnable next until then.
-4. **The signing key.** Recommend: the path from `git config user.signingkey` (what `asst land --sign-tags` already
-   uses, so plan and tags are signed by the same key). Alternative: a `[release] signing_key` path in grove.toml.
-5. **Where plans are read.** Recommend: `[release] plans = "~/src/potting-shed/notebook/records/landing"`, read
-   from that checkout's `HEAD` tree, and signing allowed only when the working file equals the `HEAD` blob (Daniel
-   signs what was reviewed and merged). Alternative: read the working tree and sign whatever is there.
-6. **`grove inbox` exits 10 when items are visible.** Recommend: yes, as 10 was reserved for (3 wins over it).
-   Alternative: always 0 and leave "needs you" to the JSON.
-7. **The `release/1` name clash.** tuteur's contract `release/1` (`tuteur release verify`) and the release flow's
-   conventions share a name. Recommend: grove calls the conventions "release conventions" (the AGENTS.md text
-   above). Alternative: ask tuteur to rename its contract (`release-verify/1`), a tuteur release.
-8. **Item handles.** Recommend: `short` = 6 hex of SHA-256 of the id, stable everywhere. Alternative: row numbers
-   per listing (shorter, but they shift on every refresh and are unsafe for `grove do`).
+From the forge note's decisions, this note follows decision 6 (canonical forge identity in its `pr:`, `ci:` and
+`release:` ids, §2) and decision 5 (the TUI refreshes forge facts every TTL while open, §8).

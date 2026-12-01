@@ -330,6 +330,22 @@ pub fn tags(dir: &Path) -> Result<Vec<Tag>> {
         .collect())
 }
 
+/// How many commits `rev-list --count RANGE` counts; `None` when git cannot read the range.
+pub fn count(dir: &Path, range: &str) -> Result<Option<u64>> {
+    Ok(read(dir, &["rev-list", "--count", range, "--"])?.and_then(|out| out.trim().parse().ok()))
+}
+
+/// The refs matching `pattern` (`refs/remotes/origin/agent/release-*`), shortened (`origin/agent/release-1.2.0`).
+pub fn refs(dir: &Path, pattern: &str) -> Result<Vec<String>> {
+    Ok(
+        read(dir, &["for-each-ref", "--format=%(refname:short)", pattern])?
+            .unwrap_or_default()
+            .lines()
+            .map(str::to_string)
+            .collect(),
+    )
+}
+
 /// The top of the checkout `dir` is in (`None` outside one).
 pub fn toplevel(dir: &Path) -> Result<Option<PathBuf>> {
     Ok(

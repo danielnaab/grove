@@ -326,6 +326,7 @@ cat >>"$ws/grove/grove.toml" <<'TOML'
 kit = ["https://mirror.example.com/daniel/kit"]
 
 [release]
+prepare = ["pot", "dispatch", "release-prepare", "--", "{repo}", "{version}"]
 plans = "~/records/landing"
 TOML
 printf 'mac namespaces="grove-report" %s\n' "$(cat "$keys/mac.pub")" >"$ws/grove/allowed_signers"
@@ -402,8 +403,8 @@ report old-mac "$activated" v0.1.0 "$tool_v0_1"
 # ---- Landing plans (landing-plan/1, asst's) in ~/records, and the person's signing key. ----
 #
 #   ~/records/landing/2026-11/2026-11-30-tool-0.3.0.md   unsigned, not expired: plan.sign
-#   ~/records/landing/2026-11/2026-11-29-kit-1.2.1.md    signed, its outcome stopped at the tag: plan.land
-#   ~/records/landing/2026-11/2026-11-20-site.md         signed, every entry landed: no item
+#   ~/records/landing/2026-11/2026-11-29-site-1.0.1.md    signed, its outcome stopped at the tag: plan.land
+#   ~/records/landing/2026-11/2026-11-20-app.md          signed, every entry landed: no item
 #   ~/records/landing/2026-11/2026-11-01-alpha.md        expired, never signed: plan.land, manual
 #   ~/records/landing/index.md                           not a plan (no toml block)
 #   ~/.gitconfig     user.signingkey = ~/keys/person.pub, gpg.format = ssh (the tests point GIT_CONFIG_GLOBAL here)
@@ -461,13 +462,13 @@ outcome() { # ID ACTION1 ACTION2 STOPPED
 JSON
 }
 landing_plan 2026-11-30-tool-0.3.0 2026-11-30T09:00:00Z 2099-01-01T00:00:00Z git.example.org/daniel/tool
-landing_plan 2026-11-29-kit-1.2.1 2026-11-29T09:00:00-06:00 2099-01-01T00:00:00Z git.example.org/daniel/kit
-landing_plan 2026-11-20-site 2026-11-20T09:00:00Z 2099-01-01T00:00:00Z git.example.org/daniel/site
+landing_plan 2026-11-29-site-1.0.1 2026-11-29T09:00:00-06:00 2099-01-01T00:00:00Z git.example.org/daniel/site
+landing_plan 2026-11-20-app 2026-11-20T09:00:00Z 2099-01-01T00:00:00Z git.example.org/daniel/app
 landing_plan 2026-11-01-alpha 2026-11-01T09:00:00Z 2026-11-02T09:00:00Z git.example.org/daniel/alpha
-for id in 2026-11-29-kit-1.2.1 2026-11-20-site; do
+for id in 2026-11-29-site-1.0.1 2026-11-20-app; do
   ssh-keygen -q -Y sign -n landing-plan -f "$HOME/keys/person" "$landing/$id.md"
 done
-outcome 2026-11-29-kit-1.2.1 merged needs-daniel '"entry 2 is a tag for the person key"'
-outcome 2026-11-20-site done tagged null
+outcome 2026-11-29-site-1.0.1 merged needs-daniel '"entry 2 is a tag for the person key"'
+outcome 2026-11-20-app done tagged null
 g -C "$recs" add -A
 g -C "$recs" commit -q -m "landing plans"

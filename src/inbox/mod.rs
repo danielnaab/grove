@@ -2,7 +2,8 @@
 //!
 //! Producers turn facts into items, one module per source: `git` (unpushed, behind, dirty), `runs` (pot runs in
 //! review, stops), `pins` (pins behind their provider's latest release), `hosts` (switches, stale reports) and
-//! `doctor` (rows pot doctor marks, here and in reports).
+//! `doctor` (rows pot doctor marks, here and in reports), `plans` (landing plans to sign or land) and `release`
+//! (providers with unreleased commits).
 //! Nothing is stored: an item that the producers no longer emit has ended.
 //!
 //! - `id` says what an item is about (`KIND:HOST:…`), never its state, so it is stable across refreshes.
@@ -18,6 +19,7 @@ mod git;
 mod hosts;
 mod pins;
 mod plans;
+mod release;
 mod runs;
 
 use std::collections::BTreeMap;
@@ -268,6 +270,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     drafts.extend(doctor_drafts);
     let (plans, landing) = plans::load(ctx, setup);
     drafts.extend(plans::items(ctx, &plans));
+    drafts.extend(release::items(ctx, setup, &sources, &plans)?);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
     let mut items: Vec<Item> = drafts.into_iter().map(|d| finish(ctx, d, inside_pot)).collect();
@@ -315,6 +318,7 @@ fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
             "host" | "report" => &sources.hosts,
             "doctor" => return sources.doctor == State::Ok && sources.hosts == State::Ok,
             "plan" => &sources.landing,
+            "release" => return sources.git == State::Ok && sources.landing == State::Ok,
             _ => return false,
         };
         *state == State::Ok
@@ -384,10 +388,13 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
 }
 
 /// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`,
-/// `doctor:HOST`; and `plan`, whose ids are the same on every host.
+/// `doctor:HOST`; and `plan` and `release`, whose ids are the same on every host.
 fn prefix(kind: &str, host: &str) -> String {
     if kind.starts_with("plan.") {
         return "plan".into();
+    }
+    if kind == "release.unreleased" {
+        return "release".into();
     }
     let short = match kind {
         "run.review" => "run",

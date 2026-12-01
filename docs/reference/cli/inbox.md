@@ -24,9 +24,18 @@ The inbox reads local sources and the host reports grove keeps (forge items come
 | `pin.behind` | `tuteur status --json` (status/1), `flake.lock` | pin behind its provider's latest release, or off release (as `grove rollout`) | `tuteur upgrade …` or `nix flake update …` (local); a flake input that names its tag is manual |
 | `host.step` | `~/.config/grove/activated/REPO` (this host), host reports (others) | host and config repository whose activated commit is not the repository's `HEAD` here | `hosts.HOST.after` as `sh -c` in the repository (host) |
 | `host.report` | host reports | report not verified, or older than 2 days | on that host, `grove here --report`, signed and copied (manual) |
+| `release.unreleased` | git (local tags, `origin/main` as of the last fetch, remote `agent/release-*`), `tuteur release verify --json` (release/1), the release conventions | repository with a signed `vX.Y.Z` tag and commits on `origin/main` after the latest, that no open landing plan names | `release.prepare` from grove.toml with `{repo}`, `{path}`, `{version}` filled in (push); without it, or with a release branch already prepared, manual |
 | `plan.sign` | landing plans (`landing-plan/1`) under `release.plans`, at its checkout's `HEAD` | plan with no `ID.md.sig` beside it, not expired | `ssh-keygen -Y sign -f KEY -n landing-plan ID.md` (sign), then the lander's preflight `asst land --plan ID.md --dry-run --sign-tags --json` (read) |
 | `plan.land` | landing plans, their `.sig` and the lander's `ID.outcome.json` | signed plan the lander has not landed in full; or an expired plan not landed | `asst land --plan ID.md --sign-tags` (merge); expired: ask the lead for a new plan (manual) |
 | `pot.doctor` | `pot doctor --json` (doctor/1) here, and each host report | row `pot doctor` marks, on a host | pot's `fix`, or "run `pot doctor`" (manual) |
+
+A `release.unreleased` item's facts are the release conventions (a `CHANGELOG.md` section per tag, signed
+`vX.Y.Z` tags, pot's `release.json`) and tuteur's check of the latest release: `latest`, `verified` (release/1),
+`unreleased` (commits and `origin/main`), `conventions` (whether `CHANGELOG.md` at the latest tag has its section,
+`vX.Y.Z` tags that are not signed, the version file `release.json` names), `prepared` (remote `agent/release-*`
+branches) and `version`: the newest `CHANGELOG.md` section at `origin/main` above every version tag, else the patch
+after the highest version tag (tags never move, so an unsigned `v1.2.0` makes it `1.2.1`). An open landing plan
+that names the repository ends the item: the plan's items carry it from there.
 
 Every item has:
 
@@ -64,53 +73,55 @@ path change with the fixture's temporary directory, so they show as `[..]` here.
 $ grove inbox
 ? 10
 release
-  a16105  plan.sign     plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01        sign
+  a16105  plan.sign           plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01        sign
     next: cd ~/records/landing/2026-11 && ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan 2026-11-30-tool-0.3.0.md
     next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-30-tool-0.3.0.md --dry-run --sign-tags --json
-  834076  plan.land     plan 2026-11-29-kit-1.2.1: stopped, 1 of 2 entries landed       merge
-    next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-29-kit-1.2.1.md --sign-tags
-  cdec8b  plan.land     plan 2026-11-01-alpha: expired 2026-11-02, not landed           manual
+  74675d  plan.land           plan 2026-11-29-site-1.0.1: stopped, 1 of 2 entries landed      merge
+    next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-29-site-1.0.1.md --sign-tags
+  105d60  release.unreleased  kit: 1 unreleased commit since v1.1.0                           push
+    next: cd ~/src/kit && pot dispatch release-prepare -- git.example.org/daniel/kit 1.2.1
+  cdec8b  plan.land           plan 2026-11-01-alpha: expired 2026-11-02, not landed           manual
     next: ask the lead for a new plan from the remaining entries
     not here: a step is for a person to do
 
 runs
-  40c7fd  run.review    beta: pot run a1b2 in review, 2 commits (1 unsigned)            read
+  40c7fd  run.review          beta: pot run a1b2 in review, 2 commits (1 unsigned)            read
     next: cd ~/src/beta && pot review a1b2 --fetch
-  541a0c  run.stopped   alpha: pot run e5f6 stopped for a grant                         sign
+  541a0c  run.stopped         alpha: pot run e5f6 stopped for a grant                         sign
     next: cd ~/src/alpha && pot grant agent
 
 repos
-  [..]  git.behind    gamma: main 1 behind origin/main                                local
+  [..]  git.behind          gamma: main 1 behind origin/main                                local
     next: git -C ~/src/gamma merge --ff-only @{u}
     not here: gamma is production on testhost: observed only
-  [..]  git.unpushed  beta: main 2 ahead of origin/main                               push
+  [..]  git.unpushed        beta: main 2 ahead of origin/main                               push
     next: git -C ~/src/beta push
-  [..]  git.unpushed  epsilon: main has no upstream                                   push
+  [..]  git.unpushed        epsilon: main has no upstream                                   push
     next: git -C ~/src/epsilon push -u origin main
-  [..]  git.unpushed  gamma (~/src/worktrees/gamma/feature): feature has no upstream  push
+  [..]  git.unpushed        gamma (~/src/worktrees/gamma/feature): feature has no upstream  push
     next: git -C ~/src/worktrees/gamma/feature push -u origin feature
     not here: gamma is production on testhost: observed only
-  [..]  git.dirty     beta: 1 modified, 1 untracked                                   none
-  [..]  pin.behind    app: pattern kit v1.0.0, latest v1.1.0                          local
+  [..]  git.dirty           beta: 1 modified, 1 untracked                                   none
+  [..]  pin.behind          app: pattern kit v1.0.0, latest v1.1.0                          local
     next: tuteur upgrade -C ~/src/app kit@v1.1.0
 
 hosts
-  88bf10  pot.doctor    mac: pot doctor marks credential api.example                    manual
+  88bf10  pot.doctor          mac: pot doctor marks credential api.example                    manual
     next: on mac: chmod 600 /Users/u/token
     not here: it runs on mac; grove shows it and never runs it here
-  [..]  host.step     mac: switch .workstation, activated [..], HEAD [..]  host
+  [..]  host.step           mac: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'sudo darwin-rebuild switch --flake ~/.workstation'
     not here: it runs on mac; grove shows it and never runs it here
-  [..]  host.step     testhost: switch .workstation, activated [..], HEAD [..]  host
+  [..]  host.step           testhost: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'home-manager switch --flake ~/.workstation'
-  b96fbe  host.report   mac: report from 2026-11-01, older than 2 days                  manual
+  b96fbe  host.report         mac: report from 2026-11-01, older than 2 days                  manual
     next: on mac: grove here --report, signed and copied here (see the setup guide)
     not here: it runs on mac; grove shows it and never runs it here
-  92240f  host.report   old-mac: report not verified                                    manual
+  92240f  host.report         old-mac: report not verified                                    manual
     next: on old-mac: grove here --report, signed and copied here (see the setup guide)
     not here: it runs on old-mac; grove shows it and never runs it here
 
-16 items: 3 release, 2 runs, 6 repos, 5 hosts; 7 cannot run here
+17 items: 4 release, 2 runs, 6 repos, 5 hosts; 7 cannot run here
 
 ```
 
@@ -237,8 +248,8 @@ $ grove inbox --json
             "land",
 ...
   "summary": {
-    "items": 16,
-    "runs_here": 8,
+    "items": 17,
+    "runs_here": 9,
     "elsewhere": 4
   },
   "sources": {

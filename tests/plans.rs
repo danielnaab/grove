@@ -142,7 +142,7 @@ fn a_plan_committed_later_is_read_only_from_head() {
         ids,
         [
             "plan:2026-11-30-tool-0.3.0",
-            "plan:2026-11-29-kit-1.2.1",
+            "plan:2026-11-29-site-1.0.1",
             "plan:2026-11-01-alpha"
         ]
     );

@@ -21,8 +21,7 @@ pub enum Class {
     Push,
     /// Signs, or grants, in the person's name.
     Sign,
-    /// Merges on a forge. Merges come with the release items (G2 v1, a later slice).
-    #[allow(dead_code)]
+    /// Merges on a forge: a landing plan's lander.
     Merge,
     /// Changes a host's system.
     Host,

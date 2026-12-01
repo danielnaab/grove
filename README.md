@@ -35,9 +35,9 @@ gamma      main     clean  ↓1           ?     ?     4s ago
 | `grove open ADDRESS` | open the forge page |
 | `grove rollout [PROVIDER]` | the convergence view: each provider's latest signed release against every pin of it, in repositories and on hosts, with the next command for each pin behind |
 | `grove here [--report]` | what this host owes (pull, bump, switch) with the commands; `--report` prints its report for another host |
-| `grove inbox [ADDRESS] [--all]` | what needs you, as items: unpushed, behind and dirty checkouts, pot runs in review or stopped, pins behind, host switches and stale host reports; each with its next command (exit 10 when any is visible) |
+| `grove inbox [ADDRESS] [--all]` | what needs you, as items: unreleased work and landing plans to sign or land, unpushed, behind and dirty checkouts, pot runs in review or stopped, pins behind, host switches, stale host reports and rows `pot doctor` marks; each with its next command (exit 10 when any is visible) |
 | `grove show ITEM` | one item in full: facts with sources, steps, class, where it may run |
-| `grove do ITEM… [--show] [--execute]` | run an item's steps on this host, as you, confirmed by class: `read` and `local` at once, `push`, `sign`, `merge` and `host` only on a fresh `y`. The only command that changes anything; each step goes to the action log |
+| `grove do ITEM… [--show] [--execute]` | run an item's steps on this host, as you, confirmed by class: `read` and `local` at once, `push`, `sign`, `merge` and `host` only on a fresh `y`; a signing step signs only the SHA-256 it showed. The only command that changes anything; each step goes to the action log |
 | `grove snooze ITEM [DUR]`, `grove dismiss ITEM`, `grove unhide ITEM` | hide an item until a time or until it changes |
 | `grove log [--item ITEM] [--since DUR]` | what `grove do` ran |
 | `grove config check` | validate `grove.toml` and show which line set each value |

@@ -6,7 +6,9 @@ sources:
 
 # grove open
 
-`grove open ADDRESS [--print] [--json]` opens the repository's forge page. The page comes from the `origin`
+`grove open ADDRESS [--pr N | --ci] [--print] [--json]` opens the repository's forge page (with `--pr N`, a pull
+request: `/pulls/N` on Forgejo and on forges grove does not know, `/pull/N` on GitHub; with `--ci`, its CI runs,
+`/actions`). The page comes from the `origin`
 remote (else the first remote), as written in git config: `git@host:owner/name.git`,
 `ssh://host/owner/name.git` and `https://host/owner/name.git` all become `https://host/owner/name`, without any
 user or password. grove opens it with `$BROWSER`, else `xdg-open` (Linux) or `open` (macOS). `--print` prints the
@@ -18,6 +20,12 @@ https://git.example.org/daniel/alpha
 
 $ grove open daniel/beta --print
 https://git.example.org/daniel/beta
+
+$ grove open alpha --print --pr 3
+https://git.example.org/daniel/alpha/pulls/3
+
+$ grove open alpha --print --ci
+https://git.example.org/daniel/alpha/actions
 
 $ grove open alpha --print --json
 {

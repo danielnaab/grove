@@ -40,6 +40,18 @@ ok: draft.toml (a draft: grove reads ~/.workstation/grove/grove.toml at HEAD)
 
 ```
 
+`[release]` names the command that prepares a release and where landing plans live (see
+[the config reference](../config.md)):
+
+```console
+$ grove config check --file release.toml
+ok: release.toml (a draft: grove reads ~/.workstation/grove/grove.toml at HEAD)
+  version          1                                                      release.toml:1
+  release.prepare  pot, dispatch, release-prepare, --, {repo}, {version}  release.toml:4
+  release.plans    ~/records/landing                                      release.toml:5
+
+```
+
 ## Problems
 
 Unknown keys are errors, with their line:
@@ -49,6 +61,18 @@ $ grove config check --file typo.toml
 ? 1
 grove: typo.toml:4: unknown key discover.scna (did you mean discover.scan?)
   fix: $EDITOR typo.toml
+
+```
+
+A placeholder in `release.prepare` that grove does not fill is a problem too:
+
+```console
+$ grove config check --file release-typo.toml
+? 1
+grove: release-typo.toml has 2 problems
+  release-typo.toml:4: release.prepare: unknown placeholder {repository} (grove fills {repo}, {path} and {version})
+  release-typo.toml:5: unknown key release.plan (did you mean release.plans?)
+  fix: $EDITOR release-typo.toml
 
 ```
 

@@ -12,7 +12,7 @@ sources:
 it (`next`). The inbox is derived from facts each time it runs; nothing marks an item done. An item ends when the
 facts that produced it change (the branch is pushed, the run is fetched).
 
-G2 v1, slice 1 reads the local sources only:
+The inbox reads local sources and the host reports grove keeps (forge items come later):
 
 | kind | from | one item per | next (class) |
 |---|---|---|---|
@@ -22,6 +22,8 @@ G2 v1, slice 1 reads the local sources only:
 | `run.review` | `pot runs --json` (runs/1) | pot run in `review` | `pot review ID --fetch` in its workspace (read) |
 | `run.stopped` | `pot runs --json` (runs/1) | workspace whose newest run is a stop not granted since | pot's `fix`, when it is `pot grant …` (sign); otherwise its text (manual) |
 | `pin.behind` | `tuteur status --json` (status/1), `flake.lock` | pin behind its provider's latest release, or off release (as `grove rollout`) | `tuteur upgrade …` or `nix flake update …` (local); a flake input that names its tag is manual |
+| `host.step` | `~/.config/grove/activated/REPO` (this host), host reports (others) | host and config repository whose activated commit is not the repository's `HEAD` here | `hosts.HOST.after` as `sh -c` in the repository (host) |
+| `host.report` | host reports | report not verified, or older than 2 days | on that host, `grove here --report`, signed and copied (manual) |
 
 Every item has:
 
@@ -31,13 +33,17 @@ Every item has:
 - **`class`**: the highest class of its steps, `read` < `local` < `push` < `sign` < `merge` < `host`, or `manual`
   (grove cannot run it) or `none` (nothing to run).
 - **`where`** and **`runs_here`**: the host it runs on, and whether it may run here. It may not when a step
-  changes a production repository of this host, a step is manual, or grove is inside a pot run; `why_not` says
-  which.
+  changes a production repository of this host, the item is for another host, a step is manual, or grove is
+  inside a pot run; `why_not` says which.
 - **`facts`**, each with its `source` and `observed_at`, and `next`: steps of `{argv, cwd, class}` (run without
   a shell) or `{manual}`.
 
-Items are grouped (`runs`, then `repos`), newest first within a group. grove only lists them in this slice: it
-runs nothing (`grove do` comes later).
+A config repository's pull and bump are not host items: its checkout already gives `git.behind` and
+`pin.behind` for the same facts. Another host's steps are shown with `where` naming that host and never run
+here.
+
+Items are grouped (`runs`, `repos`, then `hosts`), newest first within a group. `grove inbox` runs nothing;
+`grove do` runs an item's steps.
 
 Exit codes: **10** when any item is listed (a person has to decide), **3** when a source could not be read (it
 wins over 10: the list may be missing items), 0 when nothing needs you.
@@ -70,7 +76,20 @@ repos
   [..]  pin.behind    app: pattern kit v1.0.0, latest v1.1.0                          local
     next: tuteur upgrade -C ~/src/app kit@v1.1.0
 
-8 items: 2 runs, 6 repos; 2 cannot run here
+hosts
+  [..]  host.step     mac: switch .workstation, activated [..], HEAD [..]  host
+    next: cd ~/.workstation && sh -c 'sudo darwin-rebuild switch --flake ~/.workstation'
+    not here: it runs on mac; grove shows it and never runs it here
+  [..]  host.step     testhost: switch .workstation, activated [..], HEAD [..]  host
+    next: cd ~/.workstation && sh -c 'home-manager switch --flake ~/.workstation'
+  b96fbe  host.report   mac: report from 2026-11-01, older than 2 days                  manual
+    next: on mac: grove here --report, signed and copied here (see the setup guide)
+    not here: it runs on mac; grove shows it and never runs it here
+  92240f  host.report   old-mac: report not verified                                    manual
+    next: on old-mac: grove here --report, signed and copied here (see the setup guide)
+    not here: it runs on old-mac; grove shows it and never runs it here
+
+12 items: 2 runs, 6 repos, 4 hosts; 5 cannot run here
 
 ```
 
@@ -156,9 +175,9 @@ $ grove inbox --json
     },
 ...
   "summary": {
-    "items": 8,
-    "runs_here": 5,
-    "elsewhere": 0
+    "items": 12,
+    "runs_here": 6,
+    "elsewhere": 3
   },
   "sources": {
     "git": {
@@ -168,6 +187,9 @@ $ grove inbox --json
       "state": "ok"
     },
     "pot": {
+      "state": "ok"
+    },
+    "hosts": {
       "state": "ok"
     }
   }

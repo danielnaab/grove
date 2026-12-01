@@ -21,11 +21,10 @@ pub enum Class {
     Push,
     /// Signs, or grants, in the person's name.
     Sign,
-    // Merges and host switches come with the release and host items (G2 v1, later slices).
+    /// Merges on a forge. Merges come with the release items (G2 v1, a later slice).
     #[allow(dead_code)]
     Merge,
     /// Changes a host's system.
-    #[allow(dead_code)]
     Host,
     /// Text a person follows; grove cannot run it.
     Manual,

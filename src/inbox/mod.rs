@@ -12,6 +12,7 @@
 //! G2 v1 slice 1: local sources only, and read only. Nothing here runs a step.
 
 mod git;
+mod hosts;
 mod pins;
 mod runs;
 
@@ -60,9 +61,11 @@ pub struct Item {
 
 /// What a producer makes; `collect` adds the handles, class and where it may run.
 pub struct Draft {
+    /// The host the item's steps run on, when it is not this one (another host's report).
+    pub host: Option<String>,
     pub kind: &'static str,
     pub group: &'static str,
-    /// The parts after the kind's prefix and the host: `[PATH, BRANCH]`, `[ID, STARTED]`.
+    /// The parts after the kind's prefix and the host: `PATH:BRANCH`, `ID:STARTED`; empty for `report:HOST`.
     pub id: String,
     pub title: String,
     pub repo: Option<String>,
@@ -97,11 +100,13 @@ pub struct Sources {
     pub git: State,
     pub tuteur: State,
     pub pot: State,
+    /// This host's activated commits and other hosts' reports.
+    pub hosts: State,
 }
 
 impl Sources {
     pub fn partial(&self) -> bool {
-        [&self.git, &self.tuteur, &self.pot]
+        [&self.git, &self.tuteur, &self.pot, &self.hosts]
             .into_iter()
             .any(|s| matches!(s, State::Failed(_)))
     }
@@ -160,6 +165,8 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     drafts.extend(run_drafts);
     let (pin_drafts, tuteur) = pins::items(ctx, setup)?;
     drafts.extend(pin_drafts);
+    let (host_drafts, hosts) = hosts::items(ctx, setup);
+    drafts.extend(host_drafts);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
     let mut items: Vec<Item> = drafts.into_iter().map(|d| finish(ctx, d, inside_pot)).collect();
@@ -176,7 +183,12 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
         observed_at: crate::observe::Time(ctx.now),
         items,
         summary,
-        sources: Sources { git, tuteur, pot },
+        sources: Sources {
+            git,
+            tuteur,
+            pot,
+            hosts,
+        },
     })
 }
 
@@ -191,12 +203,21 @@ fn order(item: &Item) -> (usize, std::cmp::Reverse<Option<&str>>, &str) {
 }
 
 fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
-    let id = format!("{}:{}", prefix(d.kind, &ctx.host), d.id);
+    let where_ = d.host.unwrap_or_else(|| ctx.host.clone());
+    let id = if d.id.is_empty() {
+        prefix(d.kind, &where_)
+    } else {
+        format!("{}:{}", prefix(d.kind, &where_), d.id)
+    };
     let class = step::class_of(&d.next);
     let why_not = if d.next.is_empty() {
         None
     } else if inside_pot {
         Some("grove is inside a pot run (POT_POLICY is set)".to_string())
+    } else if where_ != ctx.host {
+        Some(format!(
+            "it runs on {where_}; grove shows it and never runs it here"
+        ))
     } else if class == Class::Manual {
         Some("a step is for a person to do".to_string())
     } else {
@@ -213,7 +234,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         at: d.at,
         facts: d.facts,
         class,
-        where_: ctx.host.clone(),
+        where_,
         runs_here: why_not.is_none(),
         why_not,
         next: d.next,
@@ -221,12 +242,14 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
     }
 }
 
-/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`.
+/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`.
 fn prefix(kind: &str, host: &str) -> String {
     let short = match kind {
         "run.review" => "run",
         "run.stopped" => "stop",
         "pin.behind" => "pin",
+        "host.step" => "host",
+        "host.report" => "report",
         other => other,
     };
     format!("{short}:{host}")
@@ -369,6 +392,7 @@ mod tests {
                 git: State::Ok,
                 tuteur: State::Ok,
                 pot: State::Ok,
+                hosts: State::Ok,
             },
         };
         assert_eq!(inbox.find("git.dirty:h:/y").unwrap().id, "git.dirty:h:/y");

@@ -166,3 +166,29 @@ fn the_estate_does_not_change() {
     let after: Vec<_> = repos.iter().map(|r| state(r)).collect();
     assert_eq!(before, after);
 }
+
+#[test]
+fn host_items_name_their_host_and_keep_their_ids_on_any_host() {
+    let world = World::estate();
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let switch = find(&json, "host.step", "mac:");
+    assert_eq!(switch["id"], "host:mac:switch:.workstation");
+    assert_eq!(switch["where"], "mac");
+    assert_eq!(switch["runs_here"], false);
+    assert_eq!(switch["class"], "host");
+    let here = find(&json, "host.step", "testhost:");
+    assert_eq!(here["runs_here"], true);
+    let report = find(&json, "host.report", "old-mac:");
+    assert_eq!(report["id"], "report:old-mac");
+
+    // Another host sees the same ids and handles for mac's and old-mac's items.
+    let mut cmd = world.grove(&["inbox", "--json"]);
+    cmd.env("GROVE_HOST", "elsewhere");
+    let there = run(cmd).json();
+    for id in ["host:mac:switch:.workstation", "report:old-mac", "report:mac"] {
+        let a = items(&json).iter().find(|i| i["id"] == id).unwrap();
+        let b = items(&there).iter().find(|i| i["id"] == id).unwrap();
+        assert_eq!(a["short"], b["short"], "{id}");
+        assert_eq!(a["rev"], b["rev"], "{id}");
+    }
+}

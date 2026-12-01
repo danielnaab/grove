@@ -66,6 +66,7 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
         ("git", &inbox.sources.git),
         ("runs", &inbox.sources.pot),
         ("pins", &inbox.sources.tuteur),
+        ("hosts", &inbox.sources.hosts),
     ] {
         if let State::Absent(detail) | State::Failed(detail) = state {
             println!("? {what}: {detail}");

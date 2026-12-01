@@ -110,6 +110,7 @@ fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
     );
     facts.insert("attention".into(), Draft::fact(&run.attention, "pot", now));
     Draft {
+        host: None,
         kind: "run.review",
         group: "runs",
         id: format!("{}:{}", run.id, run.started.as_deref().unwrap_or("?")),
@@ -156,6 +157,7 @@ fn stopped(
         &stop.reason
     };
     Draft {
+        host: None,
         kind: "run.stopped",
         group: "runs",
         id: key.to_string(),

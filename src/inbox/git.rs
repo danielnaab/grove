@@ -145,6 +145,7 @@ fn branch_item(c: &Checkout, branch: &str, status: &Status) -> Option<Draft> {
     // An unpushed branch dates from its tip; a branch behind, from the upstream's tip.
     let at = if kind == "git.unpushed" { &head } else { &up };
     Some(Draft {
+        host: None,
         kind,
         group: "repos",
         id: format!("{dir}:{branch}"),
@@ -167,6 +168,7 @@ fn dirty(c: &Checkout, status: &Status) -> Draft {
     facts.insert("tree".into(), Draft::fact(&status.tree, "git", now));
     facts.insert("changed".into(), Draft::fact(&changed, "git", now));
     Draft {
+        host: None,
         kind: "git.dirty",
         group: "repos",
         id: c.dir.clone(),

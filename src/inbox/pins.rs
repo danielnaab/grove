@@ -56,6 +56,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
             );
             facts.insert("state".into(), Draft::fact(f.state, "grove", ctx.now));
             Draft {
+                host: None,
                 kind: "pin.behind",
                 group: "repos",
                 id: format!("{}:{}", repo.path.display(), f.pin.via),

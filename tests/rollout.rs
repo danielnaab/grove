@@ -124,7 +124,7 @@ fn host_unknown(world: &World, host: &str) -> (i32, String) {
 #[test]
 fn a_report_must_be_signed_by_its_host() {
     let world = World::estate();
-    tamper(&world, "mac", "\"tag\": \"v0.2.0\"", "\"tag\": \"v0.1.0\"");
+    tamper(&world, "mac", "\"tag\": \"v0.1.0\"", "\"tag\": \"v0.0.9\"");
     let (code, reason) = host_unknown(&world, "mac");
     assert_eq!(code, 0);
     assert_eq!(

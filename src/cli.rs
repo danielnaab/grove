@@ -58,6 +58,13 @@ pub enum Command {
         #[arg(long)]
         report: bool,
     },
+    /// What needs you: items from git, pot runs and pins, each with its next command
+    Inbox,
+    /// One inbox item in full: facts with sources, steps, class, where it may run
+    Show {
+        /// An item's id, or a unique prefix (4 or more hex digits) of its handle
+        item: String,
+    },
     /// Check grove.toml
     Config {
         #[command(subcommand)]
@@ -85,6 +92,8 @@ impl Command {
             Command::Open { .. } => "open",
             Command::Rollout { .. } => "rollout",
             Command::Here { .. } => "here",
+            Command::Inbox => "inbox",
+            Command::Show { .. } => "show",
             Command::Config { .. } => "config check",
         }
     }

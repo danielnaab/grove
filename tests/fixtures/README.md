@@ -36,10 +36,11 @@ fixed authors and dates, so commit IDs never change (the config commit is `448eb
 | `~/.config/grove/activated/.workstation` | testhost activated the older commit, so it owes a switch |
 | `~/.local/state/grove/hosts/` | `mac.json`, signed by mac's key (mac activated `HEAD`; its report carries its pot), and `old-mac.json`, unsigned (grove 0.2.0's shape, no pot) |
 | `stubs/tuteur` | prints `stubs/status/NAME.json` for `tuteur status -C .../NAME --json`, and `stubs/release/NAME.json` (release/1) for `tuteur release verify -C .../NAME --json TAG`: kit's `v1.1.0` passes, tool's `v0.2.0` is unknown |
-| `stubs/pot` | prints doctor/1's `on.json` (`tests/contracts/doctor-1/`) for `pot doctor --json` |
+| `stubs/pot` | prints doctor/1's `on.json` (`tests/contracts/doctor-1/`) for `pot doctor --json`, and `stubs/runs.json` (runs/1) for `pot runs --json`; it parses its arguments as pot does (a flag before or after the subcommand; anything else exits 2) |
+| `stubs/runs.json` | pot's runs on testhost: `a1b2` in review in beta (2 commits, 1 unsigned); stops `c3d4` and then `e5f6` in alpha (one item: the newer supersedes the older); `0a0b` stopped in gamma but granted since; `1c1d` stopped in kit, then `2e2f` exited there; `3a3b` running in tool |
 
 Keys are made with `ssh-keygen` on each run, so the estate's `~/.workstation` commit IDs change between runs.
-`World::estate()` puts the tuteur and pot stubs and `ssh-keygen` on grove's `PATH`.
+`inbox.md` and `show.md` run in the estate too. `World::estate()` puts the tuteur and pot stubs and `ssh-keygen` on grove's `PATH`.
 
 Remotes are bare repositories under `remotes/`. Checkouts name them by forge URL
 (`https://git.example.org/daniel/NAME.git`), and a repo-local `url.<remotes>/.insteadOf` maps that URL to the

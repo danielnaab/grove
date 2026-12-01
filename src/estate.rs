@@ -6,17 +6,22 @@
 //! the highest. Whose signature it is, is the provider tool's to verify (`tuteur release verify`, later).
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
 use serde::Serialize;
 
 use crate::config::Config;
+use crate::context::Context;
 use crate::discover::Repo;
 use crate::error::Result;
+use crate::fact::Fact;
 use crate::forge;
 use crate::git::{self, Tag};
 use crate::parallel;
 use crate::pins::{self, Pin, Via};
+use crate::sources::{Sources, State};
+use crate::step::{Class, Step};
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Release {
@@ -73,21 +78,108 @@ impl Provider {
         }
     }
 
-    /// The command that moves a repository's pin to the latest release (`path` is the consumer's checkout).
-    pub fn next(&self, pin: &Pin, path: &std::path::Path) -> Option<String> {
-        let path = path.display();
+    /// The command that moves a repository's pin to the latest release (`path` is the consumer's checkout), as
+    /// one line: the steps of `steps`, shown.
+    pub fn next(&self, pin: &Pin, path: &Path) -> Option<String> {
+        let steps = self.steps(pin, path);
+        let shown: Vec<String> = steps
+            .iter()
+            .map(|s| s.display(|p| p.display().to_string()))
+            .collect();
+        (!shown.is_empty()).then(|| shown.join(" && "))
+    }
+
+    /// The steps that move a repository's pin to the latest release. A flake input whose URL names its tag needs
+    /// an edit first, which is a person's (manual).
+    pub fn steps(&self, pin: &Pin, path: &Path) -> Vec<Step> {
+        let dir = path.display().to_string();
         let tag = &self.latest.tag;
         match &pin.how {
-            Via::Pattern(name) => Some(format!("tuteur upgrade -C {path} {name}@{tag}")),
-            Via::Tuteur => Some(format!("tuteur upgrade -C {path}")),
-            Via::Flake(name, true) => Some(format!(
-                "set inputs.{name}.url to ref=refs/tags/{tag} in {path}/flake.nix, then: \
-                 nix flake update {name} --flake {path}"
-            )),
-            Via::Flake(name, false) => Some(format!("nix flake update {name} --flake {path}")),
-            Via::Report => None,
+            Via::Pattern(name) => vec![Step::run(
+                ["tuteur", "upgrade", "-C", &dir, &format!("{name}@{tag}")],
+                path,
+                Class::Local,
+            )],
+            Via::Tuteur => vec![Step::run(["tuteur", "upgrade", "-C", &dir], path, Class::Local)],
+            Via::Flake(name, true) => vec![Step::manual(format!(
+                "set inputs.{name}.url to ref=refs/tags/{tag} in {dir}/flake.nix, then: \
+                 nix flake update {name} --flake {dir}"
+            ))],
+            Via::Flake(name, false) => vec![Step::run(
+                ["nix", "flake", "update", name, "--flake", &dir],
+                path,
+                Class::Local,
+            )],
+            Via::Report => Vec::new(),
         }
     }
+}
+
+/// One repository's pin of a provider grove has a checkout of.
+pub struct RepoPin {
+    /// The provider's index in `Estate::providers`.
+    pub provider: usize,
+    /// The consumer, an index into the discovered repositories.
+    pub consumer: usize,
+    pub pin: Pin,
+    pub state: PinState,
+    /// Where the pin was read: the pins tool (`tuteur`, `graft`) or `flake.lock`.
+    pub source: String,
+    pub observed_at: SystemTime,
+}
+
+/// Every repository's pins of the estate's providers: status/1 and flake.lock at HEAD, for each main checkout, in
+/// repository order. Also the pins tool's state, and whether any source failed.
+pub fn repo_pins(ctx: &Context, repos: &[Repo], estate: &Estate) -> (Vec<RepoPin>, State, bool) {
+    let sources = Sources::pins_only();
+    let read = parallel::map(repos, |repo| {
+        let status = sources.pinned(ctx, &repo.path);
+        let flake = match git::show(&repo.path, "HEAD", "flake.lock") {
+            Ok(Some(text)) => pins::from_flake_lock(&text),
+            Ok(None) => Ok(Vec::new()),
+            Err(e) => Err(e.message),
+        };
+        (status, flake)
+    });
+    let tuteur = sources.tuteur_state(read.iter().map(|(status, _)| status));
+    let mut partial = matches!(tuteur, State::Failed(_));
+
+    let mut found = Vec::new();
+    for (i, (status, flake)) in read.iter().enumerate() {
+        let flake_fact = match flake {
+            Ok(pins) => Fact::known(pins.clone(), "flake.lock", ctx.now),
+            Err(reason) => {
+                partial = true;
+                Fact::unknown(reason.clone(), "flake.lock", ctx.now)
+            }
+        };
+        let mut seen: Vec<(usize, Option<String>)> = Vec::new();
+        for fact in [status, &flake_fact] {
+            for pin in fact.get().into_iter().flatten() {
+                let Some(p) = estate.index_of(&pin.url) else {
+                    continue;
+                };
+                let provider = &estate.providers[p];
+                if provider.repo == i {
+                    continue; // a provider's pin of itself
+                }
+                let key = (provider.repo, pin.commit.clone());
+                if seen.contains(&key) {
+                    continue; // the same pin twice (tuteur's own pin is also a flake input)
+                }
+                seen.push(key);
+                found.push(RepoPin {
+                    provider: p,
+                    consumer: i,
+                    pin: pin.clone(),
+                    state: provider.state(pin),
+                    source: fact.source.clone(),
+                    observed_at: fact.observed_at,
+                });
+            }
+        }
+    }
+    (found, tuteur, partial)
 }
 
 pub struct Estate {
@@ -142,8 +234,13 @@ impl Estate {
 
     /// The provider a pin's URL names, if grove has a checkout of it.
     pub fn provider_of(&self, url: &str) -> Option<&Provider> {
+        self.index_of(url).map(|i| &self.providers[i])
+    }
+
+    /// The index in `providers` of the provider a pin's URL names.
+    pub fn index_of(&self, url: &str) -> Option<usize> {
         let id = forge::identity(url)?;
-        self.by_identity.get(&id).map(|&i| &self.providers[i])
+        self.by_identity.get(&id).copied()
     }
 
     /// The provider whose repository is `repo` (an index into the discovered repositories).

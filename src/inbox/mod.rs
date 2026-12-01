@@ -1,0 +1,393 @@
+//! The inbox: what needs a person, as items derived from facts each time (`docs/concepts/inbox.md`).
+//!
+//! Producers turn facts into items, one module per source: `git` (unpushed, behind, dirty), `runs` (pot runs in
+//! review, stops) and `pins` (pins behind their provider's latest release). Nothing is stored: an item that the
+//! producers no longer emit has ended.
+//!
+//! - `id` says what an item is about (`KIND:HOST:…`), never its state, so it is stable across refreshes.
+//! - `short` is the first 6 hex digits of SHA-256 of the id, lengthened while two items share one.
+//! - `rev` is the first 12 hex digits of SHA-256 of the canonical JSON of the facts whose change makes the item
+//!   new (`serde_json::Value` objects keep their keys sorted, which makes the JSON canonical).
+//!
+//! G2 v1 slice 1: local sources only, and read only. Nothing here runs a step.
+
+mod git;
+mod pins;
+mod runs;
+
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::time::SystemTime;
+
+use serde::Serialize;
+use serde_json::Value;
+use sha2::{Digest, Sha256};
+
+use crate::commands::Setup;
+use crate::context::Context;
+use crate::error::{Error, Result};
+use crate::fact::Fact;
+use crate::output;
+use crate::sources::State;
+use crate::step::{self, Class, Step};
+
+/// Groups, in the order the inbox shows them.
+pub const GROUPS: [&str; 5] = ["release", "runs", "repos", "hosts", "forge"];
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Item {
+    pub id: String,
+    pub short: String,
+    pub rev: String,
+    pub kind: &'static str,
+    pub group: &'static str,
+    pub title: String,
+    /// The repository's identity (`host/owner/name` from its forge remote, else `HOST:PATH`), when the item is
+    /// about one.
+    pub repo: Option<String>,
+    /// When the item's state began, when grove knows it: a commit's time (RFC 3339, UTC), or pot's time as pot
+    /// prints it (local, no zone).
+    pub at: Option<String>,
+    pub facts: BTreeMap<String, Fact<Value>>,
+    pub class: Class,
+    #[serde(rename = "where")]
+    pub where_: String,
+    pub runs_here: bool,
+    pub why_not: Option<String>,
+    pub next: Vec<Step>,
+    pub ends_when: &'static str,
+}
+
+/// What a producer makes; `collect` adds the handles, class and where it may run.
+pub struct Draft {
+    pub kind: &'static str,
+    pub group: &'static str,
+    /// The parts after the kind's prefix and the host: `[PATH, BRANCH]`, `[ID, STARTED]`.
+    pub id: String,
+    pub title: String,
+    pub repo: Option<String>,
+    pub at: Option<String>,
+    pub facts: BTreeMap<String, Fact<Value>>,
+    /// The facts whose change makes the item new.
+    pub rev: Value,
+    pub next: Vec<Step>,
+    /// Why no step may run here, when the producer knows (a production repository).
+    pub blocked: Option<String>,
+    pub ends_when: &'static str,
+}
+
+impl Draft {
+    /// A fact for `facts`.
+    pub fn fact(value: impl Serialize, source: &str, at: SystemTime) -> Fact<Value> {
+        Fact::known(serde_json::to_value(value).expect("facts serialize"), source, at)
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Summary {
+    pub items: usize,
+    /// Items with steps that may run on this host.
+    pub runs_here: usize,
+    /// Items for another host.
+    pub elsewhere: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Sources {
+    pub git: State,
+    pub tuteur: State,
+    pub pot: State,
+}
+
+impl Sources {
+    pub fn partial(&self) -> bool {
+        [&self.git, &self.tuteur, &self.pot]
+            .into_iter()
+            .any(|s| matches!(s, State::Failed(_)))
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct Inbox {
+    pub host: String,
+    pub observed_at: crate::observe::Time,
+    pub items: Vec<Item>,
+    pub summary: Summary,
+    pub sources: Sources,
+}
+
+impl Inbox {
+    /// One item by full id, or by a unique prefix (4 or more hex digits) of its handle.
+    pub fn find(&self, handle: &str) -> Result<&Item> {
+        if let Some(item) = self.items.iter().find(|i| i.id == handle) {
+            return Ok(item);
+        }
+        let not_found =
+            || Error::new(format!("no item {handle} in the inbox (it may have ended)")).try_("grove inbox");
+        if !handle.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return Err(not_found());
+        }
+        if handle.len() < 4 {
+            return Err(
+                Error::new(format!("an item handle needs at least 4 hex digits: {handle}"))
+                    .try_("grove inbox"),
+            );
+        }
+        let handle = handle.to_ascii_lowercase();
+        let matches: Vec<&Item> = self
+            .items
+            .iter()
+            .filter(|i| digest(i.id.as_bytes()).starts_with(&handle))
+            .collect();
+        match matches.as_slice() {
+            [one] => Ok(one),
+            [] => Err(not_found()),
+            many => Err(Error::new(format!(
+                "{handle} names {} items; give more of the handle",
+                many.len()
+            ))
+            .details(many.iter().map(|i| format!("{}  {}", i.short, i.id)).collect())
+            .try_("grove inbox")),
+        }
+    }
+}
+
+/// Derive the inbox from this host's facts: git, pot's runs, and pins.
+pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
+    let (mut drafts, git) = git::items(ctx, setup);
+    let sources = crate::sources::Sources::load();
+    let (run_drafts, pot) = runs::items(ctx, setup, &sources);
+    drafts.extend(run_drafts);
+    let (pin_drafts, tuteur) = pins::items(ctx, setup)?;
+    drafts.extend(pin_drafts);
+
+    let inside_pot = std::env::var_os("POT_POLICY").is_some();
+    let mut items: Vec<Item> = drafts.into_iter().map(|d| finish(ctx, d, inside_pot)).collect();
+    assign_shorts(&mut items);
+    items.sort_by(|a, b| order(a).cmp(&order(b)));
+
+    let summary = Summary {
+        items: items.len(),
+        runs_here: items.iter().filter(|i| i.runs_here && !i.next.is_empty()).count(),
+        elsewhere: items.iter().filter(|i| i.where_ != ctx.host).count(),
+    };
+    Ok(Inbox {
+        host: ctx.host.clone(),
+        observed_at: crate::observe::Time(ctx.now),
+        items,
+        summary,
+        sources: Sources { git, tuteur, pot },
+    })
+}
+
+/// Sort key: group order, then newest first (no time last), then id.
+fn order(item: &Item) -> (usize, std::cmp::Reverse<Option<&str>>, &str) {
+    let group = GROUPS
+        .iter()
+        .position(|g| *g == item.group)
+        .unwrap_or(GROUPS.len());
+    // `Reverse(None)` sorts after every `Reverse(Some(_))`, so items without a time come last.
+    (group, std::cmp::Reverse(item.at.as_deref()), &item.id)
+}
+
+fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
+    let id = format!("{}:{}", prefix(d.kind, &ctx.host), d.id);
+    let class = step::class_of(&d.next);
+    let why_not = if d.next.is_empty() {
+        None
+    } else if inside_pot {
+        Some("grove is inside a pot run (POT_POLICY is set)".to_string())
+    } else if class == Class::Manual {
+        Some("a step is for a person to do".to_string())
+    } else {
+        d.blocked
+    };
+    Item {
+        short: digest(id.as_bytes())[..6].to_string(),
+        rev: digest(d.rev.to_string().as_bytes())[..12].to_string(),
+        id,
+        kind: d.kind,
+        group: d.group,
+        title: d.title,
+        repo: d.repo,
+        at: d.at,
+        facts: d.facts,
+        class,
+        where_: ctx.host.clone(),
+        runs_here: why_not.is_none(),
+        why_not,
+        next: d.next,
+        ends_when: d.ends_when,
+    }
+}
+
+/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`.
+fn prefix(kind: &str, host: &str) -> String {
+    let short = match kind {
+        "run.review" => "run",
+        "run.stopped" => "stop",
+        "pin.behind" => "pin",
+        other => other,
+    };
+    format!("{short}:{host}")
+}
+
+/// Lengthen the handles that two items share until each is unique.
+fn assign_shorts(items: &mut [Item]) {
+    let digests: Vec<String> = items.iter().map(|i| digest(i.id.as_bytes())).collect();
+    for (i, item) in items.iter_mut().enumerate() {
+        let mut len = 6;
+        while len < 64
+            && digests
+                .iter()
+                .enumerate()
+                .any(|(j, d)| j != i && d[..len] == digests[i][..len])
+        {
+            len += 1;
+        }
+        item.short = digests[i][..len].to_string();
+    }
+}
+
+/// SHA-256, as lowercase hex.
+pub fn digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .fold(String::with_capacity(64), |mut hex, b| {
+            use std::fmt::Write;
+            let _ = write!(hex, "{b:02x}");
+            hex
+        })
+}
+
+/// A repository's identity for `repo` and ids: `host/owner/name` from its forge remote, else `HOST:PATH`.
+pub fn repo_identity(ctx: &Context, repo: &crate::discover::Repo) -> String {
+    repo.forge.as_ref().map_or_else(
+        || format!("{}:{}", ctx.host, repo.path.display()),
+        |f| f.url.trim_start_matches("https://").to_string(),
+    )
+}
+
+/// A fact's value for people: strings as they are, lists joined, objects as `key value` pairs without the
+/// empty ones. Paths under the home directory start with `~`.
+pub fn shown_value(ctx: &Context, value: &Value) -> String {
+    match value {
+        Value::Null => "-".into(),
+        Value::String(s) => tilde_text(ctx, s),
+        Value::Array(items) if items.is_empty() => "none".into(),
+        Value::Array(items) => items
+            .iter()
+            .map(|v| shown_value(ctx, v))
+            .collect::<Vec<_>>()
+            .join(", "),
+        Value::Object(map) => map
+            .iter()
+            .filter(|(_, v)| !matches!(v, Value::Null | Value::Bool(false)) && v.as_u64() != Some(0))
+            .map(|(k, v)| format!("{k} {}", shown_value(ctx, v)))
+            .collect::<Vec<_>>()
+            .join(", "),
+        other => other.to_string(),
+    }
+}
+
+/// Text for people: the home directory as `~`.
+pub fn tilde_text(ctx: &Context, text: &str) -> String {
+    let home = ctx.home.display().to_string();
+    if text == home {
+        return "~".into();
+    }
+    text.replace(&format!("{home}/"), "~/")
+}
+
+/// A step for people.
+pub fn shown_step(ctx: &Context, step: &Step) -> String {
+    tilde_text(ctx, &step.display(|p: &Path| ctx.tilde(p)))
+}
+
+/// RFC 3339 for a commit's time.
+pub fn time(at: SystemTime) -> String {
+    output::timestamp(at)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sha256_hex() {
+        assert_eq!(
+            digest(b"abc"),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+    }
+
+    fn item(id: &str) -> Item {
+        Item {
+            id: id.into(),
+            short: String::new(),
+            rev: String::new(),
+            kind: "git.dirty",
+            group: "repos",
+            title: String::new(),
+            repo: None,
+            at: None,
+            facts: BTreeMap::new(),
+            class: Class::None,
+            where_: "h".into(),
+            runs_here: true,
+            why_not: None,
+            next: Vec::new(),
+            ends_when: "",
+        }
+    }
+
+    #[test]
+    fn shorts_lengthen_only_on_collision() {
+        let mut items = vec![item("a"), item("b")];
+        assign_shorts(&mut items);
+        assert_eq!(items[0].short.len(), 6);
+        // The same id twice cannot happen, but it shows the lengthening stops at the full digest.
+        let mut same = vec![item("a"), item("a")];
+        assign_shorts(&mut same);
+        assert_eq!(same[0].short.len(), 64);
+    }
+
+    #[test]
+    fn find_by_id_and_prefix() {
+        let mut items = vec![item("git.dirty:h:/x"), item("git.dirty:h:/y")];
+        assign_shorts(&mut items);
+        let inbox = Inbox {
+            host: "h".into(),
+            observed_at: crate::observe::Time(SystemTime::UNIX_EPOCH),
+            items,
+            summary: Summary {
+                items: 2,
+                runs_here: 0,
+                elsewhere: 0,
+            },
+            sources: Sources {
+                git: State::Ok,
+                tuteur: State::Ok,
+                pot: State::Ok,
+            },
+        };
+        assert_eq!(inbox.find("git.dirty:h:/y").unwrap().id, "git.dirty:h:/y");
+        let short = inbox.items[0].short.clone();
+        assert_eq!(inbox.find(&short[..4]).unwrap().id, inbox.items[0].id);
+        assert!(inbox.find("abc").unwrap_err().message.contains("at least 4"));
+        assert!(inbox.find("nothing").unwrap_err().message.contains("no item"));
+    }
+
+    #[test]
+    fn values_for_people() {
+        let ctx = Context {
+            home: "/home/u".into(),
+            host: "h".into(),
+            now: SystemTime::UNIX_EPOCH,
+            json: false,
+        };
+        let v = serde_json::json!({"dirty": true, "modified": 1, "staged": 0, "path": "/home/u/src/a", "n": null});
+        assert_eq!(shown_value(&ctx, &v), "dirty true, modified 1, path ~/src/a");
+        assert_eq!(shown_value(&ctx, &serde_json::json!([])), "none");
+    }
+}

@@ -123,6 +123,10 @@ pub fn fetched_at(common_dir: &Path) -> Option<SystemTime> {
 pub struct Status {
     /// `None` when HEAD is detached.
     pub branch: Option<String>,
+    /// The commit HEAD names; `None` before the first commit.
+    pub oid: Option<String>,
+    /// The paths git reports as changed or untracked, in git's order.
+    pub changed: Vec<String>,
     pub upstream: Option<Upstream>,
     pub tree: Tree,
 }
@@ -161,7 +165,9 @@ fn parse_status(text: &str) -> Status {
     let mut status = Status::default();
     let mut ab = None;
     for line in text.lines() {
-        if let Some(head) = line.strip_prefix("# branch.head ") {
+        if let Some(oid) = line.strip_prefix("# branch.oid ") {
+            status.oid = (oid != "(initial)").then(|| oid.to_string());
+        } else if let Some(head) = line.strip_prefix("# branch.head ") {
             status.branch = (head != "(detached)").then(|| head.to_string());
         } else if let Some(name) = line.strip_prefix("# branch.upstream ") {
             status.upstream = Some(Upstream {
@@ -176,6 +182,9 @@ fn parse_status(text: &str) -> Status {
                 .map(|n| n.trim_start_matches(['+', '-']).parse().ok());
             ab = Some((parts.next().flatten(), parts.next().flatten()));
         } else {
+            if let Some(path) = changed_path(line) {
+                status.changed.push(path.to_string());
+            }
             let tree = &mut status.tree;
             match line.as_bytes() {
                 [b'1' | b'2', b' ', x, y, ..] => {
@@ -196,6 +205,41 @@ fn parse_status(text: &str) -> Status {
     let t = &mut status.tree;
     t.dirty = t.staged + t.modified + t.untracked + t.conflicted > 0;
     status
+}
+
+/// The path a porcelain v2 entry line names (for a rename, the new path).
+fn changed_path(line: &str) -> Option<&str> {
+    let fields = match line.as_bytes().first()? {
+        b'1' => 9,
+        b'2' => 10,
+        b'u' => 11,
+        b'?' => 2,
+        _ => return None,
+    };
+    let path = line.splitn(fields, ' ').nth(fields - 1)?;
+    path.split('\t').next()
+}
+
+/// A commit and its committer time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Commit {
+    pub sha: String,
+    pub time: SystemTime,
+}
+
+/// The commit `rev` names (`HEAD`, `@{u}`), with its committer time; `None` when it names none.
+pub fn commit(dir: &Path, rev: &str) -> Result<Option<Commit>> {
+    let Some(out) = read(dir, &["log", "-1", "--format=%H %ct", rev, "--"])? else {
+        return Ok(None);
+    };
+    let mut parts = out.split_whitespace();
+    let (Some(sha), Some(secs)) = (parts.next(), parts.next().and_then(|t| t.parse().ok())) else {
+        return Ok(None);
+    };
+    Ok(Some(Commit {
+        sha: sha.to_string(),
+        time: SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs),
+    }))
 }
 
 /// What one `git fetch REMOTE` did.
@@ -322,6 +366,8 @@ mod tests {
                     u UU N... 1 2 3 4 a b c conflict\n? notes.txt\n";
         let status = parse_status(text);
         assert_eq!(status.branch.as_deref(), Some("main"));
+        assert_eq!(status.oid.as_deref(), Some("abc"));
+        assert_eq!(status.changed, ["README", "new", "conflict", "notes.txt"]);
         assert_eq!(
             status.upstream,
             Some(Upstream {

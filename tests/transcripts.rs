@@ -1,7 +1,8 @@
 //! The CLI reference in `docs/reference/cli/` is the spec: run every transcript against a fixture world.
 //!
-//! `sync.md` fetches, which moves remote-tracking refs, so it gets a world of its own. `rollout.md` and `here.md`
-//! run in the estate (providers, consumers, host reports). The other transcripts only read and share one.
+//! `sync.md` fetches, which moves remote-tracking refs, so it gets a world of its own. `rollout.md`, `here.md`,
+//! `inbox.md` and `show.md` run in the estate (providers, consumers, host reports, pot runs). The other
+//! transcripts only read and share one.
 //! `TRYCMD=overwrite cargo test` rewrites expected output; review that diff like code.
 
 mod common;
@@ -28,6 +29,8 @@ fn read_only_transcripts() {
         .skip("docs/reference/cli/sync.md")
         .skip("docs/reference/cli/rollout.md")
         .skip("docs/reference/cli/here.md")
+        .skip("docs/reference/cli/inbox.md")
+        .skip("docs/reference/cli/show.md")
         .run();
 }
 
@@ -37,6 +40,8 @@ fn estate_transcripts() {
     cases(&world)
         .case("docs/reference/cli/rollout.md")
         .case("docs/reference/cli/here.md")
+        .case("docs/reference/cli/inbox.md")
+        .case("docs/reference/cli/show.md")
         .run();
 }
 

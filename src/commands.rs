@@ -2,6 +2,7 @@
 //! Specified by `docs/reference/cli/<command>.md`.
 
 pub mod config_check;
+pub mod do_;
 pub mod here;
 pub mod inbox;
 pub mod ls;

@@ -68,6 +68,21 @@ pub enum Command {
         /// An item's id, or a unique prefix (4 or more hex digits) of its handle
         item: String,
     },
+    /// Run items' next steps on this host, as you, confirmed by class
+    Do {
+        /// Items: full ids, or unique prefixes (4 or more hex digits) of their handles
+        #[arg(required = true)]
+        items: Vec<String>,
+        /// Run nothing if the item's rev is no longer this one
+        #[arg(long)]
+        rev: Option<String>,
+        /// Show the steps and stop
+        #[arg(long)]
+        show: bool,
+        /// Without a terminal, run read and local steps (other classes never run without one)
+        #[arg(long)]
+        execute: bool,
+    },
     /// Check grove.toml
     Config {
         #[command(subcommand)]
@@ -97,6 +112,7 @@ impl Command {
             Command::Here { .. } => "here",
             Command::Inbox { .. } => "inbox",
             Command::Show { .. } => "show",
+            Command::Do { .. } => "do",
             Command::Config { .. } => "config check",
         }
     }

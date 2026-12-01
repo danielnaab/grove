@@ -11,6 +11,7 @@
 //! Behavior is specified by the transcripts in `docs/reference/cli/`; read those before this code.
 #![forbid(unsafe_code)]
 
+mod act;
 mod address;
 mod cli;
 mod commands;
@@ -25,6 +26,7 @@ mod forge;
 mod git;
 mod hosts;
 mod inbox;
+mod log;
 mod observe;
 mod output;
 mod parallel;
@@ -68,6 +70,20 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
         Command::Here { report } => commands::here::run(ctx, report),
         Command::Inbox { address } => commands::inbox::run(ctx, address.as_deref()),
         Command::Show { item } => commands::show::run(ctx, &item),
+        Command::Do {
+            items,
+            rev,
+            show,
+            execute,
+        } => commands::do_::run(
+            ctx,
+            &commands::do_::Args {
+                items: &items,
+                rev: rev.as_deref(),
+                show,
+                execute,
+            },
+        ),
         Command::Config {
             command: ConfigCommand::Check { file },
         } => commands::config_check::run(ctx, file.as_deref()),

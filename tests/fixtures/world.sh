@@ -280,19 +280,25 @@ clone='{"base": "0123456789ab", "branch": "main", "commits": 2, "scionCommits": 
 
 # pot runs --json and pot doctor --json (doctor/1's on.json, pot's fixture copied into tests/contracts/). Flags may
 # come before or after the subcommand, as pot's parser takes them; anything else is a usage error (exit 2), as
-# pot's is.
+# pot's is. For `grove do`'s tests, `pot review ID --fetch` only says so, and `pot grant ...` says so and records
+# it in stubs/granted (a test checks that grove never ran it without a person's y).
 {
-  printf '#!/bin/sh\ncat=%s\nruns=%s\ndoctor=%s\n' "$(command -v cat)" "$root/stubs/runs.json" \
-    "$(cd "$(dirname "$0")/.." && pwd)/contracts/doctor-1/on.json"
+  printf '#!/bin/sh\ncat=%s\nruns=%s\ndoctor=%s\ngranted=%s\n' "$(command -v cat)" "$root/stubs/runs.json" \
+    "$(cd "$(dirname "$0")/.." && pwd)/contracts/doctor-1/on.json" "$root/stubs/granted"
   cat <<'SH'
-sub= json= rest=
+sub= json= fetch= rest=
 for arg in "$@"; do
   case "$arg" in
     --json) json=1 ;;
+    --fetch) fetch=1 ;;
     -*) echo "error: unexpected argument '$arg'" >&2; exit 2 ;;
     *) if [ -z "$sub" ]; then sub=$arg; else rest="$rest $arg"; fi ;;
   esac
 done
+case "$sub" in
+  review) [ -n "$fetch" ] && { echo "pot (fixture): fetched run$rest"; exit 0; } ;;
+  grant) echo "grant$rest" >>"$granted"; echo "pot (fixture): granted$rest"; exit 0 ;;
+esac
 [ -n "$json" ] || { echo "pot (fixture): only --json output is recorded" >&2; exit 2; }
 case "$sub$rest" in
   runs) exec "$cat" "$runs" ;;

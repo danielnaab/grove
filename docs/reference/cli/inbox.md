@@ -43,7 +43,7 @@ A config repository's pull and bump are not host items: its checkout already giv
 here.
 
 Items are grouped (`runs`, `repos`, then `hosts`), newest first within a group. `grove inbox` runs nothing;
-`grove do` runs an item's steps.
+[`grove do`](do.md) runs an item's steps.
 
 Exit codes: **10** when any item is listed (a person has to decide), **3** when a source could not be read (it
 wins over 10: the list may be missing items), 0 when nothing needs you.

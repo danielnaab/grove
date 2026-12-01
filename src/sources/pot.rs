@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(runs.len(), 4);
         let at = |p: &str| runs_in(&runs, Path::new(p));
         assert_eq!(
-            at("/home/daniel/src/flexion-assistant"),
+            at("/home/daniel/src/notes"),
             Runs {
                 review: 1,
                 ..Runs::default()

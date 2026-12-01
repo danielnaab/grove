@@ -58,12 +58,60 @@ pub enum Command {
         #[arg(long)]
         report: bool,
     },
-    /// What needs you: items from git, pot runs and pins, each with its next command
-    Inbox,
+    /// What needs you: items from git, pot runs, pins and hosts, each with its next command
+    Inbox {
+        /// Only items about these repositories: a name, owner/name, path, `.` or @group
+        address: Option<String>,
+        /// List hidden (snoozed and dismissed) items too
+        #[arg(long)]
+        all: bool,
+    },
     /// One inbox item in full: facts with sources, steps, class, where it may run
     Show {
         /// An item's id, or a unique prefix (4 or more hex digits) of its handle
         item: String,
+    },
+    /// Run items' next steps on this host, as you, confirmed by class
+    Do {
+        /// Items: full ids, or unique prefixes (4 or more hex digits) of their handles
+        #[arg(required = true)]
+        items: Vec<String>,
+        /// Run nothing if the item's rev is no longer this one
+        #[arg(long)]
+        rev: Option<String>,
+        /// Show the steps and stop
+        #[arg(long)]
+        show: bool,
+        /// Without a terminal, run read and local steps (other classes never run without one)
+        #[arg(long)]
+        execute: bool,
+    },
+    /// Hide an item until a time (default 1d) or until it changes
+    Snooze {
+        /// An item's id, or a unique prefix (4 or more hex digits) of its handle
+        item: String,
+        /// Nh, Nd or Nw
+        #[arg(default_value = "1d")]
+        duration: String,
+    },
+    /// Hide an item until it changes
+    Dismiss {
+        /// An item's id, or a unique prefix (4 or more hex digits) of its handle
+        item: String,
+    },
+    /// Show a snoozed or dismissed item again
+    Unhide {
+        /// An item's id, or a unique prefix (4 or more hex digits) of its handle
+        item: String,
+    },
+    /// What grove do ran, newest first, from the action log
+    Log {
+        /// One item's actions: its id, or 4 or more hex digits of its handle
+        #[arg(long)]
+        item: Option<String>,
+        /// Only actions that started in the last Nh, Nd or Nw
+        #[arg(long)]
+        since: Option<String>,
     },
     /// Check grove.toml
     Config {
@@ -92,8 +140,13 @@ impl Command {
             Command::Open { .. } => "open",
             Command::Rollout { .. } => "rollout",
             Command::Here { .. } => "here",
-            Command::Inbox => "inbox",
+            Command::Inbox { .. } => "inbox",
             Command::Show { .. } => "show",
+            Command::Do { .. } => "do",
+            Command::Log { .. } => "log",
+            Command::Snooze { .. } => "snooze",
+            Command::Dismiss { .. } => "dismiss",
+            Command::Unhide { .. } => "unhide",
             Command::Config { .. } => "config check",
         }
     }

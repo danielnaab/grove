@@ -11,6 +11,7 @@
 //! Behavior is specified by the transcripts in `docs/reference/cli/`; read those before this code.
 #![forbid(unsafe_code)]
 
+mod act;
 mod address;
 mod cli;
 mod commands;
@@ -23,8 +24,10 @@ mod exit;
 mod fact;
 mod forge;
 mod git;
+mod hide;
 mod hosts;
 mod inbox;
+mod log;
 mod observe;
 mod output;
 mod parallel;
@@ -66,8 +69,26 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
         Command::Open { address, print } => commands::open::run(ctx, &address, print),
         Command::Rollout { provider } => commands::rollout::run(ctx, provider.as_deref()),
         Command::Here { report } => commands::here::run(ctx, report),
-        Command::Inbox => commands::inbox::run(ctx),
+        Command::Inbox { address, all } => commands::inbox::run(ctx, address.as_deref(), all),
+        Command::Snooze { item, duration } => commands::hide::snooze(ctx, &item, &duration),
+        Command::Dismiss { item } => commands::hide::dismiss(ctx, &item),
+        Command::Unhide { item } => commands::hide::unhide(ctx, &item),
         Command::Show { item } => commands::show::run(ctx, &item),
+        Command::Log { item, since } => commands::log::run(ctx, item.as_deref(), since.as_deref()),
+        Command::Do {
+            items,
+            rev,
+            show,
+            execute,
+        } => commands::do_::run(
+            ctx,
+            &commands::do_::Args {
+                items: &items,
+                rev: rev.as_deref(),
+                show,
+                execute,
+            },
+        ),
         Command::Config {
             command: ConfigCommand::Check { file },
         } => commands::config_check::run(ctx, file.as_deref()),

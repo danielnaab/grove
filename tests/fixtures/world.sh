@@ -149,7 +149,7 @@ printf '\n# draft, not committed\n' >>"$ws/grove/grove.toml"
 #                    provider grove has no checkout of
 #   home/.workstation  consumer (flake.lock): tool at v0.1.0 (activated on testhost), then v0.2.0 (HEAD)
 #   home/.config/grove/activated/.workstation   testhost activated the older commit
-#   home/.local/state/grove/hosts/mac.json      a signed report: mac activated HEAD
+#   home/.local/state/grove/hosts/mac.json      a signed report: mac activated the older commit (owes a switch)
 #   home/.local/state/grove/hosts/old-mac.json  a report with no signature
 #   stubs/tuteur     prints stubs/status/NAME.json for `tuteur status -C .../NAME --json`, and
 #                    stubs/release/NAME.json for `tuteur release verify -C .../NAME --json TAG` (release/1:
@@ -280,19 +280,25 @@ clone='{"base": "0123456789ab", "branch": "main", "commits": 2, "scionCommits": 
 
 # pot runs --json and pot doctor --json (doctor/1's on.json, pot's fixture copied into tests/contracts/). Flags may
 # come before or after the subcommand, as pot's parser takes them; anything else is a usage error (exit 2), as
-# pot's is.
+# pot's is. For `grove do`'s tests, `pot review ID --fetch` only says so, and `pot grant ...` says so and records
+# it in stubs/granted (a test checks that grove never ran it without a person's y).
 {
-  printf '#!/bin/sh\ncat=%s\nruns=%s\ndoctor=%s\n' "$(command -v cat)" "$root/stubs/runs.json" \
-    "$(cd "$(dirname "$0")/.." && pwd)/contracts/doctor-1/on.json"
+  printf '#!/bin/sh\ncat=%s\nruns=%s\ndoctor=%s\ngranted=%s\n' "$(command -v cat)" "$root/stubs/runs.json" \
+    "$(cd "$(dirname "$0")/.." && pwd)/contracts/doctor-1/on.json" "$root/stubs/granted"
   cat <<'SH'
-sub= json= rest=
+sub= json= fetch= rest=
 for arg in "$@"; do
   case "$arg" in
     --json) json=1 ;;
+    --fetch) fetch=1 ;;
     -*) echo "error: unexpected argument '$arg'" >&2; exit 2 ;;
     *) if [ -z "$sub" ]; then sub=$arg; else rest="$rest $arg"; fi ;;
   esac
 done
+case "$sub" in
+  review) [ -n "$fetch" ] && { echo "pot (fixture): fetched run$rest"; exit 0; } ;;
+  grant) echo "grant$rest" >>"$granted"; echo "pot (fixture): granted$rest"; exit 0 ;;
+esac
 [ -n "$json" ] || { echo "pot (fixture): only --json output is recorded" >&2; exit 2; }
 case "$sub$rest" in
   runs) exec "$cat" "$runs" ;;
@@ -344,7 +350,6 @@ JSON
 lock v0.1.0 "$tool_v0_1"
 activated=$(g -C "$ws" rev-parse HEAD)
 lock v0.2.0 "$tool_v0_2"
-head=$(g -C "$ws" rev-parse HEAD)
 
 # testhost (where the tests run) activated the older commit: it owes a switch.
 mkdir -p "$HOME/.config/grove/activated"
@@ -382,6 +387,6 @@ mac_pot='
     "source": "pot doctor --json",
     "observed_at": "2026-11-01T12:00:00Z"
   },'
-report mac "$head" v0.2.0 "$tool_v0_2" "$mac_pot"
+report mac "$activated" v0.1.0 "$tool_v0_1" "$mac_pot"
 ssh-keygen -q -Y sign -n grove-report -f "$keys/mac" "$hosts/mac.json"
 report old-mac "$activated" v0.1.0 "$tool_v0_1"

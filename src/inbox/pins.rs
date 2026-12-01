@@ -1,6 +1,6 @@
 //! Items from pins: `pin.behind` per repository pin behind its provider's latest release, or off release, read as
-//! `grove rollout` reads them (status/1 from tuteur, and `flake.lock` at HEAD). Hosts' pins are `host.*` items,
-//! which come later. No tuteur on `PATH` leaves only flake inputs; a tuteur that fails makes it `failed`.
+//! `grove rollout` reads them (status/1 from tuteur, and `flake.lock` at HEAD). A host pins what its config
+//! repository pins, so a host owes a switch (`host.step`), not a pin item. No tuteur on `PATH` leaves only flake inputs; a tuteur that fails makes it `failed`.
 
 use std::collections::BTreeMap;
 
@@ -56,6 +56,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
             );
             facts.insert("state".into(), Draft::fact(f.state, "grove", ctx.now));
             Draft {
+                host: None,
                 kind: "pin.behind",
                 group: "repos",
                 id: format!("{}:{}", repo.path.display(), f.pin.via),

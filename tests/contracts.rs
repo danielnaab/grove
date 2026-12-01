@@ -62,7 +62,7 @@ fn printing(world: &World, name: &str, text: &str) -> String {
 fn pot_list(world: &World) -> String {
     let list = std::fs::read_to_string(fixture("runs-1/list.json")).unwrap();
     let list = list.replace(
-        "/home/daniel/src/flexion-assistant",
+        "/home/daniel/src/notes",
         &world.src("alpha").display().to_string(),
     );
     printing(world, "pot", &list)

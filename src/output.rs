@@ -167,6 +167,18 @@ pub fn age(now: SystemTime, then: SystemTime) -> String {
     }
 }
 
+/// `Nh`, `Nd` or `Nw` (hours, days, weeks), for `grove snooze` and `grove log --since`.
+pub fn parse_duration(text: &str) -> Option<Duration> {
+    let unit = match text.as_bytes().last()? {
+        b'h' => 3600,
+        b'd' => 86_400,
+        b'w' => 7 * 86_400,
+        _ => return None,
+    };
+    let n: u64 = text[..text.len() - 1].parse().ok().filter(|n| *n > 0)?;
+    Some(Duration::from_secs(n.checked_mul(unit)?))
+}
+
 /// `1 repo`, `2 repos`.
 pub fn plural(n: usize, noun: &str) -> String {
     if n == 1 {
@@ -179,6 +191,16 @@ pub fn plural(n: usize, noun: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn durations() {
+        assert_eq!(parse_duration("1d"), Some(Duration::from_secs(86_400)));
+        assert_eq!(parse_duration("12h"), Some(Duration::from_secs(12 * 3600)));
+        assert_eq!(parse_duration("2w"), Some(Duration::from_secs(14 * 86_400)));
+        for bad in ["", "d", "0d", "3m", "1.5d", "-1d", "1 d"] {
+            assert_eq!(parse_duration(bad), None, "{bad}");
+        }
+    }
 
     #[test]
     fn table_pads_by_characters_and_trims() {

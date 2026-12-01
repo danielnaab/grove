@@ -67,6 +67,9 @@ fn print_human(ctx: &Context, item: &Item) {
         };
         about.row([label, inbox::shown_step(ctx, step)]);
     }
+    if let Some(hidden) = &item.hidden {
+        about.row(["hidden".to_string(), hidden.display()]);
+    }
     about.row(["ends when", item.ends_when]);
     about.row(["rev", &item.rev]);
     print!("{}", about.render("  "));

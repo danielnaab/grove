@@ -2,8 +2,11 @@
 //! Specified by `docs/reference/cli/<command>.md`.
 
 pub mod config_check;
+pub mod do_;
 pub mod here;
+pub mod hide;
 pub mod inbox;
+pub mod log;
 pub mod ls;
 pub mod open;
 pub mod rollout;

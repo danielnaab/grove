@@ -13,9 +13,25 @@ use crate::inbox::{self, GROUPS, Inbox, Item};
 use crate::output::{self, Table, plural};
 use crate::sources::State;
 
-pub fn run(ctx: &Context) -> Result<Exit> {
+pub fn run(ctx: &Context, address: Option<&str>, all: bool) -> Result<Exit> {
     let setup = Setup::load(ctx)?;
-    let inbox = inbox::collect(ctx, &setup)?;
+    // Resolve the address first, so a bad one fails before anything is read.
+    let target = address.map(|a| setup.target(ctx, Some(a))).transpose()?;
+    let mut inbox = inbox::collect(ctx, &setup)?;
+    if let Some(target) = &target {
+        let which = match target {
+            crate::address::Target::Derived(_) => setup.observed(&setup.observer(ctx), target).0,
+            _ => setup.indices(target),
+        };
+        let repos: Vec<String> = which
+            .into_iter()
+            .map(|i| inbox::repo_identity(ctx, &setup.repos[i]))
+            .collect();
+        inbox.retain(|item| item.repo.as_ref().is_some_and(|r| repos.contains(r)));
+    }
+    if !all {
+        inbox.drop_hidden();
+    }
     let exit = exit(&inbox);
     if ctx.json {
         output::print_json("inbox", &inbox);
@@ -28,7 +44,7 @@ pub fn run(ctx: &Context) -> Result<Exit> {
 pub fn exit(inbox: &Inbox) -> Exit {
     if inbox.sources.partial() {
         Exit::Partial
-    } else if inbox.items.is_empty() {
+    } else if inbox.visible() == 0 {
         Exit::Ok
     } else {
         Exit::NeedsYou
@@ -66,6 +82,7 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
         ("git", &inbox.sources.git),
         ("runs", &inbox.sources.pot),
         ("pins", &inbox.sources.tuteur),
+        ("hosts", &inbox.sources.hosts),
     ] {
         if let State::Absent(detail) | State::Failed(detail) = state {
             println!("? {what}: {detail}");
@@ -81,12 +98,22 @@ pub fn print_steps(ctx: &Context, item: &Item) {
     if let Some(why) = &item.why_not {
         println!("    not here: {why}");
     }
+    if let Some(hidden) = &item.hidden {
+        println!("    hidden: {}", hidden.display());
+    }
 }
 
 /// `8 items: 2 runs, 6 repos; 2 cannot run here`, or `nothing needs you`.
 fn summary_line(inbox: &Inbox) -> String {
+    let hidden = inbox.hidden.total();
+    // Hidden items not listed: say how to see them.
+    let listed_hidden = inbox.items.iter().any(|i| i.hidden.is_some());
     if inbox.items.is_empty() {
-        return "nothing needs you".into();
+        return if hidden > 0 {
+            format!("nothing needs you ({hidden} hidden: grove inbox --all)")
+        } else {
+            "nothing needs you".into()
+        };
     }
     let groups: Vec<String> = GROUPS
         .iter()
@@ -99,6 +126,12 @@ fn summary_line(inbox: &Inbox) -> String {
     let blocked = inbox.items.iter().filter(|i| !i.runs_here).count();
     if blocked > 0 {
         let _ = write!(line, "; {blocked} cannot run here");
+    }
+    if hidden > 0 {
+        let _ = write!(line, "; {hidden} hidden");
+        if !listed_hidden {
+            line.push_str(" (grove inbox --all)");
+        }
     }
     line
 }

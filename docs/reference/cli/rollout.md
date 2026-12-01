@@ -55,11 +55,12 @@ tool v0.2.0  ~/src/tool
   release: unknown (signature: no signers file: no --signers, and no .forgejo/allowed_signers on the release branch; mirrors: origin: git ls-remote failed)
   CONSUMER       VIA                             PIN     STATE
   .workstation   flake input tool                v0.2.0  current
-  host mac       activated .workstation [..]  v0.2.0  current, as of [..]
+  host mac       activated .workstation [..]  v0.1.0  behind, as of [..]
+    next on mac: sudo darwin-rebuild switch --flake ~/.workstation
   host testhost  activated .workstation [..]  v0.1.0  behind
     next on testhost: home-manager switch --flake ~/.workstation
 
-2 providers: 0 converged, 2 pins behind
+2 providers: 0 converged, 3 pins behind
 host mac: pot 0.6.0, on, runs under bubblewrap, as of [..]
 host testhost: pot 0.7.0, on, runs under bubblewrap
 ? host old-mac: report not verified: grove/allowed_signers has no key for old-mac, as of [..]

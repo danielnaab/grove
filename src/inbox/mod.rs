@@ -1,17 +1,19 @@
 //! The inbox: what needs a person, as items derived from facts each time (`docs/concepts/inbox.md`).
 //!
 //! Producers turn facts into items, one module per source: `git` (unpushed, behind, dirty), `runs` (pot runs in
-//! review, stops) and `pins` (pins behind their provider's latest release). Nothing is stored: an item that the
-//! producers no longer emit has ended.
+//! review, stops), `pins` (pins behind their provider's latest release) and `hosts` (switches, stale reports).
+//! Nothing is stored: an item that the producers no longer emit has ended.
 //!
 //! - `id` says what an item is about (`KIND:HOST:…`), never its state, so it is stable across refreshes.
 //! - `short` is the first 6 hex digits of SHA-256 of the id, lengthened while two items share one.
 //! - `rev` is the first 12 hex digits of SHA-256 of the canonical JSON of the facts whose change makes the item
 //!   new (`serde_json::Value` objects keep their keys sorted, which makes the JSON canonical).
 //!
-//! G2 v1 slice 1: local sources only, and read only. Nothing here runs a step.
+//! Local sources and host reports (forge items come later). Collecting reads only; it marks hidden items and drops
+//! spent entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
 
 mod git;
+mod hosts;
 mod pins;
 mod runs;
 
@@ -55,14 +57,18 @@ pub struct Item {
     pub runs_here: bool,
     pub why_not: Option<String>,
     pub next: Vec<Step>,
+    /// How the item is hidden (`grove snooze`, `grove dismiss`), when it is.
+    pub hidden: Option<crate::hide::Entry>,
     pub ends_when: &'static str,
 }
 
 /// What a producer makes; `collect` adds the handles, class and where it may run.
 pub struct Draft {
+    /// The host the item's steps run on, when it is not this one (another host's report).
+    pub host: Option<String>,
     pub kind: &'static str,
     pub group: &'static str,
-    /// The parts after the kind's prefix and the host: `[PATH, BRANCH]`, `[ID, STARTED]`.
+    /// The parts after the kind's prefix and the host: `PATH:BRANCH`, `ID:STARTED`; empty for `report:HOST`.
     pub id: String,
     pub title: String,
     pub repo: Option<String>,
@@ -92,18 +98,56 @@ pub struct Summary {
     pub elsewhere: usize,
 }
 
+impl Summary {
+    fn of(host: &str, items: &[Item]) -> Summary {
+        Summary {
+            items: items.len(),
+            runs_here: items.iter().filter(|i| i.runs_here && !i.next.is_empty()).count(),
+            elsewhere: items.iter().filter(|i| i.where_ != host).count(),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Sources {
     pub git: State,
     pub tuteur: State,
     pub pot: State,
+    /// This host's activated commits and other hosts' reports.
+    pub hosts: State,
 }
 
 impl Sources {
     pub fn partial(&self) -> bool {
-        [&self.git, &self.tuteur, &self.pot]
+        [&self.git, &self.tuteur, &self.pot, &self.hosts]
             .into_iter()
             .any(|s| matches!(s, State::Failed(_)))
+    }
+}
+
+/// How many of the items are hidden, and how.
+#[derive(Debug, Default, Serialize)]
+pub struct HiddenCount {
+    pub snoozed: usize,
+    pub dismissed: usize,
+}
+
+impl HiddenCount {
+    fn of(items: &[Item]) -> HiddenCount {
+        let count = |how: &str| {
+            items
+                .iter()
+                .filter(|i| i.hidden.as_ref().is_some_and(|h| h.how == how))
+                .count()
+        };
+        HiddenCount {
+            snoozed: count("snooze"),
+            dismissed: count("dismiss"),
+        }
+    }
+
+    pub fn total(&self) -> usize {
+        self.snoozed + self.dismissed
     }
 }
 
@@ -112,11 +156,31 @@ pub struct Inbox {
     pub host: String,
     pub observed_at: crate::observe::Time,
     pub items: Vec<Item>,
+    pub hidden: HiddenCount,
     pub summary: Summary,
     pub sources: Sources,
 }
 
 impl Inbox {
+    /// Keep only the items `keep` accepts (an address's), and count them again. Handles stay as derived from
+    /// the whole inbox.
+    pub fn retain(&mut self, keep: impl Fn(&Item) -> bool) {
+        self.items.retain(|i| keep(i));
+        self.summary = Summary::of(&self.host, &self.items);
+        self.hidden = HiddenCount::of(&self.items);
+    }
+
+    /// Leave out the hidden items, still counting them in `hidden`.
+    pub fn drop_hidden(&mut self) {
+        self.items.retain(|i| i.hidden.is_none());
+        self.summary = Summary::of(&self.host, &self.items);
+    }
+
+    /// Items not hidden.
+    pub fn visible(&self) -> usize {
+        self.items.iter().filter(|i| i.hidden.is_none()).count()
+    }
+
     /// One item by full id, or by a unique prefix (4 or more hex digits) of its handle.
     pub fn find(&self, handle: &str) -> Result<&Item> {
         if let Some(item) = self.items.iter().find(|i| i.id == handle) {
@@ -160,24 +224,65 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     drafts.extend(run_drafts);
     let (pin_drafts, tuteur) = pins::items(ctx, setup)?;
     drafts.extend(pin_drafts);
+    let (host_drafts, hosts) = hosts::items(ctx, setup);
+    drafts.extend(host_drafts);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
     let mut items: Vec<Item> = drafts.into_iter().map(|d| finish(ctx, d, inside_pot)).collect();
     assign_shorts(&mut items);
     items.sort_by(|a, b| order(a).cmp(&order(b)));
 
-    let summary = Summary {
-        items: items.len(),
-        runs_here: items.iter().filter(|i| i.runs_here && !i.next.is_empty()).count(),
-        elsewhere: items.iter().filter(|i| i.where_ != ctx.host).count(),
+    let sources = Sources {
+        git,
+        tuteur,
+        pot,
+        hosts,
     };
+    apply_hidden(ctx, &mut items, &sources);
+
+    let summary = Summary::of(&ctx.host, &items);
     Ok(Inbox {
         host: ctx.host.clone(),
         observed_at: crate::observe::Time(ctx.now),
+        hidden: HiddenCount::of(&items),
         items,
         summary,
-        sources: Sources { git, tuteur, pot },
+        sources,
     })
+}
+
+/// Mark the hidden items, and drop the entries that are spent (best effort: hiding is only a preference).
+fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
+    let dir = ctx.state_dir();
+    let hidden = crate::hide::load(&dir);
+    for item in items.iter_mut() {
+        item.hidden = hidden
+            .items
+            .get(&item.id)
+            .filter(|e| e.hides(&item.rev, ctx.now))
+            .cloned();
+    }
+    let revs: BTreeMap<&str, &str> = items.iter().map(|i| (i.id.as_str(), i.rev.as_str())).collect();
+    let source_ok = |id: &str| {
+        let state = match id.split(':').next().unwrap_or_default() {
+            "git.unpushed" | "git.behind" | "git.dirty" => &sources.git,
+            "run" | "stop" => &sources.pot,
+            "pin" => &sources.tuteur,
+            "host" | "report" => &sources.hosts,
+            _ => return false,
+        };
+        *state == State::Ok
+    };
+    let spent = |id: &str, e: &crate::hide::Entry| {
+        crate::hide::spent(e, revs.get(id).copied(), source_ok(id), ctx.now)
+    };
+    if hidden.items.iter().any(|(id, e)| spent(id, e)) {
+        let _ = crate::hide::update(&dir, |h| {
+            let before = h.items.len();
+            h.items.retain(|id, e| !spent(id, e));
+            h.items.len() != before
+        });
+    }
 }
 
 /// Sort key: group order, then newest first (no time last), then id.
@@ -191,12 +296,21 @@ fn order(item: &Item) -> (usize, std::cmp::Reverse<Option<&str>>, &str) {
 }
 
 fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
-    let id = format!("{}:{}", prefix(d.kind, &ctx.host), d.id);
+    let where_ = d.host.unwrap_or_else(|| ctx.host.clone());
+    let id = if d.id.is_empty() {
+        prefix(d.kind, &where_)
+    } else {
+        format!("{}:{}", prefix(d.kind, &where_), d.id)
+    };
     let class = step::class_of(&d.next);
     let why_not = if d.next.is_empty() {
         None
     } else if inside_pot {
         Some("grove is inside a pot run (POT_POLICY is set)".to_string())
+    } else if where_ != ctx.host {
+        Some(format!(
+            "it runs on {where_}; grove shows it and never runs it here"
+        ))
     } else if class == Class::Manual {
         Some("a step is for a person to do".to_string())
     } else {
@@ -213,20 +327,23 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         at: d.at,
         facts: d.facts,
         class,
-        where_: ctx.host.clone(),
+        where_,
         runs_here: why_not.is_none(),
         why_not,
         next: d.next,
+        hidden: None,
         ends_when: d.ends_when,
     }
 }
 
-/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`.
+/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`.
 fn prefix(kind: &str, host: &str) -> String {
     let short = match kind {
         "run.review" => "run",
         "run.stopped" => "stop",
         "pin.behind" => "pin",
+        "host.step" => "host",
+        "host.report" => "report",
         other => other,
     };
     format!("{short}:{host}")
@@ -337,6 +454,7 @@ mod tests {
             runs_here: true,
             why_not: None,
             next: Vec::new(),
+            hidden: None,
             ends_when: "",
         }
     }
@@ -360,6 +478,7 @@ mod tests {
             host: "h".into(),
             observed_at: crate::observe::Time(SystemTime::UNIX_EPOCH),
             items,
+            hidden: HiddenCount::default(),
             summary: Summary {
                 items: 2,
                 runs_here: 0,
@@ -369,6 +488,7 @@ mod tests {
                 git: State::Ok,
                 tuteur: State::Ok,
                 pot: State::Ok,
+                hosts: State::Ok,
             },
         };
         assert_eq!(inbox.find("git.dirty:h:/y").unwrap().id, "git.dirty:h:/y");

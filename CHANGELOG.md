@@ -13,7 +13,25 @@ G2 v1, slice 1: the inbox, read only (design: `docs/concepts/inbox.md`, grove#4)
   listed, 3 when a source could not be read.
 - `grove show ITEM [--json]`: one item by id or handle prefix.
 - New dependency: sha2.
-- No command runs an item yet; `grove do` comes in a later slice.
+
+G2 v1, slice 2: acting on items, hiding them, and host items.
+
+- `grove do ITEM… [--rev REV] [--show] [--execute] [--json]` runs items' steps on this host, as the person at the
+  terminal, after re-deriving the inbox: `read` and `local` at once at a terminal (without one only with
+  `--execute`); `push`, `sign`, `merge` and `host` only on a fresh `y` at a terminal, never without one. A stopped
+  run's `pot grant` is offered as class `sign`. Another host's, manual, production and changed (`--rev`) items
+  are shown and not run (exit 10); inside a pot run `grove do` refuses (exit 1). A failing step exits 1 (pot's
+  125 inside a step too); several items with some failing exit 3.
+- The action log, `~/.local/state/grove/actions.jsonl`: a start and an end event per step, never output.
+  `grove log [--item ITEM] [--since DUR] [--json]` lists it, newest first.
+- `grove snooze ITEM [DUR]`, `grove dismiss ITEM`, `grove unhide ITEM`, with `~/.local/state/grove/hidden.json`:
+  hidden until a time or until the item's `rev` changes. `grove inbox --all` lists hidden items; items carry
+  `hidden`, and the inbox `hidden: {snoozed, dismissed}`. Exit 10 counts visible items only.
+- Host items: `host.step` (a host's config repository whose activated commit is not `HEAD`; next:
+  `hosts.HOST.after` as `sh -c`, class `host`; another host's is shown, never run) and `host.report` (a report
+  not verified, or older than 2 days). The inbox's `sources` gain `hosts`.
+- `grove inbox ADDRESS`: only the items about the repositories an address names.
+- The contract fixtures and the setup guide use neutral names.
 
 ## 0.3.0
 

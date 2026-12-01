@@ -89,7 +89,7 @@ On the always-on host, list the Mac's key in `grove/allowed_signers` beside grov
 reads it from `HEAD`). The principal is the host name grove uses (`hostname -s`, or `GROVE_HOST`):
 
 ```text
-flexion-mac-L4C4WDQCLK namespaces="grove-report" ssh-ed25519 AAAA...
+mac namespaces="grove-report" ssh-ed25519 AAAA...
 ```
 
 A report that is unsigned, signed by another key, or names another host shows as unknown in `grove rollout`,

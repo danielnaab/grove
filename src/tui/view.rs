@@ -442,7 +442,7 @@ fn list_lines(
                     .map_or_else(|| cells::cells(ctx, item), |(_, c, _)| c);
                 let line = item_row(ctx, look, item, &cells, &columns, &shape);
                 if chosen {
-                    line.style(look.selection)
+                    selected_line(line, look)
                 } else if item.hidden.is_some() {
                     line.style(look.dim)
                 } else {
@@ -594,6 +594,31 @@ fn cut(text: &str, width: usize) -> String {
 /// row with no repository, reference or CI mark has its title start in the repository's column);
 /// the title takes what is left and is cut with `…`; the class tag at the right edge in its class's color; the
 /// whose mark in the accent, the reference dim, the CI mark in its role.
+/// The selected row in the selection's style. A reversed selection (the default) would swap each colored span's
+/// color into its background, leaving colored blocks inside the bar; so on a reversed selection the spans lose their
+/// colors and the bar is one solid strip. A selection painted with a background (`[theme] selection = "on COLOR"`)
+/// keeps the spans' colors, which read fine on it.
+fn selected_line<'a>(line: Line<'a>, look: &Look) -> Line<'a> {
+    let reversed = look.selection.add_modifier.contains(Modifier::REVERSED);
+    let line = if reversed {
+        Line {
+            spans: line
+                .spans
+                .into_iter()
+                .map(|mut span| {
+                    span.style.fg = None;
+                    span.style.bg = None;
+                    span
+                })
+                .collect(),
+            ..line
+        }
+    } else {
+        line
+    };
+    line.style(look.selection)
+}
+
 fn item_row(
     ctx: &Context,
     look: &Look,
@@ -1183,7 +1208,7 @@ fn draw_menu(frame: &mut Frame, app: &App, look: &Look, item: &Item, cursor: usi
             Span::raw(format!("  {command}")),
         ]);
         lines.push(if n == cursor {
-            line.style(look.selection)
+            selected_line(line, look)
         } else {
             line
         });

@@ -1148,10 +1148,14 @@ fn roles_take_the_terminals_ansi_colors_by_default() {
         Modifier::DIM
     );
 
-    // The selected row: reversed, the marker kept; its class tag in its color.
+    // The selected row: reversed, the marker kept, and one solid bar: its class tag loses its color there (reversed,
+    // a colored span would turn into a colored block inside the bar).
     let selected = cell(&buffer, "Sign    plan 2026", "▸");
     assert!(selected.modifier.contains(Modifier::REVERSED));
-    assert_eq!(cell(&buffer, "Sign    plan 2026", "sign│").fg, Color::Magenta);
+    let tag = cell(&buffer, "Sign    plan 2026", "sign│");
+    assert_eq!(tag.fg, Color::Reset);
+    assert_eq!(tag.bg, Color::Reset);
+    assert!(tag.modifier.contains(Modifier::REVERSED));
     assert_eq!(cell(&buffer, "Review  beta", "read│").fg, Color::Blue);
     assert_eq!(theme_default_manual(), Color::Cyan);
     assert_eq!(cell(&buffer, "Switch        mac", "host│").fg, Color::Yellow);
@@ -1194,11 +1198,15 @@ fn ci_states_are_colored() {
     let buffer = draw(&app, 160, 20);
     // A one-character mark in its own column says CI even when the title is cut.
     assert_eq!(cell(&buffer, "failed: build", "✗ failed").fg, Color::Red);
-    assert_eq!(cell(&buffer, "#5", "✓ an agent").fg, Color::Green);
+    // #5 is the selected row: its mark is part of the solid reversed bar (no color of its own there).
+    assert_eq!(cell(&buffer, "#5", "✓ an agent").fg, Color::Reset);
     // In the status line, the full title says it in words, in color.
     assert_eq!(cell(&buffer, "▸ alpha #5 ·", "CI success").fg, Color::Green);
     let narrow = draw(&app, 60, 20);
-    assert_eq!(cell(&narrow, "#5", "✓").fg, Color::Green);
+    // #5 is the selected row: its mark is part of the solid reversed bar there.
+    let mark = cell(&narrow, "#5", "✓");
+    assert_eq!(mark.fg, Color::Reset);
+    assert!(mark.modifier.contains(ratatui::style::Modifier::REVERSED));
 }
 
 /// The CI mark of a pull request, by its CI state: ✓ success, ✗ failure, • pending, a dim · when none or unknown.
@@ -1278,6 +1286,9 @@ fn a_theme_paints_roles_with_hex_colors() {
     let selected = cell(&buffer, "Sign    plan 2026", "▸");
     assert_eq!(selected.bg, Color::Rgb(0x3c, 0x38, 0x36));
     assert!(!selected.modifier.contains(Modifier::REVERSED));
+    // On a background selection the row's spans keep their colors, on that background.
+    let tag = cell(&buffer, "Sign    plan 2026", "sign│");
+    assert_eq!(tag.bg, Color::Rgb(0x3c, 0x38, 0x36));
     assert_eq!(cell(&buffer, "history", "✓").fg, Color::LightGreen);
 }
 
@@ -1526,7 +1537,22 @@ fn theme_default_manual() -> ratatui::style::Color {
     );
     let mut app = App::new("testhost");
     app.apply(Ok(Snapshot {
-        inbox: Inbox::new(&ctx, vec![manual], sources(), None),
+        // Another item first, so the manual one is not the selected row (on the reversed bar a tag has no color).
+        inbox: Inbox::new(
+            &ctx,
+            vec![
+                item(
+                    "release:x",
+                    "release.unreleased",
+                    "release",
+                    "x: 1 unreleased commit since v1.0.0",
+                    vec![Step::manual("prepare x 1.0.1")],
+                ),
+                manual,
+            ],
+            sources(),
+            None,
+        ),
         ctx,
         actions: Vec::new(),
     }));

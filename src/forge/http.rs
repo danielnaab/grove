@@ -53,6 +53,12 @@ pub struct Ureq {
     agent: ureq::Agent,
 }
 
+impl Default for Ureq {
+    fn default() -> Self {
+        Ureq::new()
+    }
+}
+
 impl Ureq {
     pub fn new() -> Ureq {
         let tls = ureq::tls::TlsConfig::builder()

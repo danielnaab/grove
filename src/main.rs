@@ -1,49 +1,20 @@
-//! grove: keep your git checkouts in view. Read only.
+//! The `grove` binary: parse the command line, run a command from the library, print an error, exit.
 //!
-//! The layout follows the data flow of every command:
-//!
-//! ```text
-//! cli ──▶ config ──▶ discover ──▶ address ──▶ observe (git + sources + state) ──▶ commands ──▶ output
-//!          │                                      │
-//!          └── grove.toml at HEAD                 └── facts: value | unknown, source, observed_at
-//! ```
-//!
-//! Behavior is specified by the transcripts in `docs/reference/cli/`; read those before this code.
+//! Everything else lives in the library (`lib.rs`); behavior is specified by the transcripts in
+//! `docs/reference/cli/`.
 #![forbid(unsafe_code)]
 
-mod act;
-mod address;
 mod cli;
-mod commands;
-mod config;
-mod context;
-mod discover;
-mod error;
-mod estate;
-mod exit;
-mod fact;
-mod forge;
-mod git;
-mod hide;
-mod hosts;
-mod inbox;
-mod log;
-mod observe;
-mod output;
-mod parallel;
-mod pins;
-mod sources;
-mod state;
-mod step;
 
 use std::process::ExitCode;
 
 use clap::Parser;
 
 use cli::{Cli, Command, ConfigCommand};
-use context::Context;
-use error::Error;
-use exit::Exit;
+use grove::context::Context;
+use grove::error::{self, Error};
+use grove::exit::Exit;
+use grove::{commands, forge, output};
 
 fn main() -> ExitCode {
     let cli = match Cli::try_parse() {

@@ -34,8 +34,13 @@ fn kit_has_one_unreleased_commit_and_the_conventions_say_what_is_missing() {
         "no CHANGELOG.md at v1.1.0"
     );
     assert_eq!(facts["conventions"]["source"], "release conventions");
-    // v1.2.0 exists, unsigned: tags never move, so the version is the patch after it.
-    assert_eq!(facts["version"]["value"]["version"], "1.2.1");
+    // The version is the patch after the latest signed release (v1.1.0), whatever unsigned tags say: v1.2.0 is
+    // not a release.
+    assert_eq!(facts["version"]["value"]["version"], "1.1.1");
+    assert_eq!(
+        facts["version"]["value"]["from"],
+        "the patch after the latest release"
+    );
     assert!(
         facts["verified"]["value"]
             .as_str()
@@ -56,6 +61,29 @@ fn kit_has_one_unreleased_commit_and_the_conventions_say_what_is_missing() {
             .iter()
             .any(|i| i["id"] == "release:git.example.org/daniel/tool")
     );
+}
+
+/// tuteur's history holds graft's tags (v2.21.0 and older, never signed by a release signer) under its own
+/// v0.4.1: the version comes from the latest signed release, not the highest version tag (grove-ux-pass, slice 2).
+#[test]
+fn old_unsigned_tags_above_the_latest_release_do_not_set_the_version() {
+    let world = World::estate();
+    let kit = world.src("kit");
+    world.git(&kit, &["tag", "v2.21.0", "v1.1.0^{commit}"]);
+    world.git(&kit, &["tag", "v2.20.3", "v1.1.0^{commit}"]);
+    let kit_item = item(&world).unwrap();
+    assert_eq!(kit_item["facts"]["latest"]["value"]["tag"], "v1.1.0");
+    assert_eq!(kit_item["facts"]["version"]["value"]["version"], "1.1.1");
+    assert!(
+        kit_item["title"].as_str().unwrap().ends_with("since v1.1.0"),
+        "{}",
+        kit_item["title"]
+    );
+
+    // A tag at the next patch already exists (tags never move): the patch after it.
+    world.git(&kit, &["tag", "v1.1.1", "v1.1.0^{commit}"]);
+    let kit_item = item(&world).unwrap();
+    assert_eq!(kit_item["facts"]["version"]["value"]["version"], "1.1.2");
 }
 
 #[test]
@@ -139,7 +167,7 @@ fn without_release_prepare_the_step_is_manual() {
     assert_eq!(item["class"], "manual");
     assert_eq!(
         item["next"][0]["manual"],
-        "prepare kit 1.2.1 by hand, or set [release] prepare in grove.toml"
+        "prepare kit 1.1.1 by hand, or set [release] prepare in grove.toml"
     );
 }
 

@@ -2,6 +2,12 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+- The selected row is one solid bar: with the default reversed selection, its colored parts (CI mark, owner marker,
+  class tag; and the menu's class tags) drop their colors there instead of showing as colored blocks inside the bar.
+  A `[theme]` selection with a background (`selection = "on #3c3836"`) keeps them.
+
 ## 0.7.0
 
 G2.1 UX pass, slice 3: color and the mouse (design: `docs/concepts/inbox.md` §15).

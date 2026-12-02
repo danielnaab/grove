@@ -61,7 +61,7 @@ has (Gruvbox, Solarized, a light theme). `[theme]` changes any role:
 | `ok` | `green` | green CI (`CI success`, the ✓ mark), ✓ in the history |
 | `dim` | `dim` | a pull request without CI (the · mark), housekeeping lines, hidden items, the ages in the title, hints, the key bar's words |
 | `accent` | `cyan bold` | `grove` in the title, the group headings, the key bar's keys |
-| `selection` | `reverse` | the selected row (the `▸` marker is there too) |
+| `selection` | `reverse` | the selected row (the `▸` marker is there too). Reversed, the row is one solid bar: its colored parts (CI mark, marker, class tag) drop their colors there. With a background (`on COLOR`) they keep them |
 | `class.read`, `class.local` | `blue` | the class tag at the right edge of a row, the class in the detail pane and the menu |
 | `class.push`, `class.host` | `yellow` | the same, and the border of their confirm dialog |
 | `class.sign` | `magenta` | the same |

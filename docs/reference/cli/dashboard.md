@@ -115,7 +115,8 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
   cyan); the CI column: ✓ green, ✗ red, •
   yellow (pending), a dim · without CI; the whose mark in the accent and the reference dim; in the status line and
   the detail pane, `CI failure` red, `CI success` green, `CI pending` yellow; ✓ green and ✗ red in the history;
-  housekeeping lines, hidden items, ages and hints dim; the selected row reversed. With `NO_COLOR` (any non-empty
+  housekeeping lines, hidden items, ages and hints dim; the selected row reversed, as one solid bar (its CI mark, marker and class tag drop their colors there, which
+  reversed would otherwise show as colored blocks; a `[theme]` selection with a background keeps them). With `NO_COLOR` (any non-empty
   value) or `TERM=dumb` there is no color at all: the same text, with bold headings, dim hints and the selected
   row reversed and marked `▸`.
 - **The mouse:** in every layout and at every width, a click on a row selects it, and a double click is Enter (a confirm class still opens its dialog);

@@ -2,7 +2,7 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
-## Unreleased
+## 0.5.0
 
 G2 v1, slice 5: the dashboard (design: `docs/concepts/inbox.md` §8 and §9).
 

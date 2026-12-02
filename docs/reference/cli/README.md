@@ -62,7 +62,7 @@ Options:
 With no command: the dashboard at a terminal (a build with the tui feature, the default); otherwise, or with --json, grove inbox.
 
 $ grove --version
-grove 0.4.0
+grove 0.5.0
 
 ```
 

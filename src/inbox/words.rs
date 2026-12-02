@@ -252,7 +252,7 @@ fn land_sentence(n: u64, whose: &str, land: &Value) -> String {
     let release = &land["release"];
     if let Some(version) = release["version"].as_str() {
         let _ = match release["verdict"].as_str() {
-            Some("ok") => write!(
+            Some("pass") => write!(
                 out,
                 " tuteur release check says {sha} may be v{version}: Land and tag then signs and pushes the tag."
             ),

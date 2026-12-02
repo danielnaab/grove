@@ -6,6 +6,7 @@ sources:
   - pot repository, main, commit 1db155dcc0213eaa9e00d53cc5b8ba10a8214103 (runs/1, checked unchanged 2026-11-22)
   - pot repository, main, commit 1ad1e99 (doctor/1, pot 0.7.0, 2026-11-28)
   - tuteur repository, main, commit 9122bf4 (release/1, tuteur 0.3.1, 2026-11-28)
+  - tuteur repository, PR #10, branch agent/release-check, commit 394cbb1 (release-check/1, unreleased, 2026-12-02)
   - assistant repository, main, commit 36c4baf (landing-plan/1 and the lander's outcome file: asst's packages/asst/src/asst/domain/landing.py, services/landing.py, tests/unit/test_landing_plan.py; no schema exists, 2026-12-01)
 ---
 
@@ -22,6 +23,7 @@ against them. Copy them again when a contract changes, and note the new commit h
 | `runs-1.schema.json`, `runs-1.event.schema.json`, `runs-1/` | pot: `contracts/runs-1*.schema.json`, `contracts/fixtures/runs-1/` (`pot runs --json`) |
 | `doctor-1.schema.json`, `doctor-1/` | pot 0.7.0: `contracts/doctor-1.schema.json`, `contracts/fixtures/doctor-1/` (`on.json`, `off.json`; `pot doctor --json`) |
 | `release-1.schema.json`, `release-1/` | tuteur 0.3.1: `contracts/release-1.schema.json`, `contracts/fixtures/release-1/` (`tuteur release verify --json`) |
+| `release-check-1.schema.json`, `release-check-1/` | tuteur 394cbb1 (PR #10, not yet released): `contracts/release-check-1.schema.json`, `contracts/fixtures/release-check-1/` (`ready.json`, `not-ready.json`, `unknown.json`; `tuteur release check --json`) |
 | `landing-plan-1/` | assistant 36c4baf: no schema or golden files exist there. `2026-11-29-tool-0.7.0.md` is asst's unit-test plan (`tests/unit/test_landing_plan.py`, `PLAN`) with neutral names; `2026-11-29-tool-0.7.0.outcome.json` is shaped as `services/landing.py`'s `write_outcome` writes it (`outcome: 1` and `PlanReport`), stopped at a tag |
 
 They were first copied from graft's `contracts` branch (commit `99028f7`). On 2026-11-22 tuteur v0.1.0's

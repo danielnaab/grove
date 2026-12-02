@@ -13,6 +13,7 @@ sources:
   - "G2.1 UX pass, slice 2 (potting-shed: task grove-ux-pass, Decisions 2026-12-01/02): a plain detail pane, a verb per item, item menus drawn from the owning tool's commands, grove --help grouped (§13)"
   - "pot's docs/reference/pot.md (pot review RUN, --fetch, --discard; pot runs ID): the commands a run's menu offers"
   - "potting-shed tasks grove-ux-pass (No lander; Land is plain git, 2026-12-02), tuteur-release-check and release-tags-yubikey: Land, Land and tag, the signing key (§14)"
+  - "tuteur release-check/1: contracts/release-check-1.md, its schema and fixtures (tuteur PR #10, branch agent/release-check, 394cbb1); the lead's decision that grove reads the owner's shape, 2026-12-02 (§14)"
 ---
 
 # The inbox: items, identity and actions (G2 design)
@@ -506,14 +507,20 @@ steps as tuteur prints them. grove never calls a forge's write API.
   push each, in order; `grove do A B --alt land` is the CLI's form. Only Lands go together: every other confirm
   class still runs alone.
 - **Land and tag** on `agent/release-X.Y.Z`: grove runs `tuteur release check -C REPO --json X.Y.Z SHA` (read only)
-  when it derives the item. With verdict `ok`, the steps are Land, `tuteur release check -C REPO X.Y.Z SHA` again
-  (a failure stops before any tag), then tuteur's `next` steps with tuteur's classes (`git tag -s` is `sign`, the
-  tag's push `push`), so the item's class is `sign` and its `y` covers the whole sequence. Without the check (no
-  tuteur, or a tuteur without `release check`), or with another verdict, the item says why and offers Land alone.
-  The JSON grove expects is in `src/sources/release_check.rs`.
+  when it derives the item. tuteur owns the contract, `release-check/1` (its `contracts/release-check-1.md`; schema
+  and golden fixtures copied into `tests/contracts/`), and grove reads it as it is: `version` 1, `commit` must be
+  the SHA asked about, `result` `pass`, `fail` or `unknown`, the `rules` that neither pass nor skip (their `status`
+  and `reason`) as the reasons, and `next`, steps of `{class, cwd, argv}`, only when `result` is `pass`. Then the
+  item's steps are Land, `tuteur release check -C REPO X.Y.Z SHA` again (it exits 0 only when ready, so a failure
+  stops before any tag), then tuteur's `next` as published: `git tag -s -m MSG vX.Y.Z SHA` (`sign`), `git push
+  origin refs/tags/vX.Y.Z` (`push`) and `tuteur release verify -C REPO --json vX.Y.Z` (`read`), each in tuteur's
+  `cwd`. The item's class is `sign` and its `y` covers the whole sequence. Without the check (no tuteur, or a
+  tuteur without `release check`), or with another result, the item says why and offers Land alone. A step with a
+  class grove does not know, or a relative `cwd`, is text for a person and never runs.
 - **The signing key** (potting-shed task release-tags-yubikey): when the ssh agent holds a security key (`ssh-add -L` lists an
   `sk-ssh-ed25519@openssh.com` key: a YubiKey, here or forwarded with `ssh -A`), grove signs the tag with it by
-  adding `-c gpg.format=ssh -c user.signingkey=key::KEY` to tuteur's `git tag -s` step, shown as it runs. Otherwise
+  adding `-c gpg.format=ssh -c user.signingkey=key::KEY` after `git` in tuteur's `git tag -s` step (the step whose git
+  subcommand is `tag`), shown as it runs. Otherwise
   git's signing key signs (the routine key, `git config user.signingkey`). The item's `signer` says which, and the
   confirm dialog repeats it ("signed with the person key: …", "signed with git's signing key (~/.ssh/…): no
   security key in your ssh agent, so the routine key"). Both stay release signers; nothing traps the phone, which

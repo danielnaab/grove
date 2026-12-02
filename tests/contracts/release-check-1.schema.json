@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/danielnaab/tuteur/blob/main/contracts/release-check-1.schema.json",
+  "title": "release-check/1: tuteur release check --json",
+  "description": "Whether one commit of a provider is ready to be tagged as a release, by the pre-tag rules, and when it is, the steps that tag and publish it (printed, never run). The prose is contracts/release-check-1.md. This schema is what this release emits: a reader takes a value it does not know as one it does not act on, and never rejects a newer producer's output with it.",
+  "type": "object",
+  "required": ["version", "repo", "name", "release", "tag", "commit", "previous", "result", "message", "rules", "next"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "repo": { "type": "string", "minLength": 1, "description": "the checkout's top, an absolute path" },
+    "name": { "type": "string", "minLength": 1, "description": "the repository's name: its publishing remote's URL's last segment without .git, else the checkout's folder" },
+    "release": { "type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "the version, without a v" },
+    "tag": { "type": "string", "pattern": "^v?[0-9]+\\.[0-9]+\\.[0-9]+$", "description": "the tag to make: vX.Y.Z, or X.Y.Z when the previous release's tag is bare" },
+    "commit": { "$ref": "#/$defs/hash", "description": "the commit checked: COMMIT, or the default branch's head" },
+    "previous": { "type": ["string", "null"], "description": "the newest version tag here older than the release; null when there is none" },
+    "result": { "enum": ["pass", "fail", "unknown"], "description": "fail if a rule fails, else unknown if one is unknown, else pass (skip counts as pass); pass is ready" },
+    "message": { "type": "string", "minLength": 1, "description": "the tag's message, in the previous release tag's style" },
+    "rules": {
+      "type": "object",
+      "required": ["tag", "branch", "changelog", "version_file", "descends", "docs"],
+      "additionalProperties": false,
+      "properties": {
+        "tag": {
+          "allOf": [ { "$ref": "#/$defs/rule" } ],
+          "required": ["status", "reason", "local", "remotes"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "local": { "type": ["string", "null"], "description": "the release's tag here (vX.Y.Z or X.Y.Z), or null" },
+            "remotes": { "type": "array", "items": { "$ref": "#/$defs/remote" }, "description": "one entry per git remote, in git remote's order" }
+          }
+        },
+        "branch": {
+          "allOf": [ { "$ref": "#/$defs/rule" } ],
+          "required": ["status", "reason", "name", "ref", "head"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "name": { "type": "string", "minLength": 1, "description": "the default branch: --branch, else the publishing remote's HEAD, else main" },
+            "ref": { "type": ["string", "null"], "description": "the ref read: refs/remotes/REMOTE/NAME, else refs/heads/NAME; null when neither exists" },
+            "head": { "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/hash" } ] }
+          }
+        },
+        "changelog": {
+          "allOf": [ { "$ref": "#/$defs/rule" } ],
+          "required": ["status", "reason", "file", "heading", "digest"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "file": { "const": "CHANGELOG.md" },
+            "heading": { "type": ["string", "null"], "description": "the section's heading line; null unless pass" },
+            "digest": { "oneOf": [ { "type": "null" }, { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" } ], "description": "sha256 of the section; null unless pass" }
+          },
+          "if": { "properties": { "status": { "const": "pass" } } },
+          "then": { "properties": { "heading": { "type": "string" }, "digest": { "type": "string" } } },
+          "else": { "properties": { "heading": { "type": "null" }, "digest": { "type": "null" } } }
+        },
+        "version_file": {
+          "allOf": [ { "$ref": "#/$defs/rule" } ],
+          "required": ["status", "reason", "file", "found"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "file": { "type": ["string", "null"], "description": "the file release.json names; null when there is no release.json, or one it does not read" },
+            "found": { "type": ["string", "null"], "description": "the version found in it; null when none was" }
+          }
+        },
+        "descends": {
+          "allOf": [ { "$ref": "#/$defs/rule" } ],
+          "required": ["status", "reason", "previous", "commit"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "previous": { "type": ["string", "null"] },
+            "commit": { "oneOf": [ { "type": "null" }, { "$ref": "#/$defs/hash" } ], "description": "the previous release's commit" }
+          }
+        },
+        "docs": {
+          "allOf": [ { "$ref": "#/$defs/rule" } ],
+          "required": ["status", "reason", "previous", "hits"],
+          "unevaluatedProperties": false,
+          "properties": {
+            "previous": { "type": ["string", "null"] },
+            "hits": { "type": "array", "items": { "type": "string", "minLength": 1 }, "description": "PATH:LINE of each line that names the previous release" }
+          }
+        }
+      }
+    },
+    "next": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/step" },
+      "description": "when result is pass: sign, push, read, in order; else empty"
+    }
+  },
+  "if": { "properties": { "result": { "const": "pass" } } },
+  "then": { "properties": { "next": { "minItems": 1 } } },
+  "else": { "properties": { "next": { "maxItems": 0 } } },
+  "$defs": {
+    "hash": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+    "rule": {
+      "type": "object",
+      "required": ["status", "reason"],
+      "properties": {
+        "status": { "enum": ["pass", "fail", "unknown", "skip"] },
+        "reason": { "type": ["string", "null"] }
+      },
+      "if": { "properties": { "status": { "const": "pass" } } },
+      "then": { "properties": { "reason": { "type": "null" } } },
+      "else": { "properties": { "reason": { "type": "string", "minLength": 1 } } }
+    },
+    "remote": {
+      "allOf": [ { "$ref": "#/$defs/rule" } ],
+      "required": ["name", "url", "status", "reason"],
+      "unevaluatedProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "url": { "type": ["string", "null"], "description": "the remote's URL, without an http(s) URL's credentials" }
+      }
+    },
+    "step": {
+      "type": "object",
+      "required": ["class", "cwd", "argv"],
+      "additionalProperties": false,
+      "properties": {
+        "class": { "enum": ["sign", "push", "read"], "description": "sign: makes a signature with the person's key; push: writes to a remote; read: changes nothing" },
+        "cwd": { "type": "string", "minLength": 1, "description": "where to run it: the checkout's top" },
+        "argv": { "type": "array", "minItems": 1, "items": { "type": "string" }, "description": "the command, one word per item, run without a shell" }
+      }
+    }
+  }
+}

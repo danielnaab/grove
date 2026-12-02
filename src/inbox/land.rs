@@ -12,7 +12,7 @@
 //! the head commit, so they are exact for the SHA that lands, and unknown until a fetch brings it.
 //!
 //! On `agent/release-X.Y.Z`, Land and tag adds what `tuteur release check` publishes: grove runs the check (read
-//! only) and, when its verdict is `ok`, the steps are Land, the check again (so a failure stops before any tag),
+//! only) and, when its result is `pass`, the steps are Land, the check again (so a failure stops before any tag),
 //! then tuteur's own steps with tuteur's classes (a signed tag is `sign`, its push `push`). Without the check (no
 //! tuteur, or one without `release check`) the item says so and offers Land alone.
 
@@ -30,7 +30,7 @@ pub struct Land {
     pub fact: Value,
     /// Fetch, then push the head to the base branch.
     pub steps: Vec<Step>,
-    /// Land and tag: the version, and the steps (Land, the check, tuteur's steps), when tuteur's check says ok.
+    /// Land and tag: the version, and the steps (Land, the check, tuteur's steps), when tuteur's check says `pass`.
     pub tag: Option<(String, Vec<Step>)>,
     /// Which key signs the tag, in words.
     pub signer: Option<String>,
@@ -202,9 +202,19 @@ fn with_key(step: &Step, key: Option<&str>) -> Step {
     let (Some(key), Step::Run { argv, cwd, class }) = (key, step) else {
         return step.clone();
     };
+    // git's subcommand: the first word after git's own options (`-C DIR`, `-c KEY=VALUE`). tuteur publishes
+    // `git tag -s -m MSG TAG SHA`, run in its cwd.
+    let mut i = 1;
+    while argv.get(i).is_some_and(|a| a.starts_with('-')) {
+        i += if matches!(argv[i].as_str(), "-C" | "-c") {
+            2
+        } else {
+            1
+        };
+    }
     let signs_tag = argv.first().is_some_and(|a| a == "git")
-        && argv.iter().any(|a| a == "tag")
-        && argv.iter().any(|a| a == "-s" || a == "--sign");
+        && argv.get(i).is_some_and(|a| a == "tag")
+        && argv[i..].iter().any(|a| a == "-s" || a == "--sign");
     if !signs_tag {
         return step.clone();
     }
@@ -258,11 +268,11 @@ mod tests {
     fn the_person_key_signs_the_tag_step_only() {
         let cwd = Path::new("/r");
         let tag = Step::run(
-            ["git", "-C", "/r", "tag", "-s", "v1.0.0", "abc", "-m", "v1.0.0"],
+            ["git", "tag", "-s", "-m", "page-rules v1.0.0", "v1.0.0", "abc"],
             cwd,
             Class::Sign,
         );
-        let push = Step::run(["git", "-C", "/r", "push", "origin", "v1.0.0"], cwd, Class::Push);
+        let push = Step::run(["git", "push", "origin", "refs/tags/v1.0.0"], cwd, Class::Push);
         let key = "sk-ssh-ed25519@openssh.com AAAAkey daniel@yubikey";
         let Step::Run { argv, class, .. } = with_key(&tag, Some(key)) else {
             panic!("a run step")
@@ -279,8 +289,13 @@ mod tests {
         );
         assert_eq!(
             argv[5..],
-            ["-C", "/r", "tag", "-s", "v1.0.0", "abc", "-m", "v1.0.0"]
+            ["tag", "-s", "-m", "page-rules v1.0.0", "v1.0.0", "abc"]
         );
+        // With git's own options first, too; a message naming "tag" is not the subcommand.
+        let in_dir = Step::run(["git", "-C", "/r", "tag", "-s", "v1.0.0"], cwd, Class::Sign);
+        assert_ne!(with_key(&in_dir, Some(key)), in_dir);
+        let commit = Step::run(["git", "commit", "-S", "-m", "tag"], cwd, Class::Sign);
+        assert_eq!(with_key(&commit, Some(key)), commit);
         assert_eq!(class, Class::Sign);
         assert_eq!(with_key(&push, Some(key)), push);
         assert_eq!(with_key(&tag, None), tag);

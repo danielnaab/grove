@@ -888,17 +888,31 @@ fn authority_paths_and_a_head_that_is_not_a_fast_forward_hold_land_back() {
     );
 }
 
-/// A `tuteur` on PATH whose `release check` says ok and publishes a signed tag and its push.
+/// A `tuteur` on PATH whose `release check` prints tuteur's `ready.json` (release-check/1), its repository and
+/// commit made this world's: a signed tag, its push, and `tuteur release verify`.
 fn tuteur_with_release_check(fw: &ForgeWorld) {
+    let fixture = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/contracts/release-check-1/ready.json"
+    ))
+    .unwrap();
+    let file = fw.world.root.join("release-check-ready.json");
+    std::fs::write(&file, fixture).unwrap();
+    let sed = common::which("sed");
     fw.world.stub(
         "tuteur",
-        r#"#!/bin/sh
+        &format!(
+            r#"#!/bin/sh
+# release check -C DIR --json VERSION SHA
 if [ "$1 $2" = "release check" ]; then
-  printf '{"schema": "release-check/1", "verdict": "ok", "version": "%s", "sha": "%s", "reasons": ["changelog ok: CHANGELOG.md has v%s"], "next": [{"argv": ["git", "-C", "%s", "tag", "-s", "v%s", "%s", "-m", "v%s"], "cwd": "%s", "class": "sign"}, {"argv": ["git", "-C", "%s", "push", "origin", "v%s"], "cwd": "%s", "class": "push"}]}\n' "$6" "$7" "$6" "$4" "$6" "$7" "$6" "$4" "$4" "$6" "$4"
-  exit 0
+  exec {sed} -e "s|/home/ada/src/page-rules|$4|g" -e "s|8a9f383ed1175e901c9ddae9358c906cd744c94d|$7|g" \
+    -e "s|1\.1\.0|$6|g" {file}
 fi
 exit 2
 "#,
+            sed = sed.display(),
+            file = file.display()
+        ),
     );
 }
 
@@ -945,18 +959,24 @@ fn a_release_branch_offers_land_and_tag_with_tuteurs_steps() {
         steps[2],
         ["tuteur", "release", "check", "-C", &alpha, "1.3.0", &sha]
     );
+    // tuteur's steps, as release-check/1 publishes them: run in the repository (cwd), no -C.
     assert_eq!(
         steps[3],
-        ["git", "-C", &alpha, "tag", "-s", "v1.3.0", &sha, "-m", "v1.3.0"]
+        ["git", "tag", "-s", "-m", "page-rules v1.3.0", "v1.3.0", &sha]
     );
-    assert_eq!(steps[4], ["git", "-C", &alpha, "push", "origin", "v1.3.0"]);
+    assert_eq!(steps[4], ["git", "push", "origin", "refs/tags/v1.3.0"]);
+    assert_eq!(
+        steps[5],
+        ["tuteur", "release", "verify", "-C", &alpha, "--json", "v1.3.0"]
+    );
+    assert_eq!(item["next"][3]["cwd"], alpha.as_str());
     let classes: Vec<&str> = item["next"]
         .as_array()
         .unwrap()
         .iter()
         .map(|s| s["class"].as_str().unwrap())
         .collect();
-    assert_eq!(classes, ["local", "push", "read", "sign", "push"]);
+    assert_eq!(classes, ["local", "push", "read", "sign", "push", "read"]);
     assert!(alt(&item, "land").is_some(), "Land alone stays in the menu");
     assert!(
         item["signer"].as_str().unwrap().starts_with("git's signing key"),
@@ -994,6 +1014,10 @@ fn a_release_branch_offers_land_and_tag_with_tuteurs_steps() {
             "-c",
             "user.signingkey=key::sk-ssh-ed25519@openssh.com AAAAGgfixturekey12345678 daniel@yubikey"
         ]
+    );
+    assert_eq!(
+        steps[3][5..],
+        ["tag", "-s", "-m", "page-rules v1.3.0", "v1.3.0", &sha]
     );
     assert_eq!(
         item["signer"],

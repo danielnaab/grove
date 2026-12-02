@@ -70,7 +70,7 @@ Every item has:
   (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.pi/`, `.github/`, `.forgejo/`) it touches, read with git as of the last
   fetch. Land is the item's `next` (verb `Land`) when CI is green, it is a fast-forward and it touches no authority
   path; otherwise `next` opens the pull request and Land is the `land` alternative. A head that is not a
-  fast-forward has no Land. On `agent/release-X.Y.Z`, when `tuteur release check` says ok, **Land and tag** adds the
+  fast-forward has no Land. On `agent/release-X.Y.Z`, when `tuteur release check` (tuteur's `release-check/1`) says `pass`, **Land and tag** adds the
   check again and tuteur's tag steps (`tag` alternative, or verb `Land and tag`, class `sign`), and **`signer`** says
   which key signs the tag: the security key in your ssh agent, else git's signing key. The forge marks the pull
   request merged when its commit reaches the base branch. See [the inbox note](../../concepts/inbox.md) §14.

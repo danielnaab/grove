@@ -53,6 +53,7 @@ fn item(id: &str, kind: &'static str, group: &'static str, title: &str, next: Ve
         rev: "0123456789ab".into(),
         kind,
         group,
+        tier: grove::inbox::tier_of(kind),
         title: title.into(),
         repo: None,
         at: None,
@@ -65,6 +66,8 @@ fn item(id: &str, kind: &'static str, group: &'static str, title: &str, next: Ve
         signs: None,
         hidden: None,
         ends_when: "the fixture changes",
+        folded_into: None,
+        repo_name: None,
     }
 }
 
@@ -127,7 +130,7 @@ fn items() -> Vec<Item> {
             Class::Read,
         )],
     );
-    let push = item(
+    let mut push = item(
         "git.unpushed:testhost:/home/u/src/alpha:main",
         "git.unpushed",
         "repos",
@@ -138,6 +141,8 @@ fn items() -> Vec<Item> {
             Class::Push,
         )],
     );
+    push.repo = Some("git.example.org/daniel/alpha".into());
+    push.repo_name = Some("alpha".into());
     let mut dirty = item(
         "git.dirty:testhost:/home/u/src/gamma",
         "git.dirty",
@@ -146,6 +151,8 @@ fn items() -> Vec<Item> {
         Vec::new(),
     );
     dirty.hidden = Some(grove::hide::dismiss("0123456789ab", now()));
+    dirty.repo = Some("git.example.org/daniel/gamma".into());
+    dirty.repo_name = Some("gamma".into());
     let mut host = item(
         "host:mac:/home/u/.workstation",
         "host.step",
@@ -285,12 +292,14 @@ fn press(app: &mut App, code: KeyCode) -> Option<Intent> {
     keys::handle(app, key(code))
 }
 
+/// Select the first item of `kind`, opening the housekeeping lines on the way.
 fn select(app: &mut App, kind: &str) {
     app.jump(false);
-    for _ in 0..10 {
+    for _ in 0..20 {
         if app.current().is_some_and(|i| i.kind == kind) {
             return;
         }
+        app.open(true);
         app.step(1);
     }
     panic!("no visible {kind} item");
@@ -299,6 +308,15 @@ fn select(app: &mut App, kind: &str) {
 #[test]
 fn draws_the_inbox_detail_and_history_line() {
     snapshot("inbox", &render(&app(), 140, 30));
+}
+
+#[test]
+fn draws_a_housekeeping_line_open_and_its_detail() {
+    let mut app = app();
+    press(&mut app, KeyCode::Char('a'));
+    press(&mut app, KeyCode::Char('G'));
+    press(&mut app, KeyCode::Right);
+    snapshot("housekeeping", &render(&app, 140, 20));
 }
 
 #[test]
@@ -349,9 +367,9 @@ fn enter_follows_the_confirm_policy_by_class() {
         (Class::Host, true),
     ] {
         let one = item(
-            "git.behind:testhost:/home/u/src/x:main",
-            "git.behind",
-            "repos",
+            "run:testhost:x:2026-11-20T09:00:00",
+            "run.review",
+            "runs",
             "x",
             vec![Step::run(["true"], Path::new("/home/u/src/x"), class)],
         );
@@ -425,13 +443,11 @@ fn keys() {
     press(&mut app, KeyCode::Char('j'));
     assert_eq!(app.current().unwrap().kind, "run.review");
     press(&mut app, KeyCode::Down);
-    assert_eq!(app.current().unwrap().kind, "git.unpushed");
+    assert_eq!(app.current().unwrap().kind, "host.step");
     press(&mut app, KeyCode::Char('k'));
     press(&mut app, KeyCode::Up);
     press(&mut app, KeyCode::Up);
     assert_eq!(app.current().unwrap().kind, "plan.sign");
-    press(&mut app, KeyCode::Char('G'));
-    assert_eq!(app.current().unwrap().kind, "host.step");
     press(&mut app, KeyCode::Char('g'));
     assert_eq!(app.current().unwrap().kind, "plan.sign");
 
@@ -526,6 +542,38 @@ fn keys() {
     assert!(matches!(press(&mut app, KeyCode::Char('q')), Some(Intent::Quit)));
 }
 
+/// Housekeeping lines (inbox note §12): one per repository, opened and closed by keys; item keys on a line say
+/// what it takes.
+#[test]
+fn housekeeping_lines_open_and_close() {
+    let mut app = app();
+    // The last row is alpha's housekeeping line: no item is selected, and item keys say what the line takes.
+    press(&mut app, KeyCode::Char('G'));
+    assert!(app.current().is_none());
+    assert_eq!(
+        app.current_row().unwrap().key(),
+        "housekeeping:git.example.org/daniel/alpha"
+    );
+    assert!(press(&mut app, KeyCode::Char('s')).is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("alpha: a repository's housekeeping (⏎ or → opens it)")
+    );
+    // Enter opens it, j reaches its item, ← closes it from there (back on the line), → and space open it.
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    press(&mut app, KeyCode::Char('j'));
+    assert_eq!(app.current().unwrap().kind, "git.unpushed");
+    press(&mut app, KeyCode::Left);
+    assert!(app.current().is_none());
+    assert_eq!(app.rows().len(), 4);
+    press(&mut app, KeyCode::Right);
+    assert_eq!(app.rows().len(), 5);
+    press(&mut app, KeyCode::Enter);
+    assert_eq!(app.rows().len(), 4);
+    press(&mut app, KeyCode::Char(' '));
+    assert_eq!(app.rows().len(), 5);
+}
+
 /// The selection follows its item across refreshes, and falls back to the same row when the item ends.
 #[test]
 fn the_selection_survives_a_refresh() {
@@ -542,9 +590,9 @@ fn the_selection_survives_a_refresh() {
     };
     app.apply(refreshed("run.review"));
     assert_eq!(app.current().unwrap().kind, "git.unpushed");
-    // The unpushed item ends (and the run is back): the selection stays on its row, the second.
+    // The unpushed item ends (and the run is back): the selection stays on its row, or the last one.
     app.apply(refreshed("git.unpushed"));
-    assert_eq!(app.current().unwrap().kind, "run.review");
+    assert_eq!(app.current().unwrap().kind, "host.step");
 }
 
 /// Inside a pot run, items carry act's refusal, and Enter says it.

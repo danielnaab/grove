@@ -85,7 +85,8 @@ fn a_failing_pot_is_partial_and_an_absent_one_is_not() {
     // The plain world has no pot and no tuteur: their items are missing, said once, and that is not partial.
     let plain = World::build();
     let out = run(plain.grove(&["inbox"]));
-    assert_eq!(out.code, 10, "{}", out.stdout);
+    // Not partial (3); and its items are housekeeping only, so 0, not 10.
+    assert_eq!(out.code, 0, "{}", out.stdout);
     assert!(
         out.stdout.contains("? runs: pot not found on PATH"),
         "{}",

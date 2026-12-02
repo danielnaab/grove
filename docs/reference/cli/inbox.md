@@ -4,11 +4,12 @@ sources:
   - grove inbox model (docs/concepts/inbox.md, grove#4), §1-§3 and §10, decided by Daniel 2026-12-01
   - tests/fixtures/README.md, "The estate" (the world these transcripts run in)
   - pot's contracts/runs-1.md (runs/1) and tuteur's contracts/status-1.md (status/1)
+  - "G2.1 UX pass, slice 1: two tiers, decided by Daniel 2026-12-01 (docs/concepts/inbox.md §12)"
 ---
 
 # grove inbox
 
-`grove inbox [ADDRESS] [--all] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
+`grove inbox [ADDRESS] [--all] [--housekeeping] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
 it (`next`). The inbox is derived from facts each time it runs; nothing marks an item done. An item ends when the
 facts that produced it change (the branch is pushed, the run is fetched).
 
@@ -19,6 +20,7 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `git.unpushed` | git | branch ahead of its upstream, or with no upstream while the repository has a remote | `git -C PATH push` (push); with no upstream, `git -C PATH push -u REMOTE BRANCH` (push) |
 | `git.behind` | git, as of the last fetch | clean branch behind its upstream, not ahead | `git -C PATH merge --ff-only @{u}` (local) |
 | `git.dirty` | git | checkout with uncommitted changes | none: committing is yours |
+| `git.worktrees` | git | repository with old worktrees that have items (below) | `git -C MAIN worktree remove PATH` per worktree, as text (manual): removing a checkout is yours |
 | `run.review` | `pot runs --json` (runs/1) | pot run in `review` | `pot review ID --fetch` in its workspace (read) |
 | `run.stopped` | `pot runs --json` (runs/1) | workspace whose newest run is a stop not granted since | pot's `fix`, when it is `pot grant …` (sign); otherwise its text (manual) |
 | `pin.behind` | `tuteur status --json` (status/1), `flake.lock` | pin behind its provider's latest release, or off release (as `grove rollout`) | `tuteur upgrade …` or `nix flake update …` (local); a flake input that names its tag is manual |
@@ -34,8 +36,8 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 A `release.unreleased` item's facts are the release conventions (a `CHANGELOG.md` section per tag, signed
 `vX.Y.Z` tags, pot's `release.json`) and tuteur's check of the latest release: `latest`, `verified` (release/1),
 `unreleased` (commits and `origin/main`), `conventions` (whether `CHANGELOG.md` at the latest tag has its section,
-`vX.Y.Z` tags that are not signed, the version file `release.json` names), `prepared` (remote `agent/release-*`
-branches) and `version`: the newest `CHANGELOG.md` section at `origin/main` above every version tag, else the patch
+`vX.Y.Z` tags that are not signed, the version file `release.json` names), `prepared` (remote `agent/release-X.Y.Z`
+branches above the latest release: one at or below it is a left-over, and `agent/release-verify` is no version) and `version`: the newest `CHANGELOG.md` section at `origin/main` above every version tag, else the patch
 after the highest version tag (tags never move, so an unsigned `v1.2.0` makes it `1.2.1`). An open landing plan
 that names the repository ends the item: the plan's items carry it from there.
 
@@ -61,11 +63,39 @@ A config repository's pull and bump are not host items: its checkout already giv
 here.
 
 Items you [snoozed or dismissed](snooze.md) are left out and counted (`hidden` in JSON); `--all` lists them
-too, each with how it is hidden. Items are grouped (`release`, `runs`, `repos`, then `hosts`), newest first within a
-group. `grove inbox` runs nothing; [`grove do`](do.md) runs an item's steps.
+too, each with how it is hidden. A pot run in a **scratch workspace** (under `/tmp`, `/var/tmp` or `$TMPDIR`,
+outside your home directory, and no checkout grove knows: the clones agents make to test in) is hidden the same
+way, by default (`"how": "scratch"`, counted in `hidden.scratch`); `--all` shows it. grove keeps nothing for it in
+`hidden.json`, so `grove unhide` has nothing to remove. `grove inbox` runs nothing; [`grove do`](do.md) runs an
+item's steps.
 
-Exit codes: **10** when any item is visible (a person has to decide; hidden items do not count), **3** when a
-source could not be read (it wins over 10: the list may be missing items), 0 when nothing needs you.
+## Two tiers
+
+Every item has a **`tier`**:
+
+- **`needs_you`**: what a person decides: plans to sign and land, releases, stopped runs to grant and runs to
+  review, pull requests and red CI, host steps and reports, `pot doctor` marks. Listed in full, grouped
+  (`release`, `runs`, `hosts`, then `forge`), newest first within a group.
+- **`housekeeping`**: chores that can wait: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind` and
+  `git.worktrees`. Listed as **one line per repository** that counts them (`beta  1 unpushed · 1 dirty`);
+  `--housekeeping` lists that tier in full, by repository, instead.
+
+**Old worktrees fold.** A worktree (not a repository's main checkout) with items is *old* when its `HEAD` is
+merged into the repository's default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
+last fetch) and behind it; unmerged work never folds. A repository's old worktrees become one
+`git.worktrees` item, whose steps are `git -C MAIN worktree remove PATH`, one per worktree, as text: grove never
+removes a checkout (a dirty one says so: git refuses to remove it until you look). Their own items keep their ids,
+so `grove show` and `grove do` still find them; in JSON they carry `folded_into`, the cleanup item's id, and they
+are not counted on their own.
+
+`--json` lists every item of both tiers, each with its `tier` (`--housekeeping --json`: that tier's alone), and
+adds `housekeeping`, one entry per repository (`repo`, `name`, `summary`, `counts` by kind, `items`), and
+`summary.needs_you` and `summary.housekeeping`.
+
+Exit codes: **10** when an item that needs you is visible (a person has to decide; hidden items do not count),
+**3** when a source could not be read (it wins over 10: the list may be missing items), 0 otherwise: housekeeping
+alone is 0.
+`--housekeeping` does not change the exit: it is a view of the same inbox.
 
 These transcripts run in the [estate](../../../tests/fixtures/README.md#the-estate), on host `testhost`, where
 the `pot` stub prints the fixture's runs and `tuteur` prints its pins. Short handles of items whose id holds a
@@ -92,21 +122,6 @@ runs
   541a0c  run.stopped         alpha: pot run e5f6 stopped for a grant                         sign
     next: cd ~/src/alpha && pot grant agent
 
-repos
-  [..]  git.behind          gamma: main 1 behind origin/main                                local
-    next: git -C ~/src/gamma merge --ff-only @{u}
-    not here: gamma is production on testhost: observed only
-  [..]  git.unpushed        beta: main 2 ahead of origin/main                               push
-    next: git -C ~/src/beta push
-  [..]  git.unpushed        epsilon: main has no upstream                                   push
-    next: git -C ~/src/epsilon push -u origin main
-  [..]  git.unpushed        gamma (~/src/worktrees/gamma/feature): feature has no upstream  push
-    next: git -C ~/src/worktrees/gamma/feature push -u origin feature
-    not here: gamma is production on testhost: observed only
-  [..]  git.dirty           beta: 1 modified, 1 untracked                                   none
-  [..]  pin.behind          app: pattern kit v1.0.0, latest v1.1.0                          local
-    next: tuteur upgrade -C ~/src/app kit@v1.1.0
-
 hosts
   88bf10  pot.doctor          mac: pot doctor marks credential api.example                    manual
     next: on mac: chmod 600 /Users/u/token
@@ -123,7 +138,43 @@ hosts
     next: on old-mac: grove here --report, signed and copied here (see the setup guide)
     not here: it runs on old-mac; grove shows it and never runs it here
 
-17 items: 4 release, 2 runs, 6 repos, 5 hosts; 7 cannot run here
+housekeeping (grove inbox --housekeeping lists it)
+  app      1 pin behind
+  beta     1 unpushed · 1 dirty
+  epsilon  1 unpushed
+  gamma    1 unpushed · 1 behind
+
+11 need you: 4 release, 2 runs, 5 hosts; 5 cannot run here · housekeeping: 6 in 4 repositories
+
+```
+
+`--housekeeping` lists the housekeeping tier in full, by repository:
+
+```console
+$ grove inbox --housekeeping
+? 10
+app  1 pin behind
+  [..]  pin.behind    app: pattern kit v1.0.0, latest v1.1.0                          local
+    next: tuteur upgrade -C ~/src/app kit@v1.1.0
+
+beta  1 unpushed · 1 dirty
+  [..]  git.unpushed  beta: main 2 ahead of origin/main                               push
+    next: git -C ~/src/beta push
+  [..]  git.dirty     beta: 1 modified, 1 untracked                                   none
+
+epsilon  1 unpushed
+  [..]  git.unpushed  epsilon: main has no upstream                                   push
+    next: git -C ~/src/epsilon push -u origin main
+
+gamma  1 unpushed · 1 behind
+  [..]  git.behind    gamma: main 1 behind origin/main                                local
+    next: git -C ~/src/gamma merge --ff-only @{u}
+    not here: gamma is production on testhost: observed only
+  [..]  git.unpushed  gamma (~/src/worktrees/gamma/feature): feature has no upstream  push
+    next: git -C ~/src/worktrees/gamma/feature push -u origin feature
+    not here: gamma is production on testhost: observed only
+
+6 housekeeping items in 4 repositories; 2 cannot run here
 
 ```
 
@@ -136,15 +187,13 @@ names: a name, `owner/name`, a path, `.` or `@group`. Items about no repository 
 $ grove inbox beta
 ? 10
 runs
-  40c7fd  run.review    beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
+  40c7fd  run.review  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
     next: cd ~/src/beta && pot review a1b2 --fetch
 
-repos
-  [..]  git.unpushed  beta: main 2 ahead of origin/main                     push
-    next: git -C ~/src/beta push
-  [..]  git.dirty     beta: 1 modified, 1 untracked                         none
+housekeeping (grove inbox --housekeeping lists it)
+  beta  1 unpushed · 1 dirty
 
-3 items: 1 runs, 2 repos
+1 needs you: 1 runs · housekeeping: 2 in 1 repository
 
 $ grove inbox .workstation
 ? 10
@@ -155,7 +204,7 @@ hosts
   [..]  host.step  testhost: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'home-manager switch --flake ~/.workstation'
 
-2 items: 2 hosts; 1 cannot run here
+2 need you: 2 hosts; 1 cannot run here
 
 $ grove inbox delta
 nothing needs you
@@ -184,6 +233,7 @@ $ grove inbox --json
       "rev": "c5c672afe9ec",
       "kind": "plan.sign",
       "group": "release",
+      "tier": "needs_you",
       "title": "plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01",
       "repo": null,
       "at": "2026-11-30T09:00:00Z",
@@ -252,8 +302,24 @@ $ grove inbox --json
   "summary": {
     "items": 17,
     "runs_here": 9,
-    "elsewhere": 4
+    "elsewhere": 4,
+    "needs_you": 11,
+    "housekeeping": 6
   },
+  "housekeeping": [
+    {
+      "repo": "testhost:[HOME]/src/app",
+      "name": "app",
+      "summary": "1 pin behind",
+      "counts": {
+        "pin.behind": 1
+      },
+      "items": [
+        "pin:testhost:[HOME]/src/app:pattern kit"
+      ]
+    },
+...
+  ],
   "sources": {
     "git": {
       "state": "ok"

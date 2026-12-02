@@ -1,4 +1,5 @@
-//! Items from git, read now: `git.unpushed`, `git.behind` (as of the last fetch) and `git.dirty`, per checkout.
+//! Items from git, read now: `git.unpushed`, `git.behind` (as of the last fetch) and `git.dirty`, per checkout;
+//! and `git.worktrees`, one per repository whose old worktrees fold into it (`docs/concepts/inbox.md` §12).
 //!
 //! One `git status` per checkout, plus `git log -1` of HEAD and the upstream for a checkout that has an item.
 //! A checkout git cannot read gives no items and makes the git source `failed` (exit 3).
@@ -17,33 +18,175 @@ use crate::parallel;
 use crate::sources::State;
 use crate::step::{Class, Step};
 
-pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
-    let checkouts: Vec<(usize, &Path)> = setup
+/// A member item's id and the id of the cleanup item it is folded into.
+pub type Fold = (String, String);
+
+pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State, Vec<Fold>) {
+    let checkouts: Vec<(usize, &crate::discover::Checkout)> = setup
         .repos
         .iter()
         .enumerate()
-        .flat_map(|(i, r)| r.checkouts.iter().map(move |c| (i, c.path.as_path())))
+        .flat_map(|(i, r)| r.checkouts.iter().map(move |c| (i, c)))
         .collect();
-    let read = parallel::map(&checkouts, |&(i, path)| {
+    let read = parallel::map(&checkouts, |&(i, checkout)| {
+        let path = checkout.path.as_path();
         let status = match git::status(path) {
             Ok(Ok(status)) => status,
             Ok(Err(reason)) | Err(crate::error::Error { message: reason, .. }) => return Err(reason),
         };
-        Ok(checkout_items(ctx, setup, i, path, &status))
+        let drafts = checkout_items(ctx, setup, i, path, &status);
+        // Only a worktree with items can fold, so only those pay for the extra reads.
+        let old = (checkout.worktree && path != setup.repos[i].path && !drafts.is_empty())
+            .then(|| old_worktree(ctx, setup, i, path, &status, &drafts))
+            .flatten();
+        Ok((drafts, old))
     });
     let mut drafts = Vec::new();
     let mut state = State::Ok;
-    for (result, (_, path)) in read.into_iter().zip(&checkouts) {
+    let mut old: BTreeMap<usize, Vec<Old>> = BTreeMap::new();
+    for (result, (i, checkout)) in read.into_iter().zip(&checkouts) {
         match result {
-            Ok(found) => drafts.extend(found),
+            Ok((found, worktree)) => {
+                drafts.extend(found);
+                if let Some(worktree) = worktree {
+                    old.entry(*i).or_default().push(worktree);
+                }
+            }
             Err(reason) => {
                 if state == State::Ok {
-                    state = State::Failed(format!("{}: {reason}", ctx.tilde(path)));
+                    state = State::Failed(format!("{}: {reason}", ctx.tilde(&checkout.path)));
                 }
             }
         }
     }
-    (drafts, state)
+    let mut folds = Vec::new();
+    for (i, worktrees) in old {
+        let cleanup = cleanup(ctx, setup, i, &worktrees);
+        let cleanup_id = format!("{}:{}:{}", cleanup.kind, ctx.host, cleanup.id);
+        for worktree in &worktrees {
+            for member in &worktree.items {
+                folds.push((member.clone(), cleanup_id.clone()));
+            }
+        }
+        drafts.push(cleanup);
+    }
+    (drafts, state, folds)
+}
+
+/// An old worktree: one whose branch is merged into its repository's default branch (and behind it). Unmerged work
+/// is never old, however far behind: a workstream can stay open for a long time (Daniel, 2026-12-02).
+struct Old {
+    path: std::path::PathBuf,
+    branch: Option<String>,
+    tip: Option<String>,
+    merged: bool,
+    behind: u64,
+    dirty: bool,
+    /// The ids of its items.
+    items: Vec<String>,
+}
+
+/// The default branch's remote-tracking ref: the primary remote's `HEAD`, else its `main` or `master`.
+fn default_branch(setup: &Setup, i: usize, path: &Path) -> Option<String> {
+    let remote = setup.repos[i].primary_remote()?.name.clone();
+    if let Some(branch) = git::remote_head(path, &remote).ok().flatten() {
+        return Some(format!("{remote}/{branch}"));
+    }
+    ["main", "master"]
+        .into_iter()
+        .map(|b| format!("{remote}/{b}"))
+        .find(|r| {
+            git::rev_parse(path, &format!("refs/remotes/{r}"))
+                .ok()
+                .flatten()
+                .is_some()
+        })
+}
+
+fn old_worktree(
+    ctx: &Context,
+    setup: &Setup,
+    i: usize,
+    path: &Path,
+    status: &Status,
+    drafts: &[Draft],
+) -> Option<Old> {
+    let default = default_branch(setup, i, path)?;
+    let behind = git::count(path, &format!("HEAD..{default}")).ok().flatten()?;
+    let merged = behind > 0 && git::is_ancestor(path, "HEAD", &default).ok()?;
+    if !merged {
+        return None;
+    }
+    Some(Old {
+        path: path.to_path_buf(),
+        branch: status.branch.clone(),
+        tip: status.oid.clone(),
+        merged,
+        behind,
+        dirty: status.tree.dirty,
+        items: drafts
+            .iter()
+            .map(|d| format!("{}:{}:{}", d.kind, ctx.host, d.id))
+            .collect(),
+    })
+}
+
+/// `git.worktrees`: one cleanup item for a repository's old worktrees. Its steps are `git worktree remove PATH`
+/// per worktree, as text: removing a checkout is the person's call, so grove never runs them (class `manual`).
+fn cleanup(ctx: &Context, setup: &Setup, i: usize, worktrees: &[Old]) -> Draft {
+    let repo = &setup.repos[i];
+    let main = repo.path.display().to_string();
+    let now = ctx.now;
+    let next = worktrees
+        .iter()
+        .map(|w| {
+            let mut text = format!("git -C {main} worktree remove {}", w.path.display());
+            if w.dirty {
+                text.push_str(" (dirty: look first; git refuses to remove it)");
+            }
+            Step::manual(text)
+        })
+        .collect();
+    let listed: Vec<serde_json::Value> = worktrees
+        .iter()
+        .map(|w| {
+            json!({
+                "path": w.path,
+                "branch": w.branch,
+                "tip": w.tip,
+                "merged": w.merged,
+                "behind": w.behind,
+                "dirty": w.dirty,
+            })
+        })
+        .collect();
+    let default = default_branch(setup, i, &repo.path);
+    let mut facts = BTreeMap::new();
+    facts.insert("worktrees".into(), Draft::fact(&listed, "git", now));
+    facts.insert("default_branch".into(), Draft::fact(&default, "git", now));
+    let rev: Vec<serde_json::Value> = worktrees
+        .iter()
+        .map(|w| json!([w.path, w.tip, w.dirty]))
+        .collect();
+    Draft {
+        host: None,
+        kind: "git.worktrees",
+        group: "repos",
+        id: main,
+        title: format!(
+            "{}: {}",
+            repo.name,
+            crate::output::plural(worktrees.len(), "old worktree")
+        ),
+        repo: Some(repo_identity(ctx, repo)),
+        at: None,
+        facts,
+        rev: json!(rev),
+        next,
+        blocked: None,
+        signs: None,
+        ends_when: "no old worktree of the repository has an item (each removed, or at work again)",
+    }
 }
 
 /// What every item of one checkout shares.

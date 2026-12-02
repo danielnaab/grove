@@ -75,9 +75,13 @@ pub enum Command {
     Inbox {
         /// Only items about these repositories: a name, owner/name, path, `.` or @group
         address: Option<String>,
-        /// List hidden (snoozed and dismissed) items too
+        /// List hidden items too (snoozed, dismissed, and runs in scratch workspaces)
         #[arg(long)]
         all: bool,
+        /// List the housekeeping tier in full (checkouts behind, dirty or unpushed, pins behind, old worktrees)
+        /// instead of what needs you
+        #[arg(long)]
+        housekeeping: bool,
     },
     /// One inbox item in full: facts with sources, steps, class, where it may run
     Show {

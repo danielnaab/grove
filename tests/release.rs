@@ -142,3 +142,43 @@ fn without_release_prepare_the_step_is_manual() {
         "prepare kit 1.2.1 by hand, or set [release] prepare in grove.toml"
     );
 }
+
+#[test]
+fn a_prepared_branch_at_or_below_the_latest_release_is_ignored() {
+    // origin/agent/release-1.1.0 and -1.0.0 were released (v1.1.0 is kit's latest signed tag): left-over branches
+    // that name no release still to come, so the item offers a prepare as if they were not there.
+    let world = World::estate();
+    let kit = world.src("kit");
+    let head = world.git(&kit, &["rev-parse", "origin/main"]);
+    // agent/release-verify is work on release tooling, not a prepared release.
+    for branch in ["release-1.1.0", "release-1.0.0", "release-verify"] {
+        world.git(
+            &kit,
+            &[
+                "update-ref",
+                &format!("refs/remotes/origin/agent/{branch}"),
+                head.trim(),
+            ],
+        );
+    }
+    let found = item(&world).unwrap();
+    assert_eq!(found["class"], "push", "{found:#}");
+    assert_eq!(found["facts"]["prepared"]["value"], serde_json::json!([]));
+    assert_eq!(found["next"][0]["argv"][2], "release-prepare");
+
+    // One above the latest release is still prepared.
+    world.git(
+        &kit,
+        &[
+            "update-ref",
+            "refs/remotes/origin/agent/release-1.2.1",
+            head.trim(),
+        ],
+    );
+    let found = item(&world).unwrap();
+    assert_eq!(found["class"], "manual");
+    assert_eq!(
+        found["facts"]["prepared"]["value"],
+        serde_json::json!(["origin/agent/release-1.2.1"])
+    );
+}

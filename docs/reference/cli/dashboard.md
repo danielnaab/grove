@@ -4,6 +4,7 @@ sources:
   - grove inbox model (docs/concepts/inbox.md, grove#4), §7 CLI parity, §8 The TUI and §9 Code layout, decided by Daniel 2026-12-01
   - grove forge model (docs/concepts/forge.md), decision 5 (the TUI refreshes forge facts every TTL while open)
   - tests/tui.rs (render snapshots in tests/snapshots/tui/, the key table, CLI parity in the estate)
+  - "G2.1 UX pass, slice 1: two tiers, decided by Daniel 2026-12-01 (docs/concepts/inbox.md §12)"
 ---
 
 # grove (the dashboard)
@@ -14,27 +15,33 @@ left, the selected item in full on the right (what [`grove show`](show.md) print
 action it takes is one of them.
 
 ```text
-grove · testhost · 4 items (1 hidden) · read 3s ago · forge 4m ago
+grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
 ┌ inbox ──────────────────────────────────────────┐┌ plan.sign bd0f65 ─────────────────────────────┐
 │release                                          ││plan.sign  bd0f65  plan 2026-12-01-tool-0.3.0: │
 │▸ plan     plan 2026-12-01-tool-0.3.0: uns…  sign││  id         plan:2026-12-01-tool-0.3.0        │
 │runs                                             ││  class      sign, runs here (testhost)        │
 │  run      beta: pot run a1b2 in review, 2…  read││  next 1     cd ~/records/landing/2026-12 && … │
-│repos                                            ││  signs      ~/records/landing/2026-12/…       │
-│  unpushed alpha main: 2 commits not pushed  push││  ...                                          │
-│hosts                                            ││                                               │
-│  host     mac: ~/.workstation … elsewhere   host││facts                                          │
+│hosts                                            ││  signs      ~/records/landing/2026-12/…       │
+│  host     mac: ~/.workstation … elsewhere   host││  ...                                          │
+│housekeeping                                     ││                                               │
+│  + alpha  1 unpushed                            ││facts                                          │
 └─────────────────────────────────────────────────┘└───────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-⏎ run  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  …
+⏎ run  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  …
 ```
+
+The list has the inbox's [two tiers](inbox.md#two-tiers): what needs you, item by item, then **housekeeping**, one
+line per repository (`+ alpha  1 unpushed`). Opening a line (`-`) lists its items under it, each one an item like
+any other; while a filter is typed every line with a match is open. With a line selected, the right pane lists its
+items.
 
 The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/snapshots/tui/).
 
 | key | does | the command it is |
 |---|---|---|
 | `j` `k`, arrows, `g` `G`, PgUp PgDn | move | |
-| Enter | run the item's steps: `read` and `local` at once; `push`, `sign`, `merge` and `host` open a dialog that repeats host, class, steps and what is signed, where only `y` runs | `grove do ITEM --rev REV` |
+| →, space; ← | open a housekeeping line; close it (from the line or one of its items) | `grove inbox --housekeeping` |
+| Enter | on a housekeeping line, open or close it; on an item, run the item's steps: `read` and `local` at once; `push`, `sign`, `merge` and `host` open a dialog that repeats host, class, steps and what is signed, where only `y` runs | `grove do ITEM --rev REV` |
 | `c` | copy the steps as a shell line (OSC 52, so it works over ssh and in tmux); the only action on another host's or a manual item | |
 | `s`, `S` | snooze for a day; snooze for a duration you type (`Nh`, `Nd`, `Nw`) | `grove snooze ITEM [DUR]` |
 | `d`, `u` | dismiss; unhide | `grove dismiss ITEM`, `grove unhide ITEM` |
@@ -58,32 +65,22 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
   128 + N (143 for SIGTERM, 129 for SIGHUP).
 
 Without a terminal (stdin or stdout not a terminal), or with `--json`, `grove` is exactly [`grove inbox`](inbox.md):
-the same output, exit codes (10 when items are visible, 3 when a source could not be read) and JSON (`"command":
+the same output, exit codes (10 when an item that needs you is visible, 3 when a source could not be read, else 0) and JSON (`"command":
 "inbox"`). A build without the `tui` feature (`cargo build --no-default-features`) is the CLI alone, and `grove`
 is `grove inbox` there at a terminal too.
 
 ```console
 $ grove
-? 10
-repos
-  [..]  git.behind    gamma: main 1 behind origin/main                                local
-    next: git -C ~/src/gamma merge --ff-only @{u}
-    not here: gamma is production on testhost: observed only
-  [..]  git.unpushed  beta: main 2 ahead of origin/main                               push
-    next: git -C ~/src/beta push
-  [..]  git.unpushed  epsilon: main has no upstream                                   push
-    next: git -C ~/src/epsilon push -u origin main
-  [..]  git.unpushed  gamma (~/src/worktrees/gamma/feature): feature has no upstream  push
-    next: git -C ~/src/worktrees/gamma/feature push -u origin feature
-    not here: gamma is production on testhost: observed only
-  [..]  git.dirty     beta: 1 modified, 1 untracked                                   none
+housekeeping (grove inbox --housekeeping lists it)
+  beta     1 unpushed · 1 dirty
+  epsilon  1 unpushed
+  gamma    1 unpushed · 1 behind
 
-5 items: 5 repos; 2 cannot run here
+nothing needs you · housekeeping: 5 in 3 repositories
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
 
 $ grove --json
-? 10
 {
   "schema": "grove/1",
   "command": "inbox",

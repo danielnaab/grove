@@ -29,6 +29,7 @@ fn main() -> ExitCode {
     let command = cli.command.unwrap_or(Command::Inbox {
         address: None,
         all: false,
+        housekeeping: false,
     });
     let name = command.name();
     let result = Context::from_env(cli.json).and_then(|ctx| run(&ctx, command));
@@ -61,7 +62,11 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
         }
         Command::Rollout { provider } => commands::rollout::run(ctx, provider.as_deref()),
         Command::Here { report } => commands::here::run(ctx, report),
-        Command::Inbox { address, all } => commands::inbox::run(ctx, address.as_deref(), all),
+        Command::Inbox {
+            address,
+            all,
+            housekeeping,
+        } => commands::inbox::run(ctx, address.as_deref(), all, housekeeping),
         Command::Snooze { item, duration } => commands::hide::snooze(ctx, &item, &duration),
         Command::Dismiss { item } => commands::hide::dismiss(ctx, &item),
         Command::Unhide { item } => commands::hide::unhide(ctx, &item),

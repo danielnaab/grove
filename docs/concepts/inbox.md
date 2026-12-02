@@ -9,6 +9,7 @@ sources:
   - "grove forge adapters note, docs/concepts/forge.md (grove#5): canonical forge identity and the forge facts' shape"
   - "pot contracts/runs-1.md and doctor-1.md (pot 0.8.0); tuteur release/1 (0.3.1); asst land --plan and its outcome files (assistant f1fc5a1 and later)"
   - "grove 0.3.0 source and transcripts; real output of grove ls/status/rollout/here, pot runs --json, pot doctor --json, tuteur status --json on platform-vm, 2026-12-01"
+  - "G2.1 UX pass (potting-shed: task grove-ux-pass and session record 2026-12-01): Daniel decided the inbox gets two tiers, 2026-12-01; real grove inbox on platform-vm, 103 items (§12)"
 ---
 
 # The inbox: items, identity and actions (G2 design)
@@ -403,6 +404,41 @@ one "No stored secrets" rule; grove runs on the host, never inside a pot run; ex
 visible items and for `grove do` needing a person; the G2 dependencies; and the contracts grove reads, with the
 release-flow conventions called "release conventions". [read only](read-only.md) and
 [JSON and exit codes](../reference/json-and-exit-codes.md) change in the same PR.
+
+## 12. Two tiers (G2.1)
+
+On Daniel's machine, 0.5.0's inbox listed 103 items, about 15 of which needed him: 30 `pin.behind`, 28
+`git.behind` (mostly agent worktrees hundreds of commits behind `main`), 14 `git.unpushed`, 12 `git.dirty`, three
+stops in agents' scratch clones under `/tmp`, and a release item naming a release branch long since tagged. Daniel
+decided (2026-12-01) that the inbox gets two tiers.
+
+- **`needs_you`**: plans (`plan.*`), `release.unreleased`, `run.stopped` and `run.review`, `forge.pr` and
+  `forge.ci`, `host.*`, `pot.doctor`. Listed in full.
+- **`housekeeping`**: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind` and `git.worktrees`. One line per
+  repository counting them (`assistant · 14 old worktrees · 3 pins behind · 1 unpushed`); `grove inbox
+  --housekeeping` lists them in full, and the dashboard opens a line with Enter, space or →.
+
+The tier is a function of the kind alone (`inbox::tier_of`), so it is predictable and the same in every view.
+`grove/1` grows only by adding fields: `tier`, `housekeeping`, `summary.needs_you`/`housekeeping`,
+`hidden.scratch`, `folded_into`. Ids, `grove show` and `grove do` are unchanged.
+
+**Old worktrees fold.** A worktree that is not its repository's main checkout and has items is *old* when its
+`HEAD` is an ancestor of the default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
+last fetch) and behind it (merged: the work landed). Unmerged work never folds, however far behind: a workstream can
+stay open for a long time (Daniel, 2026-12-02). On Daniel's machine every agent worktree with items was merged. No
+age rule: commit dates say little about agent worktrees, and the
+fixture's fixed dates would make one flaky. A repository's old worktrees become one `git.worktrees` item whose steps
+are `git -C MAIN worktree remove PATH` per worktree, as text (class `manual`): removing a checkout is the person's
+call, and git refuses a dirty one (the step says to look first). The worktrees' own items stay, with their ids, and
+carry `folded_into`; they are not listed or counted on their own.
+
+**Scratch runs are hidden.** A `run.*` item whose workspace is under `/tmp`, `/var/tmp` or `$TMPDIR`, outside the
+home directory, and no checkout grove knows is hidden by default, as if dismissed (`"how": "scratch"`); `--all`
+and the dashboard's `a` show it. It is a rule, not an entry in `hidden.json`.
+
+**Exit 10 means needs you.** `grove inbox` exits 10 when an item in the needs-you tier is visible; housekeeping
+alone exits 0, so an agent's or a script's check is not set off by a dirty checkout (Daniel, 2026-12-02; this
+narrows Decision 6).
 
 ## Decisions (Daniel, 2026-12-01)
 

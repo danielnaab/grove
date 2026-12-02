@@ -4,6 +4,26 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 ## Unreleased
 
+G2.1 UX pass, slice 1: the inbox has two tiers (design: `docs/concepts/inbox.md` §12).
+
+- `grove inbox` lists what needs you in full (plans, releases, stopped runs and reviews, pull requests, red CI,
+  hosts, `pot doctor`), then **housekeeping** (checkouts behind, dirty or unpushed, pins behind, old worktrees) as
+  one line per repository: `beta  1 unpushed · 1 dirty`. `grove inbox --housekeeping` lists that tier in full. The
+  summary line counts both tiers. The dashboard shows the same: housekeeping lines open with Enter, space or →,
+  and close with ←; the title counts `N need you · M housekeeping`.
+- `--json` adds, without removing anything: `tier` on every item (`needs_you`, `housekeeping`), a top-level
+  `housekeeping` list (one entry per repository: `repo`, `name`, `summary`, `counts`, `items`),
+  `summary.needs_you` and `summary.housekeeping`, `hidden.scratch`, and `folded_into` on folded items.
+- Old worktrees fold into one `git.worktrees` item per repository: a worktree with items whose `HEAD` is merged into
+  the default branch and behind it; unmerged work never folds. Its steps are `git -C MAIN worktree remove
+  PATH` per worktree, manual: grove never removes a checkout. The folded items keep their ids (`grove show` and
+  `grove do` still find them) and carry `folded_into`.
+- pot runs in a scratch workspace (under `/tmp`, `/var/tmp` or `$TMPDIR`, outside the home directory, and no
+  checkout grove knows) are hidden by default (`"how": "scratch"`); `grove inbox --all` shows them.
+- Fixed: `release.unreleased` no longer names a prepared `origin/agent/release-X.Y.Z` branch whose version is at or
+  below the latest signed release (a left-over from a release already tagged), nor an `agent/release-*` branch
+  whose name is no version (`agent/release-verify`: work on release tooling); it offers the prepare step again.
+- `grove inbox` exits 10 only when an item that needs you is visible; housekeeping alone exits 0 (it was 10).
 - A closed stdout (`grove … | head -1`) ends output quietly, with the command's own exit code; grove panicked before.
 - A forge redirect (GitHub's 301 for a renamed or transferred repository) is `moved (301): …` on that repository
   alone, saying to point the checkout's remote at the new name. Before, it was `forge error (301)` and failed the

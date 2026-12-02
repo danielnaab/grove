@@ -285,6 +285,11 @@ pub fn rev_parse(dir: &Path, rev: &str) -> Result<Option<String>> {
     Ok(read(dir, &["rev-parse", "--verify", "--quiet", rev])?.map(|s| s.trim().to_string()))
 }
 
+/// Whether `ancestor` is an ancestor of (or the same commit as) `of` (`git merge-base --is-ancestor`).
+pub fn is_ancestor(dir: &Path, ancestor: &str, of: &str) -> Result<bool> {
+    Ok(read(dir, &["merge-base", "--is-ancestor", ancestor, of])?.is_some())
+}
+
 /// The branch `refs/remotes/REMOTE/HEAD` points to (the remote's default branch, as of the clone or
 /// `git remote set-head`), or `None` when git does not know it.
 pub fn remote_head(dir: &Path, remote: &str) -> Result<Option<String>> {

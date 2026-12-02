@@ -1,14 +1,14 @@
-grove · testhost · 4 items (1 hidden) · read 3s ago · forge 4m ago · showing hidden
+grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago · showing hidden
 ┌ inbox ─────────────────────────────────────────────────────────────┐┌ plan.sign bd0f65 ──────────────────────────────────────────────────┐
 │release                                                             ││plan.sign  bd0f65  plan 2026-12-01-tool-0.3.0: unsigned, expires    │
 │▸ plan     plan 2026-12-01-tool-0.3.0: unsigned, expires 209…   sign││2099-01-01                                                          │
 │runs                                                                ││  id         plan:2026-12-01-tool-0.3.0                             │
 │  run      beta: pot run a1b2 in review, 2 commits (1 unsign…   read││  class      sign, runs here (testhost)                             │
-│repos                                                               ││  next 1     cd ~/records/landing/2026-12 && ssh-keygen -Y sign -f  │
-│  unpushed alpha main: 2 commits not pushed                     push││~/keys/person.pub -n landing-plan 2026-12-01-tool-0.3.0.md          │
-│  dirty    gamma: 3 files changed                     hidden    none││  next 2     cd ~/records/landing/2026-12 && asst land --plan       │
-│hosts                                                               ││2026-12-01-tool-0.3.0.md --dry-run --sign-tags --json               │
-│  host     mac: ~/.workstation activated 1a2b3c, … elsewhere    host││  signs      ~/records/landing/2026-12/2026-12-01-tool-0.3.0.md     │
+│hosts                                                               ││  next 1     cd ~/records/landing/2026-12 && ssh-keygen -Y sign -f  │
+│  host     mac: ~/.workstation activated 1a2b3c, … elsewhere    host││~/keys/person.pub -n landing-plan 2026-12-01-tool-0.3.0.md          │
+│housekeeping                                                        ││  next 2     cd ~/records/landing/2026-12 && asst land --plan       │
+│  + alpha  1 unpushed                                               ││2026-12-01-tool-0.3.0.md --dry-run --sign-tags --json               │
+│  + gamma  1 dirty                                                  ││  signs      ~/records/landing/2026-12/2026-12-01-tool-0.3.0.md     │
 │                                                                    ││             sha256                                                 │
 │                                                                    ││d7264978d7264978d7264978d7264978d7264978d7264978d7264978d7264978,   │
 │                                                                    ││the plan at HEAD                                                    │
@@ -27,4 +27,4 @@ grove · testhost · 4 items (1 hidden) · read 3s ago · forge 4m ago · showin
 │                                                                                                                                          │
 │                                                                                                                                          │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-⏎ run  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit
+⏎ run  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit

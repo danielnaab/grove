@@ -7,6 +7,7 @@ sources:
   - "G2.1 UX pass, slice 1: two tiers, decided by Daniel 2026-12-01 (docs/concepts/inbox.md §12)"
   - "G2.1 UX pass, slice 2: verbs, the detail pane's lead, item menus (Daniel, 2026-12-01/02; docs/concepts/inbox.md §13)"
   - "G2.1 UX pass, slice 3: color by role, [theme], NO_COLOR, the mouse (Daniel, 2026-12-01; docs/concepts/inbox.md §15)"
+  - "G2.1 UX pass, slice 4: rows as columns, z layouts, the status line, narrow terminals (Daniel, 2026-12-02; docs/concepts/inbox.md §16)"
 ---
 
 # grove (the dashboard)
@@ -17,28 +18,65 @@ left, the selected item in full on the right (what [`grove show`](show.md) print
 action it takes is one of them.
 
 ```text
-grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
-┌ inbox ─────────────────────────────────────────┐┌ Review run 40c7fd ────────────────────────────────┐
-│release                                         ││Review run · beta: pot run a1b2 in review, 2 commi…│
-│  Sign plan   plan 2026-12-01-tool-0.3.0: …  sign││pot run a1b2 ended with 2 commits waiting for      │
-│runs                                            ││review. Fetch them into your checkout to look at   │
-│▸ Review run  beta: pot run a1b2 in review…  read││them (pot review).                                 │
-│hosts                                           ││                                                   │
-│  Switch      mac: ~/.workstation … elsewhere host││  cd ~/src/beta                                    │
-│housekeeping                                    ││  pot review a1b2 --fetch                          │
-│  + alpha  1 unpushed                           ││                                                   │
-│                                                ││read, runs here (testhost)                         │
-│                                                ││ends when the run is fetched or discarded          │
-│                                                ││also (.): Show run · Run log · Discard run         │
-│                                                ││                                                   │
-│                                                ││i: details (ids, revs, facts)                      │
-└────────────────────────────────────────────────┘└───────────────────────────────────────────────────┘
+grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
+┌ inbox ───────────────────────────────────────────────────────────────┐┌ Open PR 67d974 ──────────────────────────────┐
+│release                                                               ││Open PR · homelab #25: docs(monarch): plan a  │
+│  Sign     plan 2026-12-01-tool-0.3.0: unsigned, expires 2099…    sign││read-only importer for the ledger and wire it │
+│runs                                                                  ││into the nightly job (yours, CI success)      │
+│  Review   beta              a1b2    in review, 2 commits (1 …    read││Pull request #25 is yours; CI is success. Open│
+│hosts                                                                 ││it to review.                                 │
+│  Switch                     mac     ~/.workstatio…  elsewhere    host││                                              │
+│forge                                                                 ││  cd ~/src/homelab                            │
+│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a re…    read││  grove open . --pr 25                        │
+│  Open   ◆ knowledge-base-…  #112  • Add a lint for dangling …    read││                                              │
+│  Open   ? grove             #7    ✗ Review the column layout     read││read, runs here (testhost)                    │
+│  Open     beta              main  ✗ failed: build, test          read││ends when the fixture changes                 │
+│housekeeping                                                          ││                                              │
+│  + alpha  1 unpushed                                                 ││i: details (ids, revs, facts)                 │
+└──────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-⏎ run  . more  i details  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  …
+Open PR · homelab #25: docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours,…
+⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R r
 ```
 
-Each row starts with the item's **verb**, what Enter does (`Review run`, `Push`, `Grant`), and ends with its
-class as a short tag. The **detail pane** leads with the verb and title, one plain sentence (what happened, what
+Each row is **columns** ([§16](../../concepts/inbox.md)), modeled on gh-dash, lazygit and k9s:
+
+| column | what | width |
+|---|---|---|
+| verb | what Enter does, in one short word (the table below) | the longest listed, at most 6 |
+| whose | a pull request's: `●` yours, `◆` an agent's, `?` asks your review | 1, only when a row has one |
+| repository | the repository's short name | the longest listed, at most 16, cut with `…` |
+| reference | `#N` for a pull request, the branch for a checkout or a red branch, the run for a pot run, the host for a host or doctor item, the forge for a missing credential; empty otherwise | the longest listed, at most 14 |
+| CI | a pull request's CI: `✓` success, `✗` failure, `•` pending, `·` none or unknown; `✗` on a red branch | 1, only when a row has one |
+| title | the rest of the title, without what the columns say (the repository, `#N`, the CI state, whose): it takes the remaining width and is cut with `…` | the rest |
+| class | the class as a short tag at the right edge, after `elsewhere` (another host's item) and `hidden` | 6 |
+
+A row about no repository and no reference (a landing plan) has its title start in the repository's column. The
+**status line** above the key bar has the selected row's full title, uncut by the columns (`Open PR · homelab #25:
+docs(monarch): … (yours, CI success)`), or a housekeeping line's repository and summary; the detail pane leads
+with the same title and the plain sentence. [`grove inbox`](inbox.md) still prints the full verb and title: it
+cuts nothing.
+
+| verb | word | | verb | word |
+|---|---|---|---|---|
+| Push | Push | | Grant | Grant |
+| Fast-forward | Sync | | Upgrade pin | Bump |
+| See changes | Look | | Switch | Switch |
+| Clean up | Clean | | Report | Report |
+| Review run | Review | | Fix | Fix |
+| Prepare release | Prep | | Sign plan | Sign |
+| Land plan | Land | | Open PR, Open CI | Open |
+| Land | Land | | Land and tag | Tag |
+| Add token | Token | | Look | Look |
+
+**Layouts.** The list has 60% of the width and the detail pane 40% by default; `z` gives the list 75%, then the
+detail pane the whole main area (the list hidden: `j` and `k` still move the selection, and the status line says
+which row it is on), then back. The title says the layout when it is not the default (`list 75/25 (z)`, `detail
+only (z)`). Below **120 columns** the detail pane is under the list, in the same proportions of the height. A
+narrow list drops columns to keep at least 20 characters of the title: first the class tag, then the whose column,
+then the reference, then it cuts the repository to 8.
+
+The **detail pane** leads with the verb and title, one plain sentence (what happened, what
 you would do), and the command in bold: `cd DIR` on a line of its own, and a long argv broken between words with
 ` \` (never inside a quoted word), so it still reads as one command. Then the class, where it runs, when it ends,
 and the alternatives. `i` adds the details: kind, handle, id, what is signed with its SHA-256, `rev`, and the facts
@@ -66,19 +104,20 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
 | `/` | filter by text (Enter keeps it, Esc clears it) | |
 | `R` | only the release group | |
 | `h` | the history as a pane | `grove log` |
+| `z` | the layout: list 60/40, list 75/25, the detail pane alone | |
 | `r` | refresh now, the forges too | `grove forge --refresh` |
 | `?`, `q` | help; quit (Ctrl-C quits from anywhere) | |
 
 - **Color**, by role and sparingly, in the terminal's own 16 ANSI colors unless grove.toml's
   [`[theme]`](../config.md#theme) says otherwise: the title's `grove` and the group headings in the accent (cyan);
   each class tag in its class's color (read and local blue, push and host yellow, sign and merge magenta, manual
-  cyan); a CI mark before each pull request's title, so CI shows even when the title is cut: ✓ green, ✗ red, •
-  yellow (pending), a dim · without CI (a red branch's `forge.ci` row has ✗ too); in titles, `CI failure` red, `CI
-  success` green, `CI pending` yellow; ✓ green and ✗ red in the history;
+  cyan); the CI column: ✓ green, ✗ red, •
+  yellow (pending), a dim · without CI; the whose mark in the accent and the reference dim; in the status line and
+  the detail pane, `CI failure` red, `CI success` green, `CI pending` yellow; ✓ green and ✗ red in the history;
   housekeeping lines, hidden items, ages and hints dim; the selected row reversed. With `NO_COLOR` (any non-empty
   value) or `TERM=dumb` there is no color at all: the same text, with bold headings, dim hints and the selected
   row reversed and marked `▸`.
-- **The mouse:** a click on a row selects it, and a double click is Enter (a confirm class still opens its dialog);
+- **The mouse:** in every layout and at every width, a click on a row selects it, and a double click is Enter (a confirm class still opens its dialog);
   a click on a housekeeping line opens or closes it; the wheel moves the selection over the list and scrolls the
   text over the detail pane; a click on a key in the key bar (`⏎ run`, `. more`, `m mark`, `q quit`, …) is that
   key. A click never answers a dialog: while a dialog, a menu or a prompt is open the mouse does nothing, and only

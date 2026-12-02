@@ -26,6 +26,17 @@ G2.1 UX pass, slice 3: color and the mouse (design: `docs/concepts/inbox.md` §1
 - `class.manual` defaults to cyan (it was plain).
 - No new dependency (crossterm and ratatui cover color and the mouse).
 
+G2.1 UX pass, slice 4: the dashboard's list in columns (design: `docs/concepts/inbox.md` §16).
+
+- The dashboard's rows are **columns**: a short verb (`Open`, `Land`, `Push`, `Sync`, `Review`, `Grant`, `Prep`,
+  …), whose a pull request is (`●` yours, `◆` an agent's, `?` asks your review), the repository, the reference
+  (`#N`, a branch, a run, a host), the CI mark, the title without the facts the columns say (cut with `…`), and
+  the class tag. A **status line** above the key bar has the selected row's full title.
+- **`z`** cycles the layout: the list 60/40 (now the default; it was 50/50), 75/25, the detail pane alone. Below
+  120 columns the detail pane is under the list, and a narrow list drops the class tag, then the whose column, then
+  the reference, to keep 20 characters of the title. The mouse works in every layout.
+- `grove inbox` and `grove/1` are unchanged. No new dependency.
+
 ## 0.6.0
 
 G2.1 UX pass, slice 2: verbs, a plain detail pane, item menus, Land (design: `docs/concepts/inbox.md` §13, §14).

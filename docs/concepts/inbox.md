@@ -15,6 +15,7 @@ sources:
   - "potting-shed tasks grove-ux-pass (No lander; Land is plain git, 2026-12-02), tuteur-release-check and release-tags-yubikey: Land, Land and tag, the signing key (§14)"
   - "tuteur release-check/1: contracts/release-check-1.md, its schema and fixtures (tuteur PR #10, branch agent/release-check, c6b29bf); the lead's decision that grove reads the owner's shape, 2026-12-02 (§14)"
   - "G2.1 UX pass, slice 3 (potting-shed: task grove-ux-pass, Decisions 2026-12-01): color by role in the terminal's ANSI colors, [theme], NO_COLOR, the mouse (§15)"
+  - "G2.1 UX pass, slice 4 (potting-shed: task grove-ux-pass; Daniel, 2026-12-02, modeled on gh-dash, lazygit and k9s): rows as columns, z layouts, the status line, narrow terminals (§16)"
 ---
 
 # The inbox: items, identity and actions (G2 design)
@@ -573,6 +574,42 @@ Daniel's first look (2026-12-01): color would help, and the dashboard should kno
   a click on a key in the key bar is that key (`tui::mouse` turns it into the key event). A click is never a `y`:
   while a dialog, menu or prompt is open the mouse does nothing. Capture stops a plain drag from selecting text;
   Option-drag (iTerm2) or Shift-drag (most terminals, tmux) still does, and `c` copies the command.
+
+## 16. The list in columns (G2.1, slice 4)
+
+Daniel, 2026-12-02: in the two-column dashboard the list's rows were clipped. At his 170-column terminal the list
+had about 83 columns, and each row spent them on `  `, a verb padded to 17, the CI mark and a title that repeated
+facts (`homelab #25: docs(monarch): plan a read-only … (yours, CI success)`) before the class tag. Modeled on
+gh-dash, lazygit and k9s, he decided:
+
+- **Rows are columns**: the verb's short form, whose a pull request is, the repository, the reference, the CI mark,
+  the title last, and the class tag at the right edge. `inbox::row::cells` derives them from the title and the
+  facts alone, like the verb and the sentence (§13), and the title loses what a column says: the repository, `#N`,
+  the CI state, whose it is, the branch, the run (`pot run ID`). A column no listed row fills is left out; the
+  repository is cut at 16 characters and the reference at 14, with `…`. The CI mark of §15 moves into its column.
+- **Short verbs** (`inbox::words::WORDS`): one word of at most six characters, `Push`, `Sync` (Fast-forward),
+  `Look` (See changes), `Clean`, `Review`, `Grant`, `Bump` (Upgrade pin), `Switch`, `Report`, `Fix`, `Prep`,
+  `Sign`, `Land` (Land plan, Land), `Tag` (Land and tag), `Open` (Open PR, Open CI), `Token` (Add token). The full
+  verb stays in the detail pane, the status line, the menu, `grove show` and `grove inbox`.
+- **Whose**, one character: `●` yours, `◆` an agent's, `?` asks your review, from the `pull` fact; its words leave
+  the title. Only pull requests have one.
+- **The reference**: `#N` for a pull request, the branch for a checkout's item or a red branch, the run for a pot
+  run, the host for a host or doctor item, the forge for a missing credential. A plan has neither repository nor
+  reference, and its title (`plan ID: unsigned, expires …`) starts in the repository's column.
+- **The status line**, above the key bar: the selected row's full title (`Open PR · homelab #25: … (yours, CI
+  success)`), cut only by the screen, so nothing is lost to the columns; a housekeeping line's repository and
+  summary.
+- **Layouts**: the list 60% and the detail pane 40% by default (the list is where the eye goes); `z` cycles to
+  75/25, then to the detail pane alone (the list hidden; the keys still move its selection), then back. The title
+  says the layout when it is not the default. The mouse finds rows from the same areas the screen is drawn in, so a
+  click selects the row under it in every layout.
+- **Narrow terminals**: below 120 columns the detail pane goes under the list, in the same proportions of the
+  height. A list too narrow for every column drops, in order, the class tag, the whose column and the reference
+  (then cuts the repository to 8) to keep at least 20 characters of the title.
+- **What does not change**: groups and their headings, housekeeping lines (summary lines across the columns), `m`'s
+  `*`, colors by role (the whose mark in the accent, the reference dim, the CI mark in its role), every key and
+  mouse action. `grove/1` is unchanged: the columns are a view of fields it already has. `grove inbox` keeps the full
+  verb and title, since it cuts nothing; the columns are the dashboard's answer to its width.
 
 ## Decisions (Daniel, 2026-12-01)
 

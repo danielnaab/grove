@@ -50,6 +50,7 @@ $ grove show stop:testhost:repo:git.example.org/daniel/alpha --json
     "rev": "be951eeae0ae",
     "kind": "run.stopped",
     "group": "runs",
+    "tier": "needs_you",
     "title": "alpha: pot run e5f6 stopped for a grant",
     "repo": "git.example.org/daniel/alpha",
     "at": "2026-11-19T08:00:00",

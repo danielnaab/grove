@@ -1,7 +1,10 @@
 //! `grove inbox`: what needs you, as items (`docs/reference/cli/inbox.md`). Derived each time; changes nothing.
 //!
-//! Exit: 3 when a source could not be read (the list may be missing items), else 10 when any item is listed,
-//! else 0.
+//! Two tiers (`docs/concepts/inbox.md` §12): what needs you, listed in full, then the housekeeping, one line per
+//! repository (`--housekeeping` lists that tier in full instead). `--json` has every item, each with its `tier`.
+//!
+//! Exit: 3 when a source could not be read (the list may be missing items), else 10 when any item is visible, in
+//! either tier, else 0.
 
 use std::fmt::Write;
 
@@ -9,10 +12,10 @@ use super::Setup;
 use crate::context::Context;
 use crate::error::Result;
 use crate::exit::Exit;
-use crate::inbox::{self, GROUPS, Inbox, Item};
+use crate::inbox::{self, GROUPS, HOUSEKEEPING, Inbox, Item, NEEDS_YOU};
 use crate::output::{self, Table, plural};
 
-pub fn run(ctx: &Context, address: Option<&str>, all: bool) -> Result<Exit> {
+pub fn run(ctx: &Context, address: Option<&str>, all: bool, housekeeping: bool) -> Result<Exit> {
     let setup = Setup::load(ctx)?;
     // Resolve the address first, so a bad one fails before anything is read.
     let target = address.map(|a| setup.target(ctx, Some(a))).transpose()?;
@@ -31,9 +34,15 @@ pub fn run(ctx: &Context, address: Option<&str>, all: bool) -> Result<Exit> {
     if !all {
         inbox.drop_hidden();
     }
+    // The exit says what the inbox holds, whichever tier is listed.
     let exit = exit(&inbox);
+    if housekeeping {
+        inbox.only_tier(HOUSEKEEPING);
+    }
     if ctx.json {
         output::print_json("inbox", &inbox);
+    } else if housekeeping {
+        print_housekeeping(ctx, &inbox);
     } else {
         print_human(ctx, &inbox);
     }
@@ -50,19 +59,16 @@ pub fn exit(inbox: &Inbox) -> Exit {
     }
 }
 
+/// What needs you, in full, by group; then one line per repository for the housekeeping.
 fn print_human(ctx: &Context, inbox: &Inbox) {
+    let needs: Vec<&Item> = inbox.items.iter().filter(|i| i.tier == NEEDS_YOU).collect();
     let mut table = Table::default();
-    for item in &inbox.items {
-        table.row([
-            item.short.clone(),
-            item.kind.to_string(),
-            inbox::tilde_text(ctx, &item.title),
-            item.class.name().to_string(),
-        ]);
+    for item in &needs {
+        table.row(item_row(ctx, item));
     }
     let rendered = table.render("  ");
     let mut group = None;
-    for (line, item) in rendered.lines().zip(&inbox.items) {
+    for (line, item) in rendered.lines().zip(&needs) {
         if group != Some(item.group) {
             if group.is_some() {
                 crate::outln!();
@@ -73,13 +79,85 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
         crate::outln!("{line}");
         print_steps(ctx, item);
     }
+    if !inbox.housekeeping.is_empty() {
+        if !needs.is_empty() {
+            crate::outln!();
+        }
+        crate::outln!("housekeeping (grove inbox --housekeeping lists it)");
+        let mut lines = Table::default();
+        for repo in &inbox.housekeeping {
+            lines.row([inbox::tilde_text(ctx, &repo.name), repo.summary.clone()]);
+        }
+        crate::out!("{}", lines.render("  "));
+    }
     if !inbox.items.is_empty() {
         crate::outln!();
     }
-    crate::outln!("{}", summary_line(inbox));
+    crate::outln!("{}", summary_line(inbox, &needs));
     for note in inbox.source_notes() {
         crate::outln!("{note}");
     }
+}
+
+/// `grove inbox --housekeeping`: that tier in full, by repository. Items folded into a cleanup item are listed
+/// by it (its steps name each worktree), not on their own.
+fn print_housekeeping(ctx: &Context, inbox: &Inbox) {
+    let groups = inbox::housekeeping(&inbox.items);
+    let listed: Vec<&Item> = groups
+        .iter()
+        .flat_map(|(_, items)| items.iter().copied())
+        .collect();
+    let mut table = Table::default();
+    for item in &listed {
+        table.row(item_row(ctx, item));
+    }
+    let rendered = table.render("  ");
+    let mut lines = rendered.lines();
+    for (n, (repo, items)) in groups.iter().enumerate() {
+        if n > 0 {
+            crate::outln!();
+        }
+        crate::outln!("{}  {}", inbox::tilde_text(ctx, &repo.name), repo.summary);
+        for item in items {
+            if let Some(line) = lines.next() {
+                crate::outln!("{line}");
+            }
+            print_steps(ctx, item);
+        }
+    }
+    if !groups.is_empty() {
+        crate::outln!();
+    }
+    let line = if listed.is_empty() {
+        "no housekeeping".to_string()
+    } else {
+        let mut line = format!(
+            "{} in {}",
+            plural(listed.len(), "housekeeping item"),
+            repositories(groups.len())
+        );
+        let blocked = listed
+            .iter()
+            .filter(|i| !i.runs_here && !i.next.is_empty())
+            .count();
+        if blocked > 0 {
+            let _ = write!(line, "; {blocked} cannot run here");
+        }
+        line
+    };
+    crate::outln!("{}", with_hidden(line, inbox));
+    for note in inbox.source_notes() {
+        crate::outln!("{note}");
+    }
+}
+
+fn item_row(ctx: &Context, item: &Item) -> [String; 4] {
+    [
+        item.short.clone(),
+        item.kind.to_string(),
+        inbox::tilde_text(ctx, &item.title),
+        item.class.name().to_string(),
+    ]
 }
 
 /// `next:` lines under an item, and why it may not run here.
@@ -95,35 +173,59 @@ pub fn print_steps(ctx: &Context, item: &Item) {
     }
 }
 
-/// `8 items: 2 runs, 6 repos; 2 cannot run here`, or `nothing needs you`.
-fn summary_line(inbox: &Inbox) -> String {
+/// `11 need you: 4 release, 2 runs, 5 hosts; 5 cannot run here · housekeeping: 6 in 4 repositories`, or
+/// `nothing needs you`.
+fn summary_line(inbox: &Inbox, needs: &[&Item]) -> String {
+    let mut line = if needs.is_empty() {
+        let hidden = inbox.hidden.total();
+        if inbox.housekeeping.is_empty() && hidden > 0 && !inbox.items.iter().any(|i| i.hidden.is_some()) {
+            return format!("nothing needs you ({hidden} hidden: grove inbox --all)");
+        }
+        "nothing needs you".to_string()
+    } else {
+        let groups: Vec<String> = GROUPS
+            .iter()
+            .filter_map(|g| {
+                let n = needs.iter().filter(|i| i.group == *g).count();
+                (n > 0).then(|| format!("{n} {g}"))
+            })
+            .collect();
+        let verb = if needs.len() == 1 { "needs" } else { "need" };
+        let mut line = format!("{} {verb} you: {}", needs.len(), groups.join(", "));
+        let blocked = needs.iter().filter(|i| !i.runs_here).count();
+        if blocked > 0 {
+            let _ = write!(line, "; {blocked} cannot run here");
+        }
+        line
+    };
+    if !inbox.housekeeping.is_empty() {
+        let _ = write!(
+            line,
+            " · housekeeping: {} in {}",
+            inbox.summary.housekeeping,
+            repositories(inbox.housekeeping.len())
+        );
+    }
+    with_hidden(line, inbox)
+}
+
+/// The line, then how many items are hidden and, when none is listed, how to see them.
+fn with_hidden(mut line: String, inbox: &Inbox) -> String {
     let hidden = inbox.hidden.total();
-    // Hidden items not listed: say how to see them.
-    let listed_hidden = inbox.items.iter().any(|i| i.hidden.is_some());
-    if inbox.items.is_empty() {
-        return if hidden > 0 {
-            format!("nothing needs you ({hidden} hidden: grove inbox --all)")
-        } else {
-            "nothing needs you".into()
-        };
-    }
-    let groups: Vec<String> = GROUPS
-        .iter()
-        .filter_map(|g| {
-            let n = inbox.items.iter().filter(|i| i.group == *g).count();
-            (n > 0).then(|| format!("{n} {g}"))
-        })
-        .collect();
-    let mut line = format!("{}: {}", plural(inbox.items.len(), "item"), groups.join(", "));
-    let blocked = inbox.items.iter().filter(|i| !i.runs_here).count();
-    if blocked > 0 {
-        let _ = write!(line, "; {blocked} cannot run here");
-    }
     if hidden > 0 {
-        let _ = write!(line, "; {hidden} hidden");
+        let listed_hidden = inbox.items.iter().any(|i| i.hidden.is_some());
+        let _ = write!(line, " · {hidden} hidden");
         if !listed_hidden {
             line.push_str(" (grove inbox --all)");
         }
     }
     line
+}
+
+fn repositories(n: usize) -> String {
+    if n == 1 {
+        "1 repository".into()
+    } else {
+        format!("{n} repositories")
+    }
 }

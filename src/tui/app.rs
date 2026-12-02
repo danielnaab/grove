@@ -4,7 +4,9 @@
 use std::time::SystemTime;
 
 use crate::context::Context;
-use crate::inbox::{Inbox, Item};
+use std::collections::BTreeSet;
+
+use crate::inbox::{self, HOUSEKEEPING, Housekeeping, Inbox, Item};
 use crate::log::{Action, Confirmed};
 
 /// What the dashboard draws from: one derivation of the inbox and the action log, and the context it was made
@@ -63,10 +65,12 @@ pub struct App {
     pub snapshot: Option<Snapshot>,
     /// Why the last refresh failed (grove.toml unreadable, say); the snapshot before it stays on screen.
     pub error: Option<String>,
-    /// The selected item's id, kept across refreshes.
+    /// The selected row's key (an item's id, or a housekeeping line's), kept across refreshes.
     pub selected: Option<String>,
-    /// The selection's row among the visible items, for when its item leaves.
+    /// The selection's row among the rows, for when its item leaves.
     pub cursor: usize,
+    /// The housekeeping lines opened (Enter, space or →), by key.
+    pub expanded: BTreeSet<String>,
     pub mode: Mode,
     /// Show hidden items too (`a`).
     pub show_hidden: bool,
@@ -90,6 +94,7 @@ impl App {
             error: None,
             selected: None,
             cursor: 0,
+            expanded: BTreeSet::new(),
             mode: Mode::List,
             show_hidden: false,
             filter: String::new(),
@@ -114,7 +119,8 @@ impl App {
         self.reselect();
     }
 
-    /// The items listed, in the inbox's order: hidden ones only with `a`, and narrowed by `/` and `R`.
+    /// The items the view lets through, in the inbox's order (both tiers, folded items too): hidden ones only with
+    /// `a`, and narrowed by `/` and `R`. What `grove inbox --json` lists (`--all` with `a`).
     pub fn visible(&self) -> Vec<&Item> {
         let Some(snapshot) = &self.snapshot else {
             return Vec::new();
@@ -130,58 +136,116 @@ impl App {
             .collect()
     }
 
-    /// The selected item, when anything is listed.
-    pub fn current(&self) -> Option<&Item> {
+    /// The list's rows: what needs you, item by item; then one line per repository for the housekeeping, with its
+    /// items under it when it is open (always while a filter is typed).
+    pub fn rows(&self) -> Vec<Row<'_>> {
         let visible = self.visible();
-        let index = self.index_in(&visible)?;
-        visible.get(index).copied()
+        let mut rows: Vec<Row> = visible
+            .iter()
+            .filter(|i| i.tier != HOUSEKEEPING)
+            .map(|&item| Row::Item { item, under: None })
+            .collect();
+        for (line, items) in inbox::housekeeping(visible.iter().copied()) {
+            let key = group_key(&line);
+            let open = !self.filter.is_empty() || self.expanded.contains(&key);
+            let under = open.then(|| key.clone());
+            rows.push(Row::Group {
+                key,
+                line,
+                items: items.clone(),
+                open,
+            });
+            if let Some(under) = under {
+                rows.extend(items.into_iter().map(|item| Row::Item {
+                    item,
+                    under: Some(under.clone()),
+                }));
+            }
+        }
+        rows
     }
 
-    fn index_in(&self, visible: &[&Item]) -> Option<usize> {
-        if visible.is_empty() {
+    /// The selected item, when an item's row is selected.
+    pub fn current(&self) -> Option<&Item> {
+        match self.current_row()? {
+            Row::Item { item, .. } => Some(item),
+            Row::Group { .. } => None,
+        }
+    }
+
+    /// The selected row.
+    pub fn current_row(&self) -> Option<Row<'_>> {
+        let rows = self.rows();
+        let index = self.index_in(&rows)?;
+        rows.into_iter().nth(index)
+    }
+
+    fn index_in(&self, rows: &[Row]) -> Option<usize> {
+        if rows.is_empty() {
             return None;
         }
-        let by_id = self
+        let by_key = self
             .selected
             .as_ref()
-            .and_then(|id| visible.iter().position(|i| &i.id == id));
-        Some(by_id.unwrap_or(self.cursor.min(visible.len() - 1)))
+            .and_then(|key| rows.iter().position(|r| r.key() == *key));
+        Some(by_key.unwrap_or(self.cursor.min(rows.len() - 1)))
     }
 
-    /// Point the selection at a listed item: the same one when it is still listed, else the same row.
+    /// Point the selection at a row: the same one when it is still listed, else the same row number.
     pub fn reselect(&mut self) {
-        let visible = self.visible();
-        let index = self.index_in(&visible);
-        let id = index.map(|n| visible[n].id.clone());
+        let rows = self.rows();
+        let index = self.index_in(&rows);
+        let key = index.map(|n| rows[n].key());
         if let Some(n) = index {
             self.cursor = n;
         }
-        self.selected = id;
+        self.selected = key;
     }
 
     /// Move the selection by `delta` rows, within the list.
     pub fn step(&mut self, delta: isize) {
-        let visible = self.visible();
-        let Some(index) = self.index_in(&visible) else {
+        let rows = self.rows();
+        let Some(index) = self.index_in(&rows) else {
             return;
         };
-        let last = visible.len() - 1;
+        let last = rows.len() - 1;
         let to = index.saturating_add_signed(delta).min(last);
-        let id = visible[to].id.clone();
+        let key = rows[to].key();
         self.cursor = to;
-        self.selected = Some(id);
+        self.selected = Some(key);
     }
 
     /// Move to the first (`false`) or last (`true`) row.
     pub fn jump(&mut self, last: bool) {
-        let visible = self.visible();
-        if visible.is_empty() {
+        let rows = self.rows();
+        if rows.is_empty() {
             return;
         }
-        let to = if last { visible.len() - 1 } else { 0 };
-        let id = visible[to].id.clone();
+        let to = if last { rows.len() - 1 } else { 0 };
+        let key = rows[to].key();
         self.cursor = to;
-        self.selected = Some(id);
+        self.selected = Some(key);
+    }
+
+    /// Open (`true`) or close a housekeeping line: the selected one, or the one the selected item is under (which
+    /// is then selected). Whether anything changed.
+    pub fn open(&mut self, open: bool) -> bool {
+        let Some(row) = self.current_row() else {
+            return false;
+        };
+        let key = match row {
+            Row::Group { key, .. } => key,
+            Row::Item { under: Some(key), .. } if !open => key,
+            Row::Item { .. } => return false,
+        };
+        let changed = if open {
+            self.expanded.insert(key.clone())
+        } else {
+            self.expanded.remove(&key)
+        };
+        self.selected = Some(key);
+        self.reselect();
+        changed
     }
 
     /// The context items are shown with: the snapshot's (for `~` and ages).
@@ -197,6 +261,38 @@ impl App {
             (Some(s), false) => format!("read {}", crate::output::age(now, s.ctx.now)),
         }
     }
+}
+
+/// A row of the list.
+#[derive(Debug, Clone)]
+pub enum Row<'a> {
+    /// An item; `under` is the housekeeping line it is listed under, when it is.
+    Item { item: &'a Item, under: Option<String> },
+    /// One repository's housekeeping, and its items.
+    Group {
+        key: String,
+        line: Housekeeping,
+        items: Vec<&'a Item>,
+        open: bool,
+    },
+}
+
+impl Row<'_> {
+    /// What keeps the selection on this row across refreshes.
+    pub fn key(&self) -> String {
+        match self {
+            Row::Item { item, .. } => item.id.clone(),
+            Row::Group { key, .. } => key.clone(),
+        }
+    }
+}
+
+/// A housekeeping line's key: `housekeeping:` and the repository's identity (or name).
+fn group_key(line: &Housekeeping) -> String {
+    format!(
+        "housekeeping:{}",
+        line.repo.as_deref().unwrap_or(line.name.as_str())
+    )
 }
 
 /// What `/` matches: the handle, kind, title, id, class and where, lowercased.

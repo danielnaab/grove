@@ -4,7 +4,8 @@
 //! | key | does |
 //! |---|---|
 //! | `j` `k`, arrows, `g` `G`, PgUp PgDn | move |
-//! | Enter | run: `read`/`local` at once; a confirm class opens a dialog where only `y` runs |
+//! | Enter | run: `read`/`local` at once; a confirm class opens a dialog where only `y` runs; on a housekeeping line, open or close it |
+//! | space, → / ← | open / close a repository's housekeeping line |
 //! | `c` | copy the steps as a shell line (OSC 52); the only action on another host's or a manual item |
 //! | `s`, `S` | snooze 1d; snooze for a duration you type |
 //! | `d`, `u` | dismiss; unhide |
@@ -20,7 +21,7 @@ use std::time::Duration;
 
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
-use super::app::{App, Intent, Mode};
+use super::app::{App, Intent, Mode, Row};
 use crate::act::{self, Policy};
 use crate::log::Confirmed;
 use crate::step::Step;
@@ -111,7 +112,24 @@ fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
         KeyCode::PageUp => app.step(-10),
         KeyCode::Char('g') | KeyCode::Home => app.jump(false),
         KeyCode::Char('G') | KeyCode::End => app.jump(true),
-        KeyCode::Enter => return enter(app),
+        KeyCode::Enter => {
+            let line = match app.current_row() {
+                Some(Row::Group { open, .. }) => Some(open),
+                _ => None,
+            };
+            if let Some(open) = line {
+                app.open(!open);
+                return None;
+            }
+            return enter(app);
+        }
+        KeyCode::Char(' ') | KeyCode::Right => {
+            app.open(true);
+        }
+        KeyCode::Left => {
+            app.open(false);
+        }
+        KeyCode::Char('c' | 's' | 'S' | 'd' | 'u') if on_line(app) => {}
         KeyCode::Char('c') => return copy(app),
         KeyCode::Char('s') => {
             let item = app.current()?;
@@ -138,6 +156,17 @@ fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
                 app.message = Some(format!("{} {} is not hidden", item.kind, item.short));
                 return None;
             }
+            if item
+                .hidden
+                .as_ref()
+                .is_some_and(|h| h.how == crate::hide::SCRATCH)
+            {
+                app.message = Some(format!(
+                    "{} {} is a run in a scratch workspace, hidden by default (a shows it)",
+                    item.kind, item.short
+                ));
+                return None;
+            }
             return Some(Intent::Unhide { id: item.id.clone() });
         }
         KeyCode::Char('a') => {
@@ -159,6 +188,16 @@ fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
         _ => {}
     }
     None
+}
+
+/// Whether a housekeeping line is selected; if so, say what it takes (item keys act on items).
+fn on_line(app: &mut App) -> bool {
+    let name = match app.current_row() {
+        Some(Row::Group { line, .. }) => line.name,
+        _ => return false,
+    };
+    app.message = Some(format!("{name}: a repository's housekeeping (⏎ or → opens it)"));
+    true
 }
 
 /// Enter: what `grove do` would do with this item at a terminal, from `act`: run at once, ask for a `y`, or say

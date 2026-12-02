@@ -219,15 +219,14 @@ every host. Their next step opens the page (read): forge writes stay with the fo
 ```console
 $ grove inbox wiki
 ? 10
-repos
-  [..]  git.unpushed  wiki: main has no upstream                            push
-    next: git -C ~/src/wiki push -u origin main
-
 forge
-  [..]  forge.pr      wiki #41: forge notes (review requested, CI pending)  read
+  [..]  forge.pr  wiki #41: forge notes (review requested, CI pending)  read
     next: cd ~/src/wiki && grove open . --pr 41
 
-2 items: 1 repos, 1 forge
+housekeeping (grove inbox --housekeeping lists it)
+  wiki  1 unpushed
+
+1 needs you: 1 forge · housekeeping: 1 in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
 

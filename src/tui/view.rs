@@ -2,10 +2,12 @@
 //! caller passes `now`), so a test can draw it into ratatui's `TestBackend` and compare the text.
 //!
 //! ```text
-//! grove · HOST · N items (H hidden) · read 3s ago · forge 4m ago
+//! grove · HOST · N need you · M housekeeping (H hidden) · read 3s ago · forge 4m ago
 //! ┌ inbox ───────────────────────────┐┌ KIND SHORT ─────────────────────────┐
 //! │ GROUP                            ││ what `grove show` prints            │
 //! │ ▸ kind  title          …  class  ││                                     │
+//! │ housekeeping                     ││                                     │
+//! │ + repo  2 behind · 1 dirty       ││                                     │
 //! └──────────────────────────────────┘└─────────────────────────────────────┘
 //! history: the newest actions from the log, on one line (`h`: a pane, as `grove log`)
 //! keys, or what just happened
@@ -22,18 +24,19 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
-use super::app::{App, Mode};
+use super::app::{App, Mode, Row};
 use crate::context::Context;
-use crate::inbox::{self, Item, State};
+use crate::inbox::{self, HOUSEKEEPING, Housekeeping, Item, NEEDS_YOU, State};
 use crate::log::Action;
 
-const KEYS: &str = "⏎ run  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit";
+const KEYS: &str = "⏎ run  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit";
 
 const HELP: &[&str] = &[
     "j k ↑ ↓ g G   move",
     "⏎             run: read and local at once; push, sign, merge and host",
     "              open a dialog that repeats host, class, steps and signs,",
     "              where only y runs (as grove do at a terminal)",
+    "→ ← space     open / close a repository's housekeeping line (⏎ too)",
     "c             copy the steps as a shell line (OSC 52); the only action",
     "              on another host's or a manual item",
     "s / S         snooze 1d / for a duration you type (Nh, Nd, Nw)",
@@ -72,12 +75,30 @@ pub fn draw(frame: &mut Frame, app: &App, now: SystemTime) {
     }
 }
 
-/// `grove · HOST · 9 items (3 hidden) · read 3s ago · forge 4m ago`, and what narrows the list.
+/// `grove · HOST · 9 need you · 40 housekeeping (3 hidden) · read 3s ago · forge 4m ago`, and what narrows the
+/// list.
 fn title_line(app: &App, now: SystemTime) -> String {
     let mut parts = vec!["grove".to_string(), app.host.clone()];
     if let Some(snapshot) = &app.snapshot {
         let inbox = &snapshot.inbox;
-        let mut items = crate::output::plural(inbox.visible(), "item");
+        let shown = |i: &&Item| i.hidden.is_none() && i.folded_into.is_none();
+        let needs = inbox
+            .items
+            .iter()
+            .filter(|i| i.tier == NEEDS_YOU)
+            .filter(shown)
+            .count();
+        let chores = inbox
+            .items
+            .iter()
+            .filter(|i| i.tier == HOUSEKEEPING)
+            .filter(shown)
+            .count();
+        parts.push(format!(
+            "{needs} {} you",
+            if needs == 1 { "needs" } else { "need" }
+        ));
+        let mut items = format!("{chores} housekeeping");
         let hidden = inbox.hidden.total();
         if hidden > 0 {
             let _ = write!(items, " ({hidden} hidden)");
@@ -128,7 +149,8 @@ fn draw_list(frame: &mut Frame, app: &App, area: Rect) {
     frame.render_widget(Paragraph::new(lines).scroll((offset, 0)), inner);
 }
 
-/// The inbox's rows (group headings, items, the sources that could not be read), and the selected row.
+/// The inbox's rows (group headings, items, housekeeping lines, the sources that could not be read), and the
+/// selected row.
 fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
     let mut lines = Vec::new();
     let Some(snapshot) = &app.snapshot else {
@@ -136,29 +158,39 @@ fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
         return (vec![Line::from(text)], None);
     };
     let ctx = &snapshot.ctx;
-    let visible = app.visible();
-    let current = app.current().map(|i| i.id.clone());
+    let rows = app.rows();
+    let current = app.current_row().map(|r| r.key());
     let mut selected = None;
     let mut group = None;
-    for item in &visible {
-        if group != Some(item.group) {
-            lines.push(Line::styled(item.group.to_string(), bold()));
-            group = Some(item.group);
+    for row in &rows {
+        let heading = match row {
+            Row::Item { item, under: None } => item.group,
+            _ => HOUSEKEEPING,
+        };
+        if group != Some(heading) {
+            lines.push(Line::styled(heading.to_string(), bold()));
+            group = Some(heading);
         }
-        let chosen = current.as_deref() == Some(item.id.as_str());
+        let chosen = current.as_deref() == Some(row.key().as_str());
         if chosen {
             selected = Some(lines.len());
         }
         let mut style = Style::default();
-        if item.hidden.is_some() {
-            style = style.add_modifier(Modifier::DIM);
-        }
         if chosen {
             style = style.add_modifier(Modifier::REVERSED);
         }
-        lines.push(Line::styled(item_row(ctx, item, chosen, width), style));
+        let text = match row {
+            Row::Item { item, under } => {
+                if item.hidden.is_some() {
+                    style = style.add_modifier(Modifier::DIM);
+                }
+                item_row(ctx, item, chosen, under.is_some(), width)
+            }
+            Row::Group { line, open, .. } => group_row(ctx, line, *open, chosen, width),
+        };
+        lines.push(Line::styled(text, style));
     }
-    if visible.is_empty() {
+    if rows.is_empty() {
         let inbox = &snapshot.inbox;
         let narrowed = app.release_only || !app.filter.is_empty();
         lines.push(Line::from(if narrowed {
@@ -185,9 +217,10 @@ fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
     (lines, selected)
 }
 
-/// `▸ kind     title …            elsewhere  class`, fitted to `width`.
-fn item_row(ctx: &Context, item: &Item, chosen: bool, width: usize) -> String {
+/// `▸ kind     title …            elsewhere  class`, fitted to `width`; indented under a housekeeping line.
+fn item_row(ctx: &Context, item: &Item, chosen: bool, under: bool, width: usize) -> String {
     let marker = if chosen { "▸" } else { " " };
+    let indent = if under { "    " } else { "" };
     let kind = kind_label(item);
     let mut right = String::new();
     if item.where_ != ctx.host {
@@ -197,8 +230,23 @@ fn item_row(ctx: &Context, item: &Item, chosen: bool, width: usize) -> String {
         right.push_str("hidden  ");
     }
     let _ = write!(right, "{:>6}", item.class.name());
-    let left = format!("{marker} {kind:<8} {}", inbox::tilde_text(ctx, &item.title));
+    let left = format!(
+        "{marker} {indent}{kind:<8} {}",
+        inbox::tilde_text(ctx, &item.title)
+    );
     fit(&left, &right, width)
+}
+
+/// `▸ + assistant  14 old worktrees · 3 pins behind · 1 unpushed` (`-` when open), fitted to `width`.
+fn group_row(ctx: &Context, line: &Housekeeping, open: bool, chosen: bool, width: usize) -> String {
+    let marker = if chosen { "▸" } else { " " };
+    let sign = if open { "-" } else { "+" };
+    let left = format!(
+        "{marker} {sign} {}  {}",
+        inbox::tilde_text(ctx, &line.name),
+        line.summary
+    );
+    fit(&left, "", width)
 }
 
 /// A short kind for the list: the id's first part, without `git.` (`dirty`, `run`, `stop`, `plan`, `pr`).
@@ -224,10 +272,19 @@ fn fit(left: &str, right: &str, width: usize) -> String {
 }
 
 fn draw_detail(frame: &mut Frame, app: &App, area: Rect) {
-    let (title, text) = match (app.current(), app.ctx()) {
-        (Some(item), Some(ctx)) => (
+    let (title, text) = match (app.current_row(), app.ctx()) {
+        (Some(Row::Item { item, .. }), Some(ctx)) => (
             format!(" {} {} ", item.kind, item.short),
             inbox::detail(ctx, item),
+        ),
+        (
+            Some(Row::Group {
+                line, items, open, ..
+            }),
+            Some(ctx),
+        ) => (
+            format!(" housekeeping {} ", line.name),
+            group_detail(ctx, &line, &items, open),
         ),
         _ => (" detail ".to_string(), String::new()),
     };
@@ -237,6 +294,33 @@ fn draw_detail(frame: &mut Frame, app: &App, area: Rect) {
         Paragraph::new(lines).block(block).wrap(Wrap { trim: false }),
         area,
     );
+}
+
+/// A housekeeping line in full: the repository, then its items as `grove inbox --housekeeping` lists them.
+fn group_detail(ctx: &Context, line: &Housekeeping, items: &[&Item], open: bool) -> String {
+    let mut out = format!("{}  {}\n", inbox::tilde_text(ctx, &line.name), line.summary);
+    if let Some(repo) = &line.repo {
+        let _ = writeln!(out, "  repo  {}", inbox::tilde_text(ctx, repo));
+    }
+    out.push('\n');
+    let mut table = crate::output::Table::default();
+    for item in items {
+        table.row([
+            item.short.clone(),
+            item.kind.to_string(),
+            inbox::tilde_text(ctx, &item.title),
+            item.class.name().to_string(),
+        ]);
+    }
+    out.push_str(&table.render("  "));
+    out.push('\n');
+    out.push_str(if open {
+        "← closes it; its items are listed under it"
+    } else {
+        "⏎ or → opens it, to act on each item"
+    });
+    out.push('\n');
+    out
 }
 
 fn draw_history(frame: &mut Frame, app: &App, area: Rect) {

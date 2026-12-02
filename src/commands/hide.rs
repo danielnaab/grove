@@ -74,6 +74,12 @@ pub fn unhide(ctx: &Context, handle: &str) -> Result<Exit> {
         );
     } else if removed {
         crate::outln!("unhid {} {}", item.kind, item.short);
+    } else if item.hidden.as_ref().is_some_and(|h| h.how == hide::SCRATCH) {
+        crate::outln!(
+            "{} {} is a run in a scratch workspace, hidden by default (grove inbox --all shows it)",
+            item.kind,
+            item.short
+        );
     } else {
         crate::outln!("{} {} is not hidden", item.kind, item.short);
     }

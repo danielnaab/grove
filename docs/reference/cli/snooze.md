@@ -32,26 +32,22 @@ snoozed run.review 40c7fd until [..], or until it changes
 
 $ grove inbox beta
 ? 10
-repos
-  [..]  git.unpushed  beta: main 2 ahead of origin/main  push
-    next: git -C ~/src/beta push
-  [..]  git.dirty     beta: 1 modified, 1 untracked      none
+housekeeping (grove inbox --housekeeping lists it)
+  beta  1 unpushed · 1 dirty
 
-2 items: 2 repos; 1 hidden (grove inbox --all)
+nothing needs you · housekeeping: 2 in 1 repository · 1 hidden (grove inbox --all)
 
 $ grove inbox beta --all
 ? 10
 runs
-  40c7fd  run.review    beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
+  40c7fd  run.review  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
     next: cd ~/src/beta && pot review a1b2 --fetch
     hidden: snoozed until [..], or until it changes
 
-repos
-  [..]  git.unpushed  beta: main 2 ahead of origin/main                     push
-    next: git -C ~/src/beta push
-  [..]  git.dirty     beta: 1 modified, 1 untracked                         none
+housekeeping (grove inbox --housekeeping lists it)
+  beta  1 unpushed · 1 dirty
 
-3 items: 1 runs, 2 repos; 1 hidden
+1 needs you: 1 runs · housekeeping: 2 in 1 repository · 1 hidden
 
 $ grove snooze 40c7 2w
 snoozed run.review 40c7fd until [..], or until it changes
@@ -84,7 +80,7 @@ runs
   541a0c  run.stopped  alpha: pot run e5f6 stopped for a grant  sign
     next: cd ~/src/alpha && pot grant agent
 
-1 item: 1 runs
+1 needs you: 1 runs
 
 ```
 
@@ -128,12 +124,15 @@ $ grove inbox beta --all --json
   ],
   "hidden": {
     "snoozed": 1,
-    "dismissed": 0
+    "dismissed": 0,
+    "scratch": 0
   },
   "summary": {
     "items": 3,
     "runs_here": 2,
-    "elsewhere": 0
+    "elsewhere": 0,
+    "needs_you": 1,
+    "housekeeping": 2
   },
 ...
 }

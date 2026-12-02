@@ -41,6 +41,21 @@ use crate::step::{self, Class, Step};
 /// Groups, in the order the inbox shows them.
 pub const GROUPS: [&str; 5] = ["release", "runs", "repos", "hosts", "forge"];
 
+/// The tier of items a person decides on: signs, merges, grants, reviews, red CI, plans, hosts, releases.
+pub const NEEDS_YOU: &str = "needs_you";
+/// The tier of chores that can wait: checkouts behind, dirty or unpushed, pins behind, old worktrees. Shown as one
+/// line per repository.
+pub const HOUSEKEEPING: &str = "housekeeping";
+
+/// An item kind's tier (`docs/concepts/inbox.md` §12).
+pub fn tier_of(kind: &str) -> &'static str {
+    if kind.starts_with("git.") || kind == "pin.behind" {
+        HOUSEKEEPING
+    } else {
+        NEEDS_YOU
+    }
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct Item {
     pub id: String,
@@ -48,6 +63,8 @@ pub struct Item {
     pub rev: String,
     pub kind: &'static str,
     pub group: &'static str,
+    /// `needs_you` or `housekeeping`.
+    pub tier: &'static str,
     pub title: String,
     /// The repository's identity (`host/owner/name` from its forge remote, else `HOST:PATH`), when the item is
     /// about one.
@@ -68,6 +85,13 @@ pub struct Item {
     /// How the item is hidden (`grove snooze`, `grove dismiss`), when it is.
     pub hidden: Option<crate::hide::Entry>,
     pub ends_when: &'static str,
+    /// The cleanup item (`git.worktrees`) this item is folded into: it is about an old worktree, and is listed
+    /// there, not on its own. Its id still works everywhere.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folded_into: Option<String>,
+    /// The repository's name, for the housekeeping lines.
+    #[serde(skip)]
+    pub repo_name: Option<String>,
 }
 
 /// What a producer makes; `collect` adds the handles, class and where it may run.
@@ -124,6 +148,10 @@ pub struct Summary {
     pub runs_here: usize,
     /// Items for another host.
     pub elsewhere: usize,
+    /// Items in the `needs_you` tier.
+    pub needs_you: usize,
+    /// Items in the `housekeeping` tier, not counting those folded into a cleanup item.
+    pub housekeeping: usize,
 }
 
 impl Summary {
@@ -132,8 +160,88 @@ impl Summary {
             items: items.len(),
             runs_here: items.iter().filter(|i| i.runs_here && !i.next.is_empty()).count(),
             elsewhere: items.iter().filter(|i| i.where_ != host).count(),
+            needs_you: items.iter().filter(|i| i.tier == NEEDS_YOU).count(),
+            housekeeping: items
+                .iter()
+                .filter(|i| i.tier == HOUSEKEEPING && i.folded_into.is_none())
+                .count(),
         }
     }
+}
+
+/// One repository's housekeeping, as one line: `assistant · 14 old worktrees · 3 pins behind · 1 unpushed`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Housekeeping {
+    /// The repository's identity, as items' `repo`.
+    pub repo: Option<String>,
+    pub name: String,
+    /// `14 old worktrees · 1 unpushed · 1 dirty · 2 behind · 3 pins behind`.
+    pub summary: String,
+    /// Items by kind (folded items are counted in their cleanup item's worktrees).
+    pub counts: BTreeMap<&'static str, usize>,
+    /// The items' ids, in the inbox's order; not those folded into a cleanup item.
+    pub items: Vec<String>,
+}
+
+/// The housekeeping items among `items`, one entry per repository, by name, each with its items.
+pub fn housekeeping<'a>(items: impl IntoIterator<Item = &'a Item>) -> Vec<(Housekeeping, Vec<&'a Item>)> {
+    let mut by_repo: BTreeMap<(String, Option<String>), Vec<&Item>> = BTreeMap::new();
+    for item in items {
+        if item.tier != HOUSEKEEPING || item.folded_into.is_some() {
+            continue;
+        }
+        let name = item
+            .repo_name
+            .clone()
+            .or_else(|| item.repo.clone())
+            .unwrap_or_else(|| "(no repository)".into());
+        by_repo.entry((name, item.repo.clone())).or_default().push(item);
+    }
+    by_repo
+        .into_iter()
+        .map(|((name, repo), items)| {
+            let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+            let mut worktrees = 0;
+            for item in &items {
+                *counts.entry(item.kind).or_default() += 1;
+                if item.kind == "git.worktrees" {
+                    worktrees += item
+                        .facts
+                        .get("worktrees")
+                        .and_then(|f| f.value.as_ref().ok())
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len);
+                }
+            }
+            let n = |kind: &str| counts.get(kind).copied().unwrap_or(0);
+            let parts: Vec<String> = [
+                (worktrees, output::plural(worktrees, "old worktree")),
+                (n("git.unpushed"), format!("{} unpushed", n("git.unpushed"))),
+                (n("git.dirty"), format!("{} dirty", n("git.dirty"))),
+                (n("git.behind"), format!("{} behind", n("git.behind"))),
+                (
+                    n("pin.behind"),
+                    if n("pin.behind") == 1 {
+                        "1 pin behind".to_string()
+                    } else {
+                        format!("{} pins behind", n("pin.behind"))
+                    },
+                ),
+            ]
+            .into_iter()
+            .filter(|(count, _)| *count > 0)
+            .map(|(_, text)| text)
+            .collect();
+            let line = Housekeeping {
+                repo,
+                name,
+                summary: parts.join(" · "),
+                counts,
+                items: items.iter().map(|i| i.id.clone()).collect(),
+            };
+            (line, items)
+        })
+        .collect()
 }
 
 #[derive(Debug, Serialize)]
@@ -172,6 +280,8 @@ impl Sources {
 pub struct HiddenCount {
     pub snoozed: usize,
     pub dismissed: usize,
+    /// Runs in a scratch workspace under a temporary directory, hidden by default (§12).
+    pub scratch: usize,
 }
 
 impl HiddenCount {
@@ -185,11 +295,12 @@ impl HiddenCount {
         HiddenCount {
             snoozed: count("snooze"),
             dismissed: count("dismiss"),
+            scratch: count(crate::hide::SCRATCH),
         }
     }
 
     pub fn total(&self) -> usize {
-        self.snoozed + self.dismissed
+        self.snoozed + self.dismissed + self.scratch
     }
 }
 
@@ -200,6 +311,8 @@ pub struct Inbox {
     pub items: Vec<Item>,
     pub hidden: HiddenCount,
     pub summary: Summary,
+    /// The housekeeping tier, one entry per repository.
+    pub housekeeping: Vec<Housekeeping>,
     pub sources: Sources,
     /// When the forges' facts were last refreshed (the oldest of them), for the dashboard's title.
     #[serde(skip)]
@@ -209,15 +322,25 @@ pub struct Inbox {
 impl Inbox {
     /// An inbox of these items, counted, as `collect` makes it (for the dashboard's tests).
     pub fn new(ctx: &Context, items: Vec<Item>, sources: Sources, forge_at: Option<SystemTime>) -> Inbox {
-        Inbox {
+        let mut inbox = Inbox {
             host: ctx.host.clone(),
             observed_at: crate::observe::Time(ctx.now),
             hidden: HiddenCount::of(&items),
             summary: Summary::of(&ctx.host, &items),
+            housekeeping: Vec::new(),
             items,
             sources,
             forge_at,
-        }
+        };
+        inbox.recount();
+        inbox
+    }
+
+    /// Count the items again: the summary and the housekeeping lines (not `hidden`, which keeps counting what was
+    /// left out).
+    fn recount(&mut self) {
+        self.summary = Summary::of(&self.host, &self.items);
+        self.housekeeping = housekeeping(&self.items).into_iter().map(|(h, _)| h).collect();
     }
 
     /// `? SOURCE: why` for each source that could not be read, as `grove inbox` prints them under its list. No
@@ -258,14 +381,20 @@ impl Inbox {
     /// the whole inbox.
     pub fn retain(&mut self, keep: impl Fn(&Item) -> bool) {
         self.items.retain(|i| keep(i));
-        self.summary = Summary::of(&self.host, &self.items);
         self.hidden = HiddenCount::of(&self.items);
+        self.recount();
     }
 
     /// Leave out the hidden items, still counting them in `hidden`.
     pub fn drop_hidden(&mut self) {
         self.items.retain(|i| i.hidden.is_none());
-        self.summary = Summary::of(&self.host, &self.items);
+        self.recount();
+    }
+
+    /// Keep only one tier's items, still counting the hidden ones of every tier.
+    pub fn only_tier(&mut self, tier: &str) {
+        self.items.retain(|i| i.tier == tier);
+        self.recount();
     }
 
     /// Items not hidden.
@@ -333,7 +462,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
 /// `collect`, reading the forges as `forge` says: the dashboard reads the cache alone (`Mode::Cached`) and
 /// refreshes it on a thread of its own (`forge::refresh`).
 pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mode) -> Result<Inbox> {
-    let (mut drafts, git) = git::items(ctx, setup);
+    let (mut drafts, git, folds) = git::items(ctx, setup);
     let sources = crate::sources::Sources::load();
     let (run_drafts, pot) = runs::items(ctx, setup, &sources);
     drafts.extend(run_drafts);
@@ -352,6 +481,17 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
     let mut items: Vec<Item> = drafts.into_iter().map(|d| finish(ctx, d, inside_pot)).collect();
+    let folds: BTreeMap<String, String> = folds.into_iter().collect();
+    let mut names: BTreeMap<String, String> = BTreeMap::new();
+    for repo in &setup.repos {
+        names
+            .entry(repo_identity(ctx, repo))
+            .or_insert_with(|| repo.name.clone());
+    }
+    for item in &mut items {
+        item.folded_into = folds.get(&item.id).cloned();
+        item.repo_name = item.repo.as_ref().and_then(|r| names.get(r)).cloned();
+    }
     assign_shorts(&mut items);
     items.sort_by(|a, b| order(a).cmp(&order(b)));
 
@@ -367,15 +507,18 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     apply_hidden(ctx, &mut items, &sources);
 
     let summary = Summary::of(&ctx.host, &items);
-    Ok(Inbox {
+    let mut inbox = Inbox {
         host: ctx.host.clone(),
         observed_at: crate::observe::Time(ctx.now),
         hidden: HiddenCount::of(&items),
         items,
         summary,
+        housekeeping: Vec::new(),
         sources,
         forge_at,
-    })
+    };
+    inbox.recount();
+    Ok(inbox)
 }
 
 /// Mark the hidden items, and drop the entries that are spent (best effort: hiding is only a preference).
@@ -387,12 +530,20 @@ fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
             .items
             .get(&item.id)
             .filter(|e| e.hides(&item.rev, ctx.now))
-            .cloned();
+            .cloned()
+            .or_else(|| {
+                in_scratch(ctx, item).then(|| crate::hide::Entry {
+                    how: crate::hide::SCRATCH.into(),
+                    rev: item.rev.clone(),
+                    until: None,
+                    at: time(ctx.now),
+                })
+            });
     }
     let revs: BTreeMap<&str, &str> = items.iter().map(|i| (i.id.as_str(), i.rev.as_str())).collect();
     let source_ok = |id: &str| {
         let state = match id.split(':').next().unwrap_or_default() {
-            "git.unpushed" | "git.behind" | "git.dirty" => &sources.git,
+            "git.unpushed" | "git.behind" | "git.dirty" | "git.worktrees" => &sources.git,
             "run" | "stop" => &sources.pot,
             "pin" => &sources.tuteur,
             "host" | "report" => &sources.hosts,
@@ -414,6 +565,32 @@ fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
             h.items.len() != before
         });
     }
+}
+
+/// Whether an item is a pot run in a scratch workspace: one under a temporary directory (`/tmp`, `/var/tmp` or
+/// `$TMPDIR`), outside the home directory, that is no checkout grove knows. Agents clone there to test, and stop
+/// there for grants nobody needs to give; such items are hidden by default (§12), and `--all` shows them.
+fn in_scratch(ctx: &Context, item: &Item) -> bool {
+    if !item.kind.starts_with("run.") || item.repo.is_some() {
+        return false;
+    }
+    let Some(path) = item
+        .facts
+        .get("workspace")
+        .and_then(|f| f.value.as_ref().ok())
+        .and_then(Value::as_str)
+        .map(Path::new)
+    else {
+        return false;
+    };
+    if path.starts_with(&ctx.home) {
+        return false;
+    }
+    let mut temporary = vec![std::path::PathBuf::from("/tmp"), "/var/tmp".into()];
+    if let Some(dir) = std::env::var_os("TMPDIR").filter(|d| !d.is_empty()) {
+        temporary.push(dir.into());
+    }
+    temporary.iter().any(|t| path.starts_with(t))
 }
 
 /// Sort key: group order, then newest first (no time last), then id.
@@ -453,6 +630,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         id,
         kind: d.kind,
         group: d.group,
+        tier: tier_of(d.kind),
         title: d.title,
         repo: d.repo,
         at: d.at,
@@ -465,6 +643,8 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         signs: d.signs,
         hidden: None,
         ends_when: d.ends_when,
+        folded_into: None,
+        repo_name: None,
     }
 }
 
@@ -679,6 +859,7 @@ mod tests {
             rev: String::new(),
             kind: "git.dirty",
             group: "repos",
+            tier: HOUSEKEEPING,
             title: String::new(),
             repo: None,
             at: None,
@@ -691,6 +872,8 @@ mod tests {
             signs: None,
             hidden: None,
             ends_when: "",
+            folded_into: None,
+            repo_name: None,
         }
     }
 
@@ -718,7 +901,10 @@ mod tests {
                 items: 2,
                 runs_here: 0,
                 elsewhere: 0,
+                needs_you: 0,
+                housekeeping: 2,
             },
+            housekeeping: Vec::new(),
             sources: Sources {
                 git: State::Ok,
                 tuteur: State::Ok,

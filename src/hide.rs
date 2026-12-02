@@ -21,9 +21,13 @@ const VERSION: u32 = 1;
 /// A lock older than this was left by a process that died: it is taken over.
 const STALE_LOCK: Duration = Duration::from_secs(30);
 
+/// How a run in a scratch workspace under a temporary directory is hidden: by default, by a rule, not by an entry
+/// in `hidden.json` (`docs/concepts/inbox.md` §12).
+pub const SCRATCH: &str = "scratch";
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Entry {
-    /// `snooze` or `dismiss`.
+    /// `snooze` or `dismiss`; `scratch` for a run in a scratch workspace (never stored).
     pub how: String,
     pub rev: String,
     /// When a snooze ends (RFC 3339, UTC); `null` for a dismissal.
@@ -43,6 +47,9 @@ impl Entry {
 
     /// `snoozed until 2026-12-02T16:05:00Z, or until it changes`, `dismissed until it changes (rev …)`.
     pub fn display(&self) -> String {
+        if self.how == SCRATCH {
+            return "a scratch workspace under a temporary directory, hidden by default".into();
+        }
         match &self.until {
             Some(until) => format!("snoozed until {until}, or until it changes"),
             None => format!("dismissed until it changes (rev {})", self.rev),

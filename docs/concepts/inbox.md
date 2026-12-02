@@ -548,7 +548,13 @@ Daniel's first look (2026-12-01): color would help, and the dashboard should kno
   refresh), `warning` (CI pending, unreadable sources, `not run`), `ok` (green CI, ✓), `dim` (housekeeping lines,
   hidden items, ages, hints), `accent` (the title, the group headings, the key bar's keys), `selection` (the
   selected row), and one per class (`class.read` … `class.manual`): the class tag that slice 2 kept at the right
-  edge becomes a color. ANSI has no orange, so sign and merge are magenta, merge bold; push and host yellow.
+  edge becomes a color. ANSI has no orange, so sign and merge are magenta, merge bold; push and host yellow; manual
+  cyan (Daniel, 2026-12-02: most of what needs him by hand is manual, so it should not be plain).
+- **A CI mark before a pull request's title** (Daniel, 2026-12-02): on platform-vm the titles were cut before
+  their `CI …` part. `forge.pr` rows show one character from the `pull` fact's CI state, ✓ success, ✗ failure, •
+  pending, · none or unknown, and `forge.ci` rows ✗; colored by role in the dashboard (ok, failure, warning, dim),
+  plain in `grove inbox` (`inbox::ci_mark`, `inbox::list_title`). The JSON is unchanged: the state is already in
+  the `pull` fact.
 - **`[theme]` in grove.toml** maps each role to a paint: a color name or `#rrggbb`, `on COLOR`, and `bold`, `dim`,
   `italic`, `underline`, `reverse` (`theme` module; [config reference](../reference/config.md#theme), with an
   exact Gruvbox example). Unknown keys and words are config errors with their line, like any other key. The theme

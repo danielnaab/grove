@@ -1153,6 +1153,7 @@ fn roles_take_the_terminals_ansi_colors_by_default() {
     assert!(selected.modifier.contains(Modifier::REVERSED));
     assert_eq!(cell(&buffer, "Sign plan   plan", "sign│").fg, Color::Magenta);
     assert_eq!(cell(&buffer, "Review run  beta", "read│").fg, Color::Blue);
+    assert_eq!(theme_default_manual(), Color::Cyan);
     assert_eq!(cell(&buffer, "Switch      mac", "host│").fg, Color::Yellow);
     // Housekeeping lines are dim.
     assert!(cell(&buffer, "+ alpha", "alpha").modifier.contains(Modifier::DIM));
@@ -1193,6 +1194,66 @@ fn ci_states_are_colored() {
     let buffer = draw(&app, 160, 20);
     assert_eq!(cell(&buffer, "Open CI", "CI failure").fg, Color::Red);
     assert_eq!(cell(&buffer, "#5", "CI success").fg, Color::Green);
+    // A one-character mark before the title says CI even when the title is cut.
+    assert_eq!(cell(&buffer, "Open CI", "✗ beta").fg, Color::Red);
+    assert_eq!(cell(&buffer, "#5", "✓ alpha").fg, Color::Green);
+    let narrow = draw(&app, 60, 20);
+    assert_eq!(cell(&narrow, "Open PR  ✓", "✓").fg, Color::Green);
+}
+
+/// The CI mark of a pull request, by its CI state: ✓ success, ✗ failure, • pending, a dim · when none or unknown.
+#[test]
+fn pull_requests_carry_a_ci_mark() {
+    use ratatui::style::{Color, Modifier};
+    let mut ctx = ctx();
+    ctx.now = now();
+    let with_ci = |number: u64, state: Option<&str>| {
+        let mut pr = pull(number, "6847c9b35aff");
+        let mut pull = pr.facts["pull"].value.clone().unwrap();
+        match state {
+            Some(state) => pull["ci"]["state"] = json!(state),
+            None => {
+                pull.as_object_mut().unwrap().remove("ci");
+            }
+        }
+        pr.facts
+            .insert("pull".into(), Fact::known(pull, "fixture", now()));
+        pr
+    };
+    let items = vec![
+        with_ci(1, Some("success")),
+        with_ci(2, Some("failure")),
+        with_ci(3, Some("pending")),
+        with_ci(4, Some("none")),
+        with_ci(6, None),
+    ];
+    for (item, mark) in items.iter().zip(["✓", "✗", "•", "·", "·"]) {
+        assert_eq!(
+            grove::inbox::ci_mark(item).map(grove::inbox::CiMark::glyph),
+            Some(mark)
+        );
+    }
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx, items, sources(), None),
+        ctx,
+        actions: Vec::new(),
+    }));
+    let buffer = draw(&app, 160, 20);
+    assert_eq!(cell(&buffer, "alpha #2", "✗ alpha").fg, Color::Red);
+    assert_eq!(cell(&buffer, "alpha #3", "• alpha").fg, Color::Yellow);
+    assert!(
+        cell(&buffer, "alpha #4", "· alpha")
+            .modifier
+            .contains(Modifier::DIM)
+    );
+    assert!(
+        cell(&buffer, "alpha #6", "· alpha")
+            .modifier
+            .contains(Modifier::DIM)
+    );
+    // Other kinds have none.
+    assert!(grove::inbox::ci_mark(&self::items()[1]).is_none());
 }
 
 /// `[theme]` paints the roles with exact colors (`#rrggbb`): truecolor, as written.
@@ -1450,4 +1511,25 @@ fn the_key_bar_is_clickable() {
     assert_eq!(app.expanded.len(), 1);
     click(&mut app, open, t + Duration::from_secs(1));
     assert!(app.expanded.is_empty());
+}
+
+/// `class.manual` is cyan by default.
+fn theme_default_manual() -> ratatui::style::Color {
+    let mut ctx = ctx();
+    ctx.now = now();
+    let manual = item(
+        "credential:testhost:forgejo",
+        "forge.credential",
+        "forge",
+        "forgejo: no read credential",
+        vec![Step::manual("make a token")],
+    );
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx, vec![manual], sources(), None),
+        ctx,
+        actions: Vec::new(),
+    }));
+    let buffer = draw(&app, 140, 20);
+    cell(&buffer, "Add token", "manual│").fg
 }

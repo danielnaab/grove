@@ -459,19 +459,32 @@ fn item_row(ctx: &Context, look: &Look, item: &Item, shape: &Shape) -> Line<'sta
     }
     let class = item.class.name();
     let _ = write!(right, "{class:>6}");
-    let left = format!(
-        "{pointer}{indent}{:<verbs$}  {}",
-        item.verb,
-        inbox::tilde_text(ctx, &item.title),
-        verbs = shape.verbs
-    );
+    let head = format!("{pointer}{indent}{:<verbs$}  ", item.verb, verbs = shape.verbs);
+    let mark = inbox::ci_mark(item);
+    let left = format!("{head}{}", inbox::list_title(ctx, item));
     let text = fit(&left, &right, shape.width);
     // The fitted text ends with the class name (unless the pane is too narrow for it).
     let (body, tag) = match text.strip_suffix(class) {
         Some(body) => (body.to_string(), class),
         None => (text.clone(), ""),
     };
-    let mut spans = highlight(&body, &ci_marks(look));
+    // The CI mark, in its role, right after the verb column (when the pane is wide enough to show it).
+    let mut spans = Vec::new();
+    let body = match mark.map(|m| (m, format!("{head}{}", m.glyph()))) {
+        Some((mark, marked)) if body.starts_with(&marked) => {
+            spans.push(Span::raw(head.clone()));
+            let style = match mark {
+                inbox::CiMark::Success => look.ok,
+                inbox::CiMark::Failure => look.failure,
+                inbox::CiMark::Pending => look.warning,
+                inbox::CiMark::Unknown => look.dim,
+            };
+            spans.push(Span::styled(mark.glyph(), style));
+            body[marked.len()..].to_string()
+        }
+        _ => body,
+    };
+    spans.extend(highlight(&body, &ci_marks(look)));
     if !tag.is_empty() {
         spans.push(Span::styled(tag.to_string(), look.class(item.class)));
     }

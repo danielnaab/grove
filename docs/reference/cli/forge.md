@@ -220,7 +220,7 @@ every host. Their next step opens the page (read): forge writes stay with the fo
 $ grove inbox wiki
 ? 10
 forge
-  [..]  Open PR  wiki #41: forge notes (review requested, CI pending)  read
+  [..]  Open PR  • wiki #41: forge notes (review requested, CI pending)  read
     next: cd ~/src/wiki && grove open . --pr 41
 
 housekeeping (grove inbox --housekeeping lists it)

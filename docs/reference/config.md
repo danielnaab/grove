@@ -56,17 +56,17 @@ has (Gruvbox, Solarized, a light theme). `[theme]` changes any role:
 
 | role | default | what it paints |
 |---|---|---|
-| `failure` | `red` | red CI (`CI failure`), ✗ in the history, a failed action in the history pane, a refresh that failed |
-| `warning` | `yellow` | `CI pending`, a source grove could not read (`? pins: …`), `not run: …` |
-| `ok` | `green` | green CI (`CI success`), ✓ in the history |
-| `dim` | `dim` | housekeeping lines, hidden items, the ages in the title, hints, the key bar's words |
+| `failure` | `red` | red CI (`CI failure`, the ✗ mark before a pull request's or branch's title), ✗ in the history, a failed action in the history pane, a refresh that failed |
+| `warning` | `yellow` | `CI pending` (the • mark), a source grove could not read (`? pins: …`), `not run: …` |
+| `ok` | `green` | green CI (`CI success`, the ✓ mark), ✓ in the history |
+| `dim` | `dim` | a pull request without CI (the · mark), housekeeping lines, hidden items, the ages in the title, hints, the key bar's words |
 | `accent` | `cyan bold` | `grove` in the title, the group headings, the key bar's keys |
 | `selection` | `reverse` | the selected row (the `▸` marker is there too) |
 | `class.read`, `class.local` | `blue` | the class tag at the right edge of a row, the class in the detail pane and the menu |
 | `class.push`, `class.host` | `yellow` | the same, and the border of their confirm dialog |
 | `class.sign` | `magenta` | the same |
 | `class.merge` | `magenta bold` | the same |
-| `class.manual` | `plain` | the same |
+| `class.manual` | `cyan` | the same: a step for you to do by hand |
 
 A **paint** is a few words, in any order:
 
@@ -106,7 +106,7 @@ class.push = "#fabd2f"
 class.host = "#d3869b"
 class.sign = "#fe8019"
 class.merge = "#fe8019 bold"
-class.manual = "plain"
+class.manual = "#8ec07c"
 ```
 
 **No color.** With `NO_COLOR` set to anything but the empty string ([no-color.org](https://no-color.org)), or

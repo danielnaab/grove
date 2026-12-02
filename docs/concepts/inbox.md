@@ -13,7 +13,7 @@ sources:
   - "G2.1 UX pass, slice 2 (potting-shed: task grove-ux-pass, Decisions 2026-12-01/02): a plain detail pane, a verb per item, item menus drawn from the owning tool's commands, grove --help grouped (§13)"
   - "pot's docs/reference/pot.md (pot review RUN, --fetch, --discard; pot runs ID): the commands a run's menu offers"
   - "potting-shed tasks grove-ux-pass (No lander; Land is plain git, 2026-12-02), tuteur-release-check and release-tags-yubikey: Land, Land and tag, the signing key (§14)"
-  - "tuteur release-check/1: contracts/release-check-1.md, its schema and fixtures (tuteur PR #10, branch agent/release-check, 394cbb1); the lead's decision that grove reads the owner's shape, 2026-12-02 (§14)"
+  - "tuteur release-check/1: contracts/release-check-1.md, its schema and fixtures (tuteur PR #10, branch agent/release-check, c6b29bf); the lead's decision that grove reads the owner's shape, 2026-12-02 (§14)"
 ---
 
 # The inbox: items, identity and actions (G2 design)
@@ -512,8 +512,9 @@ steps as tuteur prints them. grove never calls a forge's write API.
   the SHA asked about, `result` `pass`, `fail` or `unknown`, the `rules` that neither pass nor skip (their `status`
   and `reason`) as the reasons, and `next`, steps of `{class, cwd, argv}`, only when `result` is `pass`. Then the
   item's steps are Land, `tuteur release check -C REPO X.Y.Z SHA` again (it exits 0 only when ready, so a failure
-  stops before any tag), then tuteur's `next` as published: `git tag -s -m MSG vX.Y.Z SHA` (`sign`), `git push
-  origin refs/tags/vX.Y.Z` (`push`) and `tuteur release verify -C REPO --json vX.Y.Z` (`read`), each in tuteur's
+  stops before any tag), then tuteur's `next` as published: `git tag -s -m MSG vX.Y.Z SHA` (`sign`), `git tag -v
+  vX.Y.Z` (`read`: a tag made with the wrong key stops here, before it is public), `git push origin
+  refs/tags/vX.Y.Z` (`push`) and `tuteur release verify -C REPO --json vX.Y.Z` (`read`), each in tuteur's
   `cwd`. The item's class is `sign` and its `y` covers the whole sequence. Without the check (no tuteur, or a
   tuteur without `release check`), or with another result, the item says why and offers Land alone. A step with a
   class grove does not know, or a relative `cwd`, is text for a person and never runs.

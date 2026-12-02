@@ -85,7 +85,7 @@
     "next": {
       "type": "array",
       "items": { "$ref": "#/$defs/step" },
-      "description": "when result is pass: sign, push, read, in order; else empty"
+      "description": "when result is pass: sign (git tag -s), read (git tag -v), push, read (tuteur release verify), in order; else empty"
     }
   },
   "if": { "properties": { "result": { "const": "pass" } } },

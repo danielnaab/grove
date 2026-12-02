@@ -964,9 +964,11 @@ fn a_release_branch_offers_land_and_tag_with_tuteurs_steps() {
         steps[3],
         ["git", "tag", "-s", "-m", "page-rules v1.3.0", "v1.3.0", &sha]
     );
-    assert_eq!(steps[4], ["git", "push", "origin", "refs/tags/v1.3.0"]);
+    // The tag's signature is checked before it is pushed.
+    assert_eq!(steps[4], ["git", "tag", "-v", "v1.3.0"]);
+    assert_eq!(steps[5], ["git", "push", "origin", "refs/tags/v1.3.0"]);
     assert_eq!(
-        steps[5],
+        steps[6],
         ["tuteur", "release", "verify", "-C", &alpha, "--json", "v1.3.0"]
     );
     assert_eq!(item["next"][3]["cwd"], alpha.as_str());
@@ -976,7 +978,7 @@ fn a_release_branch_offers_land_and_tag_with_tuteurs_steps() {
         .iter()
         .map(|s| s["class"].as_str().unwrap())
         .collect();
-    assert_eq!(classes, ["local", "push", "read", "sign", "push", "read"]);
+    assert_eq!(classes, ["local", "push", "read", "sign", "read", "push", "read"]);
     assert!(alt(&item, "land").is_some(), "Land alone stays in the menu");
     assert!(
         item["signer"].as_str().unwrap().starts_with("git's signing key"),

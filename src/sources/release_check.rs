@@ -158,6 +158,7 @@ mod tests {
                     cwd,
                     Class::Sign
                 ),
+                Step::run(["git", "tag", "-v", "v1.1.0"], cwd, Class::Read),
                 Step::run(["git", "push", "origin", "refs/tags/v1.1.0"], cwd, Class::Push),
                 Step::run(
                     ["tuteur", "release", "verify", "-C", REPO, "--json", "v1.1.0"],

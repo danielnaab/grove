@@ -61,6 +61,10 @@ pub enum ForgeError {
     },
     /// 404: no such repository, or no access (forges answer 404 for both).
     NotFound,
+    /// A redirect (301, 302, 307, 308), which grove never follows: the repository was renamed or transferred.
+    Moved {
+        status: u16,
+    },
     RateLimited {
         until: SystemTime,
     },
@@ -81,6 +85,10 @@ impl std::fmt::Display for ForgeError {
         match self {
             ForgeError::Refused { status } => write!(f, "credential refused ({status})"),
             ForgeError::NotFound => f.write_str("not found (404)"),
+            ForgeError::Moved { status } => write!(
+                f,
+                "moved ({status}): renamed or transferred on the forge; point this checkout's remote at the new name"
+            ),
             ForgeError::RateLimited { until } => {
                 write!(f, "rate limited until {}", output::timestamp(*until))
             }
@@ -442,6 +450,7 @@ impl<'a> Call<'a> {
         Err(match status {
             401 | 403 => ForgeError::Refused { status },
             404 => ForgeError::NotFound,
+            301 | 302 | 307 | 308 => ForgeError::Moved { status },
             _ => ForgeError::Server { status },
         })
     }
@@ -449,7 +458,9 @@ impl<'a> Call<'a> {
 
 fn status_of(error: &ForgeError) -> u16 {
     match error {
-        ForgeError::Refused { status } | ForgeError::Server { status } => *status,
+        ForgeError::Refused { status } | ForgeError::Server { status } | ForgeError::Moved { status } => {
+            *status
+        }
         ForgeError::NotFound => 404,
         ForgeError::RateLimited { .. } => 429,
         _ => 0,

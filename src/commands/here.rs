@@ -212,19 +212,19 @@ fn print_json(ctx: &Context, locals: &[Local], steps: &[Step], rows: &[PinRow], 
 
 fn print_human(ctx: &Context, steps: &[Step], rows: &[PinRow], unknown: &[String]) {
     if steps.is_empty() {
-        println!("{} owes nothing", ctx.host);
+        crate::outln!("{} owes nothing", ctx.host);
     } else {
-        println!("{} owes {}", ctx.host, plural(steps.len(), "step"));
+        crate::outln!("{} owes {}", ctx.host, plural(steps.len(), "step"));
         for step in steps {
-            println!("  {}", step.what);
-            println!("    {}", step.next);
+            crate::outln!("  {}", step.what);
+            crate::outln!("    {}", step.next);
         }
     }
     for line in unknown {
-        println!("? {line}");
+        crate::outln!("? {line}");
     }
     if !rows.is_empty() {
-        println!();
+        crate::outln!();
         let mut table = Table::new(["REPO", "PROVIDER", "ACTIVATED", "HEAD", "LATEST"]);
         for row in rows {
             let dash = |v: &Option<String>| v.clone().unwrap_or_else(|| "-".into());
@@ -236,6 +236,6 @@ fn print_human(ctx: &Context, steps: &[Step], rows: &[PinRow], unknown: &[String
                 row.latest.clone(),
             ]);
         }
-        print!("{}", table.render(""));
+        crate::out!("{}", table.render(""));
     }
 }

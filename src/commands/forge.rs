@@ -28,8 +28,8 @@ pub fn run(ctx: &Context, address: Option<&str>, mode: Mode) -> Result<Exit> {
     if ctx.json {
         output::print_json("forge", &report);
     } else if setup.config.forges.is_empty() {
-        println!("no [forges] in grove.toml: grove reads no forge");
-        println!("  try: grove config check (the [forges.NAME] table: docs/reference/config.md)");
+        crate::outln!("no [forges] in grove.toml: grove reads no forge");
+        crate::outln!("  try: grove config check (the [forges.NAME] table: docs/reference/config.md)");
     } else {
         print_human(ctx, &report);
     }
@@ -89,7 +89,7 @@ fn print_human(ctx: &Context, report: &Report) {
             refreshed(ctx, forge),
         ]);
     }
-    print!("{}", forges.render(""));
+    crate::out!("{}", forges.render(""));
 
     let mut rows = Table::new(["REPO", "PR", "HEAD", "AUTHOR", "CI", "NOTE"]);
     let mut any = false;
@@ -141,8 +141,8 @@ fn print_human(ctx: &Context, report: &Report) {
         }
     }
     if any {
-        println!();
-        print!("{}", rows.render(""));
+        crate::outln!();
+        crate::out!("{}", rows.render(""));
     }
     let elsewhere: Vec<_> = report
         .forges
@@ -152,14 +152,14 @@ fn print_human(ctx: &Context, report: &Report) {
         .filter(|h| !h.checked_out)
         .collect();
     if !elsewhere.is_empty() {
-        println!();
-        println!("review requested in repositories not checked out:");
+        crate::outln!();
+        crate::outln!("review requested in repositories not checked out:");
         for hit in elsewhere {
-            println!("  {} #{}: {} ({})", hit.repo, hit.number, hit.title, hit.author);
+            crate::outln!("  {} #{}: {} ({})", hit.repo, hit.number, hit.title, hit.author);
         }
     }
-    println!();
-    println!("{}", summary(report));
+    crate::outln!();
+    crate::outln!("{}", summary(report));
     for forge in &report.forges {
         for (what, reason) in [
             ("refresh", forge.refresh.value.as_ref().err()),
@@ -167,7 +167,7 @@ fn print_human(ctx: &Context, report: &Report) {
             ("review requests", forge.review_requested.value.as_ref().err()),
         ] {
             if let Some(reason) = reason {
-                println!("? {}: {what}: {reason}", forge.name);
+                crate::outln!("? {}: {what}: {reason}", forge.name);
             }
         }
     }
@@ -184,7 +184,7 @@ fn print_human(ctx: &Context, report: &Report) {
             ("ci", repo.ci.value.as_ref().err()),
         ] {
             if let Some(reason) = reason {
-                println!("? {}: {what}: {reason}", repo.name);
+                crate::outln!("? {}: {what}: {reason}", repo.name);
             }
         }
     }

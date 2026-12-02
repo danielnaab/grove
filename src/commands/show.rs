@@ -36,5 +36,5 @@ pub fn run(ctx: &Context, handle: &str) -> Result<Exit> {
 }
 
 fn print_human(ctx: &Context, item: &Item) {
-    print!("{}", inbox::detail(ctx, item));
+    crate::out!("{}", inbox::detail(ctx, item));
 }

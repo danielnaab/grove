@@ -19,6 +19,9 @@ sources:
 
 grove never exits 125, which belongs to pot (design record, "For agents"). A step `grove do` runs that exits 125 makes `grove do` exit 1.
 
+When stdout's reader goes away (`grove inbox | head -1`), output stops quietly and the exit code is the command's
+own.
+
 ## JSON
 
 Every command takes `--json`. Output is one JSON document on stdout, even for errors:

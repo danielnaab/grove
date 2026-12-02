@@ -201,14 +201,14 @@ fn count(providers: &[Shown], state: PinState) -> usize {
 }
 
 fn print_provider(ctx: &Context, shown: &Shown) {
-    println!("{} {}  {}", shown.name, shown.latest.tag, ctx.tilde(shown.path));
+    crate::outln!("{} {}  {}", shown.name, shown.latest.tag, ctx.tilde(shown.path));
     match shown.release.as_ref().map(|f| &f.value) {
-        Some(Ok(release)) => println!("  release: {}", release.display()),
-        Some(Err(reason)) => println!("  ? release: {reason}"),
+        Some(Ok(release)) => crate::outln!("  release: {}", release.display()),
+        Some(Err(reason)) => crate::outln!("  ? release: {reason}"),
         None => {}
     }
     if shown.consumers.is_empty() {
-        println!("  no consumers");
+        crate::outln!("  no consumers");
         return;
     }
     let mut table = Table::new(["CONSUMER", "VIA", "PIN", "STATE"]);
@@ -227,15 +227,15 @@ fn print_provider(ctx: &Context, shown: &Shown) {
     }
     let rendered = table.render("  ");
     let mut lines = rendered.lines();
-    println!("{}", lines.next().unwrap_or_default());
+    crate::outln!("{}", lines.next().unwrap_or_default());
     for (line, row) in lines.zip(&shown.consumers) {
-        println!("{line}");
+        crate::outln!("{line}");
         if let Some(next) = &row.next {
             let next = tilde_all(ctx, next);
             if row.host {
-                println!("    next on {}: {next}", row.where_.as_deref().unwrap_or("?"));
+                crate::outln!("    next on {}: {next}", row.where_.as_deref().unwrap_or("?"));
             } else {
-                println!("    next: {next}");
+                crate::outln!("    next: {next}");
             }
         }
     }
@@ -366,9 +366,9 @@ fn print_human(
 ) {
     for shown in shown_providers {
         print_provider(ctx, shown);
-        println!();
+        crate::outln!();
     }
-    println!("{}", summary_line(summary));
+    crate::outln!("{}", summary_line(summary));
     let as_of = |at: &str| {
         output::parse_timestamp(at)
             .filter(|t| *t < ctx.now)
@@ -382,12 +382,12 @@ fn print_human(
             } else {
                 as_of(&pot.observed_at)
             };
-            println!("host {}: {}{age}", host.host, pot.display());
+            crate::outln!("host {}: {}{age}", host.host, pot.display());
         }
     }
     for host in hosts_shown {
         if let Some(reason) = host.pot.as_ref().and_then(|p| p.unknown.as_ref()) {
-            println!("? host {}: pot: {reason}", host.host);
+            crate::outln!("? host {}: pot: {reason}", host.host);
         }
         if let Some(reason) = &host.unknown {
             let when = if host.observed_at.0 >= ctx.now {
@@ -395,13 +395,13 @@ fn print_human(
             } else {
                 format!("as of {}", output::age(ctx.now, host.observed_at.0))
             };
-            println!("? host {}: {reason}, {when}", host.host);
+            crate::outln!("? host {}: {reason}, {when}", host.host);
         }
     }
     if let State::Absent(detail) | State::Failed(detail) = tuteur {
-        println!("? pins: {detail}");
+        crate::outln!("? pins: {detail}");
     }
     if let State::Absent(detail) | State::Failed(detail) = release {
-        println!("? releases: {detail}");
+        crate::outln!("? releases: {detail}");
     }
 }

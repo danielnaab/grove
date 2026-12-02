@@ -37,7 +37,7 @@ pub fn run(ctx: &Context, address: &str) -> Result<Exit> {
             },
         );
     } else {
-        print!("{}", render(ctx, &repo));
+        crate::out!("{}", render(ctx, &repo));
     }
     Ok(exit)
 }

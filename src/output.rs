@@ -12,6 +12,45 @@ use crate::error::Error;
 
 pub const SCHEMA: &str = "grove/1";
 
+static STDOUT_CLOSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Write to stdout, as `print!` does, except that a closed pipe (`grove … | head -1`) is not a panic: output stops
+/// quietly and the command finishes with its own exit code. Any other write error still panics, as `print!` does.
+/// Use it through [`out!`](crate::out) and [`outln!`](crate::outln).
+pub fn write_stdout(args: std::fmt::Arguments<'_>) {
+    use std::io::Write;
+    use std::sync::atomic::Ordering;
+    if STDOUT_CLOSED.load(Ordering::Relaxed) {
+        return;
+    }
+    if let Err(e) = std::io::stdout().lock().write_fmt(args) {
+        if e.kind() == std::io::ErrorKind::BrokenPipe {
+            STDOUT_CLOSED.store(true, Ordering::Relaxed);
+        } else {
+            panic!("failed printing to stdout: {e}");
+        }
+    }
+}
+
+/// `print!`, through [`write_stdout`].
+#[macro_export]
+macro_rules! out {
+    ($($arg:tt)*) => {
+        $crate::output::write_stdout(format_args!($($arg)*))
+    };
+}
+
+/// `println!`, through [`write_stdout`].
+#[macro_export]
+macro_rules! outln {
+    () => {
+        $crate::output::write_stdout(format_args!("\n"))
+    };
+    ($($arg:tt)*) => {
+        $crate::output::write_stdout(format_args!("{}\n", format_args!($($arg)*)))
+    };
+}
+
 #[derive(Serialize)]
 struct Envelope<'a, T> {
     schema: &'static str,
@@ -28,7 +67,7 @@ pub fn print_json(command: &str, body: impl Serialize) {
         body,
     };
     let text = serde_json::to_string_pretty(&doc).expect("grove's JSON models always serialize");
-    println!("{text}");
+    crate::outln!("{text}");
 }
 
 /// Show an error: JSON on stdout with `--json`, else the human form on stderr.

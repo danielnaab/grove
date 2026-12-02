@@ -68,9 +68,9 @@ pub fn run(ctx: &Context, address: &str, print: bool, page: Page) -> Result<Exit
             },
         );
     } else if print {
-        println!("{url}");
+        crate::outln!("{url}");
     } else {
-        println!("opened {url}");
+        crate::outln!("opened {url}");
     }
     Ok(Exit::Ok)
 }

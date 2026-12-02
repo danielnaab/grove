@@ -57,6 +57,7 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
 | Enter | on a housekeeping line, open or close it; on an item, run the item's steps: `read` and `local` at once; `push`, `sign`, `merge` and `host` open a dialog that repeats host, class, steps and what is signed, where only `y` runs | `grove do ITEM --rev REV` |
 | `.` | the item's menu: Enter's action, then its alternatives from the commands of the tool that owns it (pot's `show`, `log`, `discard` for a run in review; `git log` of a branch's commits; `git status`; `tuteur status`). Enter or the entry's number chooses, and it runs as Enter would (by its class); Esc closes. No free-form command | `grove do ITEM --alt KEY` |
 | `i` | show or hide the details in the detail pane | `grove show ITEM` |
+| `m` | mark a pull request to land (`*` before its verb); Enter then lands every marked one after one `y`, one push each, in a dialog that repeats each push; Esc clears the marks | `grove do A B --alt land` |
 | `c` | copy the steps as a shell line (OSC 52, so it works over ssh and in tmux); the only action on another host's or a manual item | |
 | `s`, `S` | snooze for a day; snooze for a duration you type (`Nh`, `Nd`, `Nw`) | `grove snooze ITEM [DUR]` |
 | `d`, `u` | dismiss; unhide | `grove dismiss ITEM`, `grove unhide ITEM` |

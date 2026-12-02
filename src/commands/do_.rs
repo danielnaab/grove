@@ -48,6 +48,7 @@ struct Body<'a> {
     results: Vec<Result_<'a>>,
 }
 
+#[allow(clippy::too_many_lines)] // resolve, check, show, confirm, run, re-derive: the order is the contract
 pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
     if std::env::var_os("POT_POLICY").is_some() {
         return Err(
@@ -105,9 +106,15 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         return Ok(if refused { Exit::NeedsYou } else { Exit::Ok });
     }
 
-    // Every item may run. Confirm: a confirm class (which runs alone) asks for a fresh y.
+    // Every item may run. Confirm: a confirm class (which runs alone, but for several Lands) asks for a fresh y.
     let mut confirmed = Vec::new();
-    for (item, check) in items.iter().zip(&checks) {
+    if items.len() > 1 && items.iter().all(|i| i.is_land()) {
+        if let Some(declined) = ask_many(ctx, &items) {
+            return Ok(declined);
+        }
+        confirmed = vec![Confirmed::Answer; items.len()];
+    }
+    for (item, check) in items.iter().zip(&checks).skip(confirmed.len()) {
         match check {
             Ok(Policy::Run(how)) => confirmed.push(*how),
             Ok(Policy::Ask) => {
@@ -171,12 +178,30 @@ fn resolve<'a>(inbox: &'a inbox::Inbox, handles: &[String]) -> Result<Vec<&'a It
     Ok(items)
 }
 
+/// Several Lands' one question; `Some(exit)` when it was declined (and the JSON printed).
+fn ask_many(ctx: &Context, items: &[&Item]) -> Option<Exit> {
+    let question = act::question_many(ctx, items);
+    if act::ask(&question, &mut std::io::stdin().lock(), &mut std::io::stderr()) {
+        return None;
+    }
+    if !ctx.json {
+        crate::outln!("not run: declined");
+    }
+    let results = items
+        .iter()
+        .map(|i| result(i, None, Vec::new(), Some("declined".into()), None))
+        .collect();
+    print_body(ctx, results);
+    Some(Exit::NeedsYou)
+}
+
 /// Each item as its alternative `key` runs it (`--alt KEY`), or an error naming the alternatives it has.
 fn alternatives(items: &[&Item], key: &str) -> Result<Vec<Item>> {
     items
         .iter()
         .map(|i| {
-            i.choose(key).ok_or_else(|| {
+            let chosen = if key == "land" { i.land() } else { i.choose(key) };
+            chosen.ok_or_else(|| {
                 let offers = if i.alternatives.is_empty() {
                     "it has no alternatives".to_string()
                 } else {
@@ -191,6 +216,10 @@ fn alternatives(items: &[&Item], key: &str) -> Result<Vec<Item>> {
 
 /// A confirm-class item runs alone.
 fn check_alone(items: &[&Item]) -> Result<()> {
+    // Several Lands go together, under one y: each is one push of the SHA it shows.
+    if items.len() > 1 && items.iter().all(|i| i.is_land()) {
+        return Ok(());
+    }
     if items.len() > 1
         && let Some(alone) = items.iter().find(|i| i.class > Class::Local)
     {

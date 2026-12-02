@@ -33,6 +33,7 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `pot.doctor` | `pot doctor --json` (doctor/1) here, and each host report | row `pot doctor` marks, on a host | pot's `fix`, or "run `pot doctor`" (manual) |
 | `forge.pr` | forge facts (`grove forge`), from the cache when fresh | open pull request that is yours, an agent's (`agent/*`), or requests your review; a review request in a repository not checked out | `grove open . --pr N` in the checkout (read); not checked out: open its URL (manual) |
 | `forge.ci` | forge facts | default branch whose CI is red | `grove open . --ci` in the checkout (read) |
+| `forge.credential` | the forge's credential command | forge whose credential command is not configured, not on `PATH`, or fails | how to make a read token and save it without echoing it (manual) |
 
 A `release.unreleased` item's facts are the release conventions (a `CHANGELOG.md` section per tag, signed
 `vX.Y.Z` tags, pot's `release.json`) and tuteur's check of the latest release: `latest`, `verified` (release/1),
@@ -63,6 +64,16 @@ Every item has:
 - **`verb`**, what running `next` does, for people (`Push`, `Fast-forward`, `Review run`, `Grant`, `Upgrade pin`,
   `Prepare release`, `Sign plan`, `Land plan`, `Open PR`, `Open CI`, `Clean up`), and **`sentence`**: what
   happened and what you would do, in plain words. The human list shows the verb where it showed the kind.
+- **Land** on a pull request that is yours or an agent's, not a draft, checked out here: `git -C REPO fetch
+  REMOTE` then `git -C REPO push REMOTE SHA:refs/heads/BASE` (push), pinned to the head SHA the forge gave. Its
+  `land` fact says CI at that head, whether it is a fast-forward of the base and which authority paths
+  (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.pi/`, `.github/`, `.forgejo/`) it touches, read with git as of the last
+  fetch. Land is the item's `next` (verb `Land`) when CI is green, it is a fast-forward and it touches no authority
+  path; otherwise `next` opens the pull request and Land is the `land` alternative. A head that is not a
+  fast-forward has no Land. On `agent/release-X.Y.Z`, when `tuteur release check` says ok, **Land and tag** adds the
+  check again and tuteur's tag steps (`tag` alternative, or verb `Land and tag`, class `sign`), and **`signer`** says
+  which key signs the tag: the security key in your ssh agent, else git's signing key. The forge marks the pull
+  request merged when its commit reaches the base branch. See [the inbox note](../../concepts/inbox.md) §14.
 - **`alternatives`**, when there are any: other things to do with the item, from the commands of the tool that
   owns it, each `{key, verb, class, next}`: a run in review offers pot's `show` (`pot review ID`), `log` (`pot
   runs ID`) and `discard` (`pot review ID --discard`, local); a stopped run its `log`; a branch ahead or behind

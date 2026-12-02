@@ -68,6 +68,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
                 facts,
                 next: provider.steps(&f.pin, &repo.path),
                 // tuteur's view of the checkout's pins, when tuteur is what upgrades this one.
+                verb: None,
                 also: if matches!(f.pin.how, crate::pins::Via::Pattern(_) | crate::pins::Via::Tuteur) {
                     vec![Alt::new(
                         "status",
@@ -85,6 +86,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
                     format!("{} is production on {}: observed only", repo.name, ctx.host)
                 }),
                 signs: None,
+                signer: None,
                 ends_when: "the pin is at the latest release",
             }
         })

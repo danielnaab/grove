@@ -121,6 +121,35 @@ impl FakeForge {
         self.inner.lock().unwrap().overrides.insert(key.to_string(), o);
     }
 
+    /// Replace `from` with `to` in every route's path and body: a test points a fixture SHA at a commit it made.
+    pub fn replace(&self, from: &str, to: &str) {
+        let mut inner = self.inner.lock().unwrap();
+        let routes = std::mem::take(&mut inner.routes);
+        inner.routes = routes
+            .into_iter()
+            .map(|(key, route)| {
+                (
+                    key.replace(from, to),
+                    Route {
+                        body: route.body.replace(from, to),
+                        headers: route.headers,
+                    },
+                )
+            })
+            .collect();
+    }
+
+    /// Answer `key` with this JSON body (no headers).
+    pub fn put(&self, key: &str, body: &serde_json::Value) {
+        self.inner.lock().unwrap().routes.insert(
+            key.to_string(),
+            Route {
+                body: body.to_string(),
+                headers: Vec::new(),
+            },
+        );
+    }
+
     pub fn clear(&self) {
         self.inner.lock().unwrap().overrides.clear();
     }

@@ -43,6 +43,7 @@ enum Done {
 }
 
 /// Open the dashboard and run it until `q`.
+#[allow(clippy::too_many_lines)] // the event loop: draw, take results, refresh, handle one key
 pub fn run(ctx: &Context) -> Result<Exit> {
     let (done_tx, done) = mpsc::channel();
     let local = spawn_local(ctx, done_tx.clone());
@@ -112,6 +113,19 @@ pub fn run(ctx: &Context) -> Result<Exit> {
             Intent::Run { item, confirmed } => {
                 screen.suspend();
                 run_item(ctx, &item, confirmed, &mut counter);
+                term::wait_for_key();
+                screen
+                    .resume()
+                    .map_err(|e| Error::new(format!("cannot reopen the dashboard: {e}")))?;
+                app.refreshing = true;
+                let _ = local.send(());
+            }
+            Intent::RunMany { items } => {
+                screen.suspend();
+                for item in &items {
+                    run_one(ctx, item, Confirmed::Answer, &mut counter);
+                }
+                println!("press a key to return to grove");
                 term::wait_for_key();
                 screen
                     .resume()
@@ -225,6 +239,17 @@ fn run_item(
     confirmed: Confirmed,
     counter: &mut crate::act::Counter,
 ) {
+    run_one(base, shown, confirmed, counter);
+    println!("press a key to return to grove");
+}
+
+/// One item's run, as `run_item`, without waiting.
+fn run_one(
+    base: &Context,
+    shown: &crate::inbox::Item,
+    confirmed: Confirmed,
+    counter: &mut crate::act::Counter,
+) {
     let ctx = Context {
         now: SystemTime::now(),
         ..base.clone()
@@ -241,7 +266,6 @@ fn run_item(
                 println!("  try: {try_}");
             }
             println!();
-            println!("press a key to return to grove");
             return;
         }
     };
@@ -259,5 +283,4 @@ fn run_item(
         Err(e) => eprintln!("{e}"),
     }
     println!();
-    println!("press a key to return to grove");
 }

@@ -7,6 +7,7 @@
 //! | Enter | run: `read`/`local` at once; a confirm class opens a dialog where only `y` runs; on a housekeeping line, open or close it |
 //! | `.` | the item's menu: Enter's action and its alternatives (`grove do ITEM --alt KEY`); Enter or 1-9 chooses |
 //! | `i` | the details in the detail pane: ids, revs, digests and facts |
+//! | `m` | mark a pull request to land; Enter with marks lands them all after one `y` (one push each) |
 //! | space, → / ← | open / close a repository's housekeeping line |
 //! | `c` | copy the steps as a shell line (OSC 52); the only action on another host's or a manual item |
 //! | `s`, `S` | snooze 1d; snooze for a duration you type |
@@ -55,6 +56,15 @@ pub fn handle(app: &mut App, key: KeyEvent) -> Option<Intent> {
             }
         }
         Mode::Menu { item, cursor } => menu(app, *item, cursor, key),
+        Mode::ConfirmMany(items) => {
+            if key.code == KeyCode::Char('y') && key.modifiers.difference(KeyModifiers::SHIFT).is_empty() {
+                app.marked.clear();
+                Some(Intent::RunMany { items })
+            } else {
+                app.message = Some(format!("not run: declined ({} to land)", items.len()));
+                None
+            }
+        }
         Mode::Help => None,
         Mode::Filter => {
             match key.code {
@@ -115,6 +125,7 @@ fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
         KeyCode::PageUp => app.step(-10),
         KeyCode::Char('g') | KeyCode::Home => app.jump(false),
         KeyCode::Char('G') | KeyCode::End => app.jump(true),
+        KeyCode::Enter if !app.marked.is_empty() => return land_marked(app),
         KeyCode::Enter => {
             let line = match app.current_row() {
                 Some(Row::Group { open, .. }) => Some(open),
@@ -141,6 +152,7 @@ fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
             };
         }
         KeyCode::Char('i') => app.details = !app.details,
+        KeyCode::Char('m') => mark(app),
         KeyCode::Char('c') => return copy(app),
         KeyCode::Char('s') => {
             let item = app.current()?;
@@ -187,6 +199,7 @@ fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
         KeyCode::Char('/') => app.mode = Mode::Filter,
         KeyCode::Esc => {
             app.filter.clear();
+            app.marked.clear();
             app.reselect();
         }
         KeyCode::Char('R') => {
@@ -251,6 +264,52 @@ fn menu(app: &mut App, item: crate::inbox::Item, cursor: usize, key: KeyEvent) -
         item.choose(key)?
     };
     act_on(app, item)
+}
+
+/// `m`: mark (or unmark) the selected pull request to land; anything else says it is none.
+fn mark(app: &mut App) {
+    let Some(item) = app.current() else {
+        return;
+    };
+    if item.land().is_none() {
+        app.message = Some(format!(
+            "{} {}: m marks pull requests to land; this is none",
+            item.kind, item.short
+        ));
+        return;
+    }
+    let id = item.id.clone();
+    if !app.marked.remove(&id) {
+        app.marked.insert(id);
+    }
+}
+
+/// Enter with marks: land every marked pull request, after one `y` (as `grove do A B --alt land`). Each must still
+/// be one grove can land, and may run here.
+fn land_marked(app: &mut App) -> Option<Intent> {
+    let marked: Vec<crate::inbox::Item> = app.marked_items().into_iter().cloned().collect();
+    if marked.is_empty() {
+        app.marked.clear();
+        app.message = Some("the marked pull requests are no longer listed".into());
+        return None;
+    }
+    let mut lands = Vec::new();
+    for item in &marked {
+        let Some(land) = item.land() else {
+            app.message = Some(format!(
+                "{} {}: no longer one grove can land",
+                item.kind, item.short
+            ));
+            return None;
+        };
+        if let Err((why, _)) = act::may_run(&land, None) {
+            app.message = Some(format!("not run: {} {}: {why}", land.kind, land.short));
+            return None;
+        }
+        lands.push(land);
+    }
+    app.mode = Mode::ConfirmMany(lands);
+    None
 }
 
 /// Enter: what `grove do` would do with this item at a terminal, from `act`: run at once, ask for a `y`, or say

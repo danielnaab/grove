@@ -38,6 +38,10 @@ use crate::sources::State;
 pub const TTL: Duration = Duration::from_secs(300);
 const REFRESH_DEADLINE: Duration = Duration::from_secs(30);
 const INSIDE_POT: &str = "inside a pot run (POT_POLICY is set): grove reads no forge";
+/// The cache's `refresh.result` when the credential command is not configured or not on `PATH` (not partial)...
+const CREDENTIAL_ABSENT: &str = "no-credential";
+/// ...and when it failed (a missing file, say).
+const CREDENTIAL_FAILED: &str = "credential";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -68,6 +72,10 @@ pub struct ForgeView {
     /// `ok`, `absent` (no credential command, inside a pot run) or `failed`: what the exit code is made of.
     #[serde(skip)]
     pub state: State,
+    /// Why the forge's read credential is missing, when the last attempt to get one failed (the command is not
+    /// configured, not on `PATH`, or failed: a missing file). The inbox makes it a `forge.credential` item.
+    #[serde(skip)]
+    pub credential: Option<String>,
 }
 
 /// This invocation's HTTP requests to a forge (0 when served from the cache).
@@ -269,6 +277,7 @@ fn inert(ctx: &Context, forge: &ForgeConfig, targets: &[Target]) -> (ForgeView, 
         requests: Requests::default(),
         review_requested: unknown(source, now),
         state: State::Absent(INSIDE_POT.into()),
+        credential: None,
     };
     let repos = targets
         .iter()
@@ -358,7 +367,21 @@ fn one_forge(
         if lock.is_some() {
             match secret::obtain(ctx, forge.credential.as_deref()) {
                 Ok(s) => credential = Some(s),
-                Err(missing) => offline = Offline::Credential(missing),
+                Err(missing) => {
+                    // Kept in the cache (never the credential: there is none), so a read of the cache alone, as
+                    // the dashboard's, still knows the credential is missing. The next refresh tries again.
+                    cache.refresh = cache::Refresh {
+                        result: match missing {
+                            Missing::Failed(_) => CREDENTIAL_FAILED,
+                            _ => CREDENTIAL_ABSENT,
+                        }
+                        .into(),
+                        error: Some(missing.reason()),
+                        blocked_until: None,
+                    };
+                    let _ = cache.save(&state_dir, &forge.name);
+                    offline = Offline::Credential(missing);
+                }
             }
         }
     }
@@ -390,6 +413,18 @@ fn one_forge(
     let failures = cx.failures.lock().expect("failures lock").clone();
     let blocked_now = *cx.blocked.lock().expect("blocked lock");
     let mut cache = cx.cache.into_inner().expect("cache lock");
+    let credential_missing = (!online
+        && matches!(
+            cache.refresh.result.as_str(),
+            CREDENTIAL_ABSENT | CREDENTIAL_FAILED
+        ))
+    .then(|| {
+        cache
+            .refresh
+            .error
+            .clone()
+            .unwrap_or_else(|| "no credential".into())
+    });
     let refresh: Fact<String>;
     let state: State;
     if online {
@@ -435,6 +470,10 @@ fn one_forge(
             }
             Offline::Cache => match (cache.refresh.result.as_str(), &cache.refresh.error) {
                 ("ok", _) => (Fact::known("ok".to_string(), source, at), State::Ok),
+                (CREDENTIAL_ABSENT, error) => {
+                    let why = error.clone().unwrap_or_else(|| "no credential".into());
+                    (Fact::unknown(why.clone(), source, now), State::Absent(why))
+                }
                 ("", _) => {
                     let why = "never refreshed (grove forge --refresh)".to_string();
                     (Fact::unknown(why.clone(), source, now), State::Failed(why))
@@ -462,7 +501,14 @@ fn one_forge(
         State::Ok if unknown => State::Failed("some forge facts are unknown".into()),
         other => other,
     };
-    (ForgeView { state, ..view }, repos)
+    (
+        ForgeView {
+            state,
+            credential: credential_missing,
+            ..view
+        },
+        repos,
+    )
 }
 
 /// What a refresh (or the cache) gave, per request.
@@ -737,6 +783,7 @@ fn assemble(
         requests,
         review_requested,
         state: State::Ok,
+        credential: None,
     };
     (view, repos)
 }

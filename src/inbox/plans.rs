@@ -54,7 +54,7 @@ pub fn items(ctx: &Context, plans: &[Plan]) -> Vec<Draft> {
 }
 
 /// The person's signing key: `git config user.signingkey`, a path, with `gpg.format = ssh`. Otherwise why not.
-fn signing_key(ctx: &Context) -> Result<PathBuf, String> {
+pub(crate) fn signing_key(ctx: &Context) -> Result<PathBuf, String> {
     let fix = "set git config --global user.signingkey to your SSH key's path, with gpg.format = ssh";
     let format = crate::git::config_get("gpg.format").ok().flatten();
     if format.as_deref() != Some("ssh") {
@@ -160,9 +160,11 @@ fn draft(ctx: &Context, plan: &Plan, key: &Result<PathBuf, String>) -> Draft {
         }),
         facts,
         next,
+        verb: None,
         also: Vec::new(),
         blocked,
         signs,
+        signer: None,
         ends_when,
     }
 }

@@ -183,9 +183,11 @@ fn cleanup(ctx: &Context, setup: &Setup, i: usize, worktrees: &[Old]) -> Draft {
         facts,
         rev: json!(rev),
         next,
+        verb: None,
         also: Vec::new(),
         blocked: None,
         signs: None,
+        signer: None,
         ends_when: "no old worktree of the repository has an item (each removed, or at work again)",
     }
 }
@@ -299,6 +301,7 @@ fn branch_item(c: &Checkout, branch: &str, status: &Status) -> Option<Draft> {
         rev: json!({ "tip": sha(&head), "upstream": sha(&up) }),
         facts,
         next: vec![next],
+        verb: None,
         also: upstream
             .map(|_| {
                 let range = if kind == "git.unpushed" {
@@ -319,6 +322,7 @@ fn branch_item(c: &Checkout, branch: &str, status: &Status) -> Option<Draft> {
             .unwrap_or_default(),
         blocked: c.blocked.clone(),
         signs: None,
+        signer: None,
         ends_when,
     })
 }
@@ -341,6 +345,7 @@ fn dirty(c: &Checkout, status: &Status) -> Draft {
         rev: json!({ "changed": changed }),
         facts,
         next: Vec::new(),
+        verb: None,
         also: vec![Alt::new(
             "status",
             "Git status",
@@ -348,6 +353,7 @@ fn dirty(c: &Checkout, status: &Status) -> Draft {
         )],
         blocked: None,
         signs: None,
+        signer: None,
         ends_when: "the tree is clean",
     }
 }

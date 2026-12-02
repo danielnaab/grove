@@ -642,3 +642,423 @@ fn forge_transcript() {
         stderr: String::new(),
     });
 }
+
+// Land, and Land and tag, on pull requests (G2.1 slice 2, docs/concepts/inbox.md §14). alpha's remote is a bare
+// repository in the world (its URL is the forge's, rewritten by `insteadOf`), so a Land really pushes there.
+
+/// alpha's agent pull request's id (the forge's host is the fake forge's).
+fn alpha_pr(fw: &ForgeWorld) -> String {
+    format!("pr:{}/daniel/alpha#4", fw.forgejo.host())
+}
+
+/// Make alpha's agent pull request (#4) real: a commit changing `file` on `branch`, from alpha's `origin/main`,
+/// pushed to alpha's remote and fetched; the fake forge's head SHA (and its head branch's name) point at it.
+fn agent_head(fw: &ForgeWorld, branch: &str, file: &str) -> String {
+    let world = &fw.world;
+    let alpha = world.src("alpha");
+    world.git(&alpha, &["fetch", "-q", "origin"]);
+    world.git(&alpha, &["switch", "-q", "-c", branch, "origin/main"]);
+    std::fs::create_dir_all(alpha.join(file).parent().unwrap()).unwrap();
+    std::fs::write(alpha.join(file), "an agent's change\n").unwrap();
+    world.git(&alpha, &["add", file]);
+    world.git(&alpha, &["commit", "-q", "-m", "an agent's change"]);
+    world.git(&alpha, &["push", "-q", "origin", branch]);
+    world.git(&alpha, &["switch", "-q", "main"]);
+    world.git(&alpha, &["fetch", "-q", "origin"]);
+    let sha = world.git(&alpha, &["rev-parse", branch]).trim().to_string();
+    fw.forgejo.replace(&"b".repeat(40), &sha);
+    fw.forgejo.replace("agent/alpha-build", branch);
+    sha
+}
+
+/// CI at `sha` on alpha: `state`.
+fn alpha_ci(fw: &ForgeWorld, sha: &str, state: &str) {
+    fw.forgejo.put(
+        &format!("/api/v1/repos/daniel/alpha/commits/{sha}/status"),
+        &serde_json::json!({
+            "sha": sha,
+            "state": state,
+            "statuses": [{"context": "check / test (pull_request)", "description": "", "id": 0, "status": state,
+                          "target_url": "https://git.example.org/daniel/alpha/actions/runs/22"}],
+            "total_count": 1
+        }),
+    );
+}
+
+fn inbox_item(fw: &ForgeWorld, id: &str) -> serde_json::Value {
+    let json = fw.grove(&["inbox", "--json"]).json();
+    json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id)
+        .cloned()
+        .unwrap_or_else(|| panic!("no {id} in {json:#}"))
+}
+
+fn alt<'a>(item: &'a serde_json::Value, key: &str) -> Option<&'a serde_json::Value> {
+    item["alternatives"]
+        .as_array()
+        .and_then(|a| a.iter().find(|x| x["key"] == key))
+}
+
+fn argv(steps: &serde_json::Value) -> Vec<Vec<String>> {
+    steps
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| {
+            s["argv"].as_array().map_or_else(
+                || vec![s["manual"].as_str().unwrap().to_string()],
+                |a| a.iter().map(|w| w.as_str().unwrap().to_string()).collect(),
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[allow(clippy::too_many_lines)] // pending CI, then green, then shown, refused without a terminal, and landed
+fn an_agents_pull_request_lands_as_a_fast_forward_pinned_to_its_head() {
+    let fw = forge_world(&["cred"]);
+    let sha = agent_head(&fw, "agent/alpha-build", "notes.md");
+    let alpha = fw.world.src("alpha").display().to_string();
+
+    // CI pending: Enter opens the pull request; Land waits in the menu.
+    let item = inbox_item(&fw, &alpha_pr(&fw));
+    assert_eq!(item["verb"], "Open PR", "{item:#}");
+    let land = &item["facts"]["land"]["value"];
+    assert_eq!(land["head_sha"], sha.as_str());
+    assert_eq!(land["fast_forward"], true);
+    assert_eq!(land["authority_paths"], serde_json::json!([]));
+    assert_eq!(land["ci"], "pending");
+    let steps = alt(&item, "land").expect("a land alternative");
+    assert_eq!(steps["class"], "push");
+    assert_eq!(
+        argv(&steps["next"]),
+        [
+            vec!["git", "-C", &alpha, "fetch", "origin"],
+            vec![
+                "git",
+                "-C",
+                &alpha,
+                "push",
+                "origin",
+                &format!("{sha}:refs/heads/main")
+            ],
+        ]
+    );
+    let sentence = item["sentence"].as_str().unwrap();
+    assert!(
+        sentence.contains("the forge marks the pull request merged when its commit reaches main"),
+        "{sentence}"
+    );
+    assert!(sentence.contains("Land is in the menu"), "{sentence}");
+
+    // CI green, a fast-forward, no authority path: Land is Enter's action.
+    alpha_ci(&fw, &sha, "success");
+    assert_eq!(fw.grove(&["forge", "--refresh"]).code, 0);
+    let item = inbox_item(&fw, &alpha_pr(&fw));
+    assert_eq!(item["verb"], "Land", "{item:#}");
+    assert_eq!(item["class"], "push");
+    assert_eq!(argv(&item["next"])[1][5], format!("{sha}:refs/heads/main"));
+    assert!(alt(&item, "open").is_some());
+    let short = item["short"].as_str().unwrap();
+
+    let shown = fw.grove(&["do", short, "--show"]);
+    assert_eq!(shown.code, 0, "{}", shown.stderr);
+    assert!(
+        shown
+            .stdout
+            .contains("the forge marks the pull request merged when its commit reaches the base branch"),
+        "{}",
+        shown.stdout
+    );
+    // Without a terminal, a push never runs.
+    let refused = fw.grove(&["do", short]);
+    assert_eq!(refused.code, 10);
+    assert!(
+        refused.stdout.contains("push steps need a fresh y"),
+        "{}",
+        refused.stdout
+    );
+    let remote_main = |fw: &ForgeWorld| {
+        fw.world
+            .git(&fw.world.root.join("remotes/alpha.git"), &["rev-parse", "main"])
+            .trim()
+            .to_string()
+    };
+    assert_ne!(remote_main(&fw), sha);
+
+    // At a terminal (script(1) gives grove one), a y lands it: the remote's main is the head shown.
+    let Some(script) = ["/usr/bin/script", "/bin/script"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .find(|p| p.is_file())
+        .or_else(|| {
+            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+                .map(|d| d.join("script"))
+                .find(|p| p.is_file())
+        })
+    else {
+        eprintln!("no script(1): the landing itself is not run");
+        return;
+    };
+    let mut child = std::process::Command::new(script)
+        .args([
+            "-qec",
+            &format!("{} do {short}", env!("CARGO_BIN_EXE_grove")),
+            "/dev/null",
+        ])
+        .env_clear()
+        .envs(fw.world.env())
+        .current_dir(&fw.world.home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        stdin.write_all(b"y\n").unwrap();
+        std::thread::sleep(Duration::from_millis(3000));
+    }
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(remote_main(&fw), sha, "{text}");
+}
+
+#[test]
+fn authority_paths_and_a_head_that_is_not_a_fast_forward_hold_land_back() {
+    let fw = forge_world(&["cred"]);
+    let sha = agent_head(&fw, "agent/alpha-build", ".github/workflows/ci.yml");
+    alpha_ci(&fw, &sha, "success");
+    let item = inbox_item(&fw, &alpha_pr(&fw));
+    // It touches an authority path: Enter opens it; Land is a deliberate choice in the menu.
+    assert_eq!(item["verb"], "Open PR");
+    assert_eq!(
+        item["facts"]["land"]["value"]["authority_paths"],
+        serde_json::json!([".github/workflows/ci.yml"])
+    );
+    assert!(alt(&item, "land").is_some());
+    assert!(
+        item["sentence"]
+            .as_str()
+            .unwrap()
+            .contains("touches authority paths (.github/workflows/ci.yml)"),
+        "{}",
+        item["sentence"]
+    );
+
+    // main moves on: the head is no longer a fast-forward of it, and grove offers no Land (git would refuse it).
+    let seed = fw.world.root.join("seed-alpha");
+    fw.world.git(
+        &fw.world.root,
+        &["clone", "-q", "remotes/alpha.git", "seed-alpha"],
+    );
+    std::fs::write(seed.join("other"), "moved on\n").unwrap();
+    fw.world.git(&seed, &["add", "other"]);
+    fw.world.git(&seed, &["commit", "-q", "-m", "main moves on"]);
+    fw.world.git(&seed, &["push", "-q", "origin", "main"]);
+    fw.world.git(&fw.world.src("alpha"), &["fetch", "-q", "origin"]);
+    let item = inbox_item(&fw, &alpha_pr(&fw));
+    assert_eq!(item["facts"]["land"]["value"]["fast_forward"], false);
+    assert!(alt(&item, "land").is_none(), "{item:#}");
+    assert!(
+        item["sentence"]
+            .as_str()
+            .unwrap()
+            .contains("not a fast-forward of main"),
+        "{}",
+        item["sentence"]
+    );
+}
+
+/// A `tuteur` on PATH whose `release check` says ok and publishes a signed tag and its push.
+fn tuteur_with_release_check(fw: &ForgeWorld) {
+    fw.world.stub(
+        "tuteur",
+        r#"#!/bin/sh
+if [ "$1 $2" = "release check" ]; then
+  printf '{"schema": "release-check/1", "verdict": "ok", "version": "%s", "sha": "%s", "reasons": ["changelog ok: CHANGELOG.md has v%s"], "next": [{"argv": ["git", "-C", "%s", "tag", "-s", "v%s", "%s", "-m", "v%s"], "cwd": "%s", "class": "sign"}, {"argv": ["git", "-C", "%s", "push", "origin", "v%s"], "cwd": "%s", "class": "push"}]}\n' "$6" "$7" "$6" "$4" "$6" "$7" "$6" "$4" "$4" "$6" "$4"
+  exit 0
+fi
+exit 2
+"#,
+    );
+}
+
+#[test]
+fn a_release_branch_offers_land_and_tag_with_tuteurs_steps() {
+    let fw = forge_world(&["cred"]);
+    let sha = agent_head(&fw, "agent/release-1.3.0", "CHANGELOG.md");
+    let alpha = fw.world.src("alpha").display().to_string();
+
+    // No tuteur release check: Land only, and the item says why.
+    let item = inbox_item(&fw, &alpha_pr(&fw));
+    assert!(alt(&item, "tag").is_none());
+    assert!(alt(&item, "land").is_some());
+    assert_eq!(
+        item["facts"]["land"]["value"]["release"]["verdict"],
+        "unavailable"
+    );
+    assert!(
+        item["sentence"].as_str().unwrap().contains("Land only"),
+        "{}",
+        item["sentence"]
+    );
+
+    // tuteur's check says ok: Land and tag is Land, the check again, then tuteur's steps with tuteur's classes.
+    tuteur_with_release_check(&fw);
+    alpha_ci(&fw, &sha, "success");
+    assert_eq!(fw.grove(&["forge", "--refresh"]).code, 0);
+    let item = inbox_item(&fw, &alpha_pr(&fw));
+    assert_eq!(item["verb"], "Land and tag", "{item:#}");
+    assert_eq!(item["class"], "sign");
+    let steps = argv(&item["next"]);
+    assert_eq!(
+        steps[1],
+        [
+            "git",
+            "-C",
+            &alpha,
+            "push",
+            "origin",
+            &format!("{sha}:refs/heads/main")
+        ]
+    );
+    assert_eq!(
+        steps[2],
+        ["tuteur", "release", "check", "-C", &alpha, "1.3.0", &sha]
+    );
+    assert_eq!(
+        steps[3],
+        ["git", "-C", &alpha, "tag", "-s", "v1.3.0", &sha, "-m", "v1.3.0"]
+    );
+    assert_eq!(steps[4], ["git", "-C", &alpha, "push", "origin", "v1.3.0"]);
+    let classes: Vec<&str> = item["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["class"].as_str().unwrap())
+        .collect();
+    assert_eq!(classes, ["local", "push", "read", "sign", "push"]);
+    assert!(alt(&item, "land").is_some(), "Land alone stays in the menu");
+    assert!(
+        item["signer"].as_str().unwrap().starts_with("git's signing key"),
+        "{}",
+        item["signer"]
+    );
+    let shown = fw.grove(&["do", item["short"].as_str().unwrap(), "--show"]);
+    assert!(
+        shown.stdout.contains("  signed with git's signing key"),
+        "{}",
+        shown.stdout
+    );
+
+    // A security key in the ssh agent: the tag is signed with it, and the dialog says so.
+    fw.world.stub(
+        "ssh-add",
+        "#!/bin/sh\necho 'sk-ssh-ed25519@openssh.com AAAAGgfixturekey12345678 daniel@yubikey'\n",
+    );
+    let mut cmd = fw.world.grove(&["inbox", "--json"]);
+    cmd.env("SSH_AUTH_SOCK", "/nonexistent/agent.sock");
+    let json = run(cmd).json();
+    let item = json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == alpha_pr(&fw).as_str())
+        .unwrap();
+    let steps = argv(&item["next"]);
+    assert_eq!(
+        steps[3][..5],
+        [
+            "git",
+            "-c",
+            "gpg.format=ssh",
+            "-c",
+            "user.signingkey=key::sk-ssh-ed25519@openssh.com AAAAGgfixturekey12345678 daniel@yubikey"
+        ]
+    );
+    assert_eq!(
+        item["signer"],
+        "the person key: the security key in your ssh agent (sk-ssh-ed25519@openssh.com …12345678 daniel@yubikey)"
+    );
+}
+
+#[test]
+fn several_lands_go_together() {
+    let fw = forge_world(&["cred"]);
+    agent_head(&fw, "agent/alpha-build", "notes.md");
+    let pr4 = inbox_item(&fw, &alpha_pr(&fw));
+    let pr12 = inbox_item(&fw, &format!("pr:{}/danielnaab/tool#12", fw.github.host()));
+    let (a, b) = (pr4["short"].as_str().unwrap(), pr12["short"].as_str().unwrap());
+    let out = fw.grove(&["do", a, b, "--alt", "land", "--show"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert_eq!(
+        out.stdout.matches("alternative land: Land").count(),
+        2,
+        "{}",
+        out.stdout
+    );
+    // Without a terminal they never run.
+    let out = fw.grove(&["do", a, b, "--alt", "land"]);
+    assert_eq!(out.code, 10, "{}", out.stdout);
+}
+
+#[test]
+fn a_missing_credential_is_an_item_until_it_works() {
+    let fw = forge_world(&["cat", "~/.config/grove-forge/token"]);
+    std::os::unix::fs::symlink(common::which("cat"), fw.world.bin.join("cat")).unwrap();
+    let json = fw.grove(&["inbox", "--json"]).json();
+    let items: Vec<&serde_json::Value> = json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "forge.credential")
+        .collect();
+    assert_eq!(items.len(), 2, "{json:#}");
+    let forgejo = items
+        .iter()
+        .find(|i| i["id"] == "credential:testhost:forgejo")
+        .unwrap();
+    assert_eq!(forgejo["class"], "manual");
+    assert_eq!(forgejo["verb"], "Add token");
+    assert_eq!(forgejo["tier"], "needs_you");
+    let steps = argv(&forgejo["next"]);
+    assert!(
+        steps[0][0].contains("read:repository, read:issue and read:user"),
+        "{steps:?}"
+    );
+    assert!(steps[0][0].contains("/user/settings/applications"), "{steps:?}");
+    assert!(
+        steps[1][0].ends_with(
+            "mkdir -p ~/.config/grove-forge; (umask 077; read -rs t; printf '%s\\n' \"$t\" > ~/.config/grove-forge/token)"
+        ),
+        "{steps:?}"
+    );
+    assert!(
+        forgejo["title"]
+            .as_str()
+            .unwrap()
+            .contains("credential command cat exited 1"),
+        "{}",
+        forgejo["title"]
+    );
+
+    // The token saved: the next refresh reads the forges, and the items end.
+    let dir = fw.world.home.join(".config/grove-forge");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("token"), format!("{CREDENTIAL}\n")).unwrap();
+    let json = fw.grove(&["inbox", "--json"]).json();
+    assert!(
+        !json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["kind"] == "forge.credential"),
+        "{json:#}"
+    );
+}

@@ -44,6 +44,10 @@ pub enum Intent {
     },
     /// Put this shell line on the terminal's clipboard (OSC 52).
     Copy(String),
+    /// Land these pull requests, one after another, under the one `y` given.
+    RunMany {
+        items: Vec<Item>,
+    },
 }
 
 /// What the keys go to.
@@ -52,6 +56,8 @@ pub enum Mode {
     List,
     /// A confirm class's dialog for this item, as shown: only `y` runs it.
     Confirm(Box<Item>),
+    /// The marked pull requests' Lands, as shown: one `y` lands them all, one push each.
+    ConfirmMany(Vec<Item>),
     /// The item's menu (`.`): entry 0 is its `next`, then its alternatives; `cursor` is the entry selected.
     Menu {
         item: Box<Item>,
@@ -87,6 +93,8 @@ pub struct App {
     pub history_open: bool,
     /// The detail pane shows the details too: ids, revs, digests and facts (`i`).
     pub details: bool,
+    /// Pull requests marked to land together (`m`), by id.
+    pub marked: BTreeSet<String>,
     /// One line for the person, until the next key: what happened, or why not.
     pub message: Option<String>,
     pub refreshing: bool,
@@ -108,6 +116,7 @@ impl App {
             release_only: false,
             history_open: false,
             details: false,
+            marked: BTreeSet::new(),
             message: None,
             refreshing: true,
             forge_refreshing: false,
@@ -254,6 +263,19 @@ impl App {
         self.selected = Some(key);
         self.reselect();
         changed
+    }
+
+    /// The marked items still listed, in the list's order.
+    pub fn marked_items(&self) -> Vec<&Item> {
+        let Some(snapshot) = &self.snapshot else {
+            return Vec::new();
+        };
+        snapshot
+            .inbox
+            .items
+            .iter()
+            .filter(|i| self.marked.contains(&i.id))
+            .collect()
     }
 
     /// The context items are shown with: the snapshot's (for `~` and ages).

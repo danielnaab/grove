@@ -149,12 +149,14 @@ fn unreleased(
         rev: json!({ "head": main, "latest": latest.tag }),
         facts,
         next: vec![next],
+        verb: None,
         also: vec![see_commits(path, &latest.tag, &branch)],
         blocked: setup
             .groups
             .is_production(provider.repo)
             .then(|| format!("{} is production on {}: observed only", repo.name, ctx.host)),
         signs: None,
+        signer: None,
         ends_when: "a landing plan for it exists, or its release tag lands",
     }))
 }

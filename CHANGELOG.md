@@ -2,7 +2,7 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
-## Unreleased
+## 0.7.0
 
 G2.1 UX pass, slice 3: color and the mouse (design: `docs/concepts/inbox.md` §15).
 

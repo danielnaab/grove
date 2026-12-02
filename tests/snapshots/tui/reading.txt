@@ -9,4 +9,4 @@ grove · testhost · reading…
 │                                      ││                                      │
 └──────────────────────────────────────┘└──────────────────────────────────────┘
 history nothing run yet (grove log)
-⏎ run  . more  i details  → ← open  c copy  s snooze  S snooze for  d dismiss  u
+⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d di

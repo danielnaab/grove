@@ -1,0 +1,106 @@
+{
+  "version": 1,
+  "repo": "/home/ada/src/page-rules",
+  "name": "page-rules",
+  "release": "1.1.0",
+  "tag": "v1.1.0",
+  "commit": "8a9f383ed1175e901c9ddae9358c906cd744c94d",
+  "previous": "v1.0.0",
+  "result": "pass",
+  "message": "page-rules v1.1.0",
+  "rules": {
+    "tag": {
+      "status": "pass",
+      "reason": null,
+      "local": null,
+      "remotes": [
+        {
+          "status": "pass",
+          "reason": null,
+          "name": "origin",
+          "url": "https://github.com/ada/page-rules.git"
+        }
+      ]
+    },
+    "branch": {
+      "status": "pass",
+      "reason": null,
+      "name": "main",
+      "ref": "refs/remotes/origin/main",
+      "head": "8a9f383ed1175e901c9ddae9358c906cd744c94d"
+    },
+    "changelog": {
+      "status": "pass",
+      "reason": null,
+      "file": "CHANGELOG.md",
+      "heading": "## v1.1.0 - 2026-12-01",
+      "digest": "sha256:63f565a57527cd97f7190fe8b52f0d9cab55066ebfabc64bb6666ae4a74bd087"
+    },
+    "version_file": {
+      "status": "skip",
+      "reason": "no release.json at 8a9f383: the version is the tag's alone",
+      "file": null,
+      "found": null
+    },
+    "descends": {
+      "status": "pass",
+      "reason": null,
+      "previous": "v1.0.0",
+      "commit": "c03d85a7b9bb2ba2572d5c714b4bf295fc7f9efb"
+    },
+    "docs": {
+      "status": "pass",
+      "reason": null,
+      "previous": "v1.0.0",
+      "hits": []
+    }
+  },
+  "next": [
+    {
+      "class": "sign",
+      "cwd": "/home/ada/src/page-rules",
+      "argv": [
+        "git",
+        "tag",
+        "-s",
+        "-m",
+        "page-rules v1.1.0",
+        "v1.1.0",
+        "8a9f383ed1175e901c9ddae9358c906cd744c94d"
+      ]
+    },
+    {
+      "class": "read",
+      "cwd": "/home/ada/src/page-rules",
+      "argv": [
+        "git",
+        "tag",
+        "-v",
+        "v1.1.0"
+      ]
+    },
+    {
+      "class": "push",
+      "cwd": "/home/ada/src/page-rules",
+      "argv": [
+        "git",
+        "push",
+        "origin",
+        "refs/tags/v1.1.0"
+      ]
+    },
+    {
+      "class": "read",
+      "cwd": "/home/ada/src/page-rules",
+      "argv": [
+        "tuteur",
+        "release",
+        "verify",
+        "-C",
+        "/home/ada/src/page-rules",
+        "--json",
+        "v1.1.0"
+      ]
+    }
+  ]
+}

@@ -12,6 +12,8 @@ sources:
   - "G2.1 UX pass (potting-shed: task grove-ux-pass and session record 2026-12-01): Daniel decided the inbox gets two tiers, 2026-12-01; real grove inbox on platform-vm, 103 items (§12)"
   - "G2.1 UX pass, slice 2 (potting-shed: task grove-ux-pass, Decisions 2026-12-01/02): a plain detail pane, a verb per item, item menus drawn from the owning tool's commands, grove --help grouped (§13)"
   - "pot's docs/reference/pot.md (pot review RUN, --fetch, --discard; pot runs ID): the commands a run's menu offers"
+  - "potting-shed tasks grove-ux-pass (No lander; Land is plain git, 2026-12-02), tuteur-release-check and release-tags-yubikey: Land, Land and tag, the signing key (§14)"
+  - "tuteur release-check/1: contracts/release-check-1.md, its schema and fixtures (tuteur PR #10, branch agent/release-check, c6b29bf); the lead's decision that grove reads the owner's shape, 2026-12-02 (§14)"
 ---
 
 # The inbox: items, identity and actions (G2 design)
@@ -45,7 +47,8 @@ each step its action class, so grove never guesses a class from a command line.
 | `release.unreleased` | git: latest signed `vX.Y.Z`, `origin/main`, remote `agent/release-*` | provider with commits on `origin/main` after its latest release and no open plan | `release-prepare` on Daniel's key (push; Decision 3) | a plan for it exists, or the tag lands |
 | `plan.sign` | landing records (`landing-plan/1`) | plan with no `.sig`, not expired | `ssh-keygen -Y sign …` then `asst land --plan … --dry-run --sign-tags --json` (sign) | a valid `.sig` exists |
 | `plan.land` | landing records, `.sig`, `.outcome.json` | signed plan with no outcome, or a stopped one, not expired | `asst land --plan ID.md --sign-tags` in the plan's folder (merge) | outcome: every entry done |
-| `forge.pr` | forge facts | open PR requesting Daniel's review, his own, or an agent's `agent/*` PR | `grove open REPO --pr N` (read) | closed or merged |
+| `forge.pr` | forge facts | open PR requesting Daniel's review, his own, or an agent's `agent/*` PR | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14) | closed or merged |
+| `forge.credential` | the forge's credential command | forge whose read credential is missing | how to make and save a read token (manual, §14) | the command prints a token |
 | `forge.ci` | forge facts | red CI on a default branch | `grove open REPO --ci` (read) | green, or a newer commit |
 
 Notes on the choices:
@@ -480,6 +483,60 @@ the lead's proposals (2026-12-01/02):
   `rollout`, `here`, `open`), hide (`snooze`, `dismiss`, `unhide`) and other (`sync`, `config`). Names unchanged:
   renames wait for more use. clap lists subcommands under one heading, so the sections are drawn into the help
   template from each command's own `about`; a test checks that every command is in exactly one section.
+
+## 14. Land, Land and tag, the missing credential (G2.1, slice 2)
+
+Daniel dropped agent-filed requests and the lander (2026-12-02): an agent's pull request is its request, and Land is
+plain git. The owner of a fact publishes its command: grove derives only plain git ones, and runs tuteur's tag
+steps as tuteur prints them. grove never calls a forge's write API.
+
+- **Land** on a `forge.pr` that is yours or an agent's (`agent/*`), not a draft, in a repository checked out here:
+  `git -C REPO fetch REMOTE` (local), then `git -C REPO push REMOTE SHA:refs/heads/BASE` (push, a fresh `y`), pinned
+  to the head SHA grove read from the forge. git refuses a push that is not a fast-forward, so Land never rewrites
+  the base branch, and a head that moved since is not what lands. The forge marks the pull request merged when its
+  commit reaches the base branch; the item says so.
+- **What the item shows** (its `land` fact, read locally as of the last fetch, so exact for the SHA that lands):
+  CI at the head (from the forge); whether the head is a fast-forward of the base (`git merge-base --is-ancestor`);
+  and the authority paths it touches (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.pi/`, `.github/`, `.forgejo/`, from
+  `git diff --name-only BASE...SHA`). Both are unknown until a fetch brings the head. grove reads them with git, not
+  with a forge request for the pull request's files: it costs no rate budget, and it is the commit that lands.
+- **Enter's action.** Land is the verb (and Enter) when CI is green at the head, it is a fast-forward and it touches
+  no authority path. Otherwise Enter opens the pull request and Land waits in the `.` menu, a deliberate choice. A
+  head that is not a fast-forward offers no Land: rebasing is the agent's work.
+- **Several at once.** `m` marks pull requests in the dashboard; Enter lands the marked ones after one `y`, one
+  push each, in order; `grove do A B --alt land` is the CLI's form. Only Lands go together: every other confirm
+  class still runs alone.
+- **Land and tag** on `agent/release-X.Y.Z`: grove runs `tuteur release check -C REPO --json X.Y.Z SHA` (read only)
+  when it derives the item. tuteur owns the contract, `release-check/1` (its `contracts/release-check-1.md`; schema
+  and golden fixtures copied into `tests/contracts/`), and grove reads it as it is: `version` 1, `commit` must be
+  the SHA asked about, `result` `pass`, `fail` or `unknown`, the `rules` that neither pass nor skip (their `status`
+  and `reason`) as the reasons, and `next`, steps of `{class, cwd, argv}`, only when `result` is `pass`. Then the
+  item's steps are Land, `tuteur release check -C REPO X.Y.Z SHA` again (it exits 0 only when ready, so a failure
+  stops before any tag), then tuteur's `next` as published: `git tag -s -m MSG vX.Y.Z SHA` (`sign`), `git tag -v
+  vX.Y.Z` (`read`: a tag made with the wrong key stops here, before it is public), `git push origin
+  refs/tags/vX.Y.Z` (`push`) and `tuteur release verify -C REPO --json vX.Y.Z` (`read`), each in tuteur's
+  `cwd`. The item's class is `sign` and its `y` covers the whole sequence. Without the check (no tuteur, or a
+  tuteur without `release check`), or with another result, the item says why and offers Land alone. A step with a
+  class grove does not know, or a relative `cwd`, is text for a person and never runs.
+- **The signing key** (potting-shed task release-tags-yubikey): when the ssh agent holds a security key (`ssh-add -L` lists an
+  `sk-ssh-ed25519@openssh.com` key: a YubiKey, here or forwarded with `ssh -A`), grove signs the tag with it by
+  adding `-c gpg.format=ssh -c user.signingkey=key::KEY` after `git` in tuteur's `git tag -s` step (the step whose git
+  subcommand is `tag`), shown as it runs. Otherwise
+  git's signing key signs (the routine key, `git config user.signingkey`). The item's `signer` says which, and the
+  confirm dialog repeats it ("signed with the person key: …", "signed with git's signing key (~/.ssh/…): no
+  security key in your ssh agent, so the routine key"). Both stay release signers; nothing traps the phone, which
+  has no YubiKey.
+- **`forge.credential`** (`credential:HOST:FORGE`, needs you, class `manual`): a forge's credential command is not
+  configured, not on `PATH`, or fails (a missing file). Its steps make a read token (Forgejo: the forge's
+  `/user/settings/applications`, scopes `read:repository`, `read:issue`, `read:user`, forge note §9; GitHub: `gh
+  auth login`, or a fine-grained token with read access when the credential is a file) and save it without echoing
+  it: `mkdir -p DIR; (umask 077; read -rs t; printf '%s\n' "$t" > PATH)`. The failure is kept in the forge cache
+  (never a token: there is none), so the dashboard's cached reads show it too. It ends when the command prints a
+  token.
+- **The release version** counts from the latest signed release (the one the title names), never the highest
+  version tag, and only the newest (first) `CHANGELOG.md` section can name it: tuteur's history holds graft's
+  `v2.x` tags, and its changelog graft's sections, below its own `v0.4.1`, and grove proposed `2.22.0`.
+
 
 ## Decisions (Daniel, 2026-12-01)
 

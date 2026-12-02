@@ -206,6 +206,10 @@ The key is `credential`, not `token_command`: the secret scan rejects any key wh
   `~/.local/share/forgejo-cli/keys.json`. Reading that file would tie grove to fj's file format and hand it a
   write-capable token. The recommendation is a separate read-only Forgejo token in a file only Daniel's user can
   read, named by `credential = ["cat", PATH]`. (Decision 1.)
+- **A missing credential is an item** (G2.1 slice 2, [inbox note](inbox.md) §14): when the command is not
+  configured, not on `PATH` or fails (a missing file), the inbox has a `forge.credential` item with the steps to
+  make a read token with §9's scopes and save it without echoing it. The cache keeps that the credential is missing
+  (never a token), so a read of the cache alone knows it; it ends when the command prints a token.
 
 ## 7. Cache
 

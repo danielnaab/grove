@@ -29,7 +29,7 @@ use crate::context::Context;
 use crate::inbox::{self, HOUSEKEEPING, Housekeeping, Item, NEEDS_YOU, State};
 use crate::log::Action;
 
-const KEYS: &str = "⏎ run  . more  i details  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit";
+const KEYS: &str = "⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit";
 
 const HELP: &[&str] = &[
     "j k ↑ ↓ g G   move",
@@ -39,6 +39,8 @@ const HELP: &[&str] = &[
     ".             more: the item's other actions, from its tool's commands",
     "              (grove do ITEM --alt KEY); ⏎ or 1-9 chooses",
     "i             details: ids, revs, digests and facts (grove show)",
+    "m             mark a pull request to land; ⏎ lands the marked ones after",
+    "              one y, one push each (grove do A B --alt land)",
     "→ ← space     open / close a repository's housekeeping line (⏎ too)",
     "c             copy the steps as a shell line (OSC 52); the only action",
     "              on another host's or a manual item",
@@ -74,6 +76,7 @@ pub fn draw(frame: &mut Frame, app: &App, now: SystemTime) {
     match &app.mode {
         Mode::Confirm(item) => draw_confirm(frame, app, item),
         Mode::Menu { item, cursor } => draw_menu(frame, app, item, *cursor),
+        Mode::ConfirmMany(items) => draw_confirm_many(frame, app, items),
         Mode::Help => draw_help(frame),
         _ => {}
     }
@@ -118,6 +121,9 @@ fn title_line(app: &App, now: SystemTime) -> String {
     }
     if app.release_only {
         parts.push("release only".into());
+    }
+    if !app.marked.is_empty() {
+        parts.push(format!("{} marked to land (⏎)", app.marked.len()));
     }
     if !app.filter.is_empty() {
         parts.push(format!("filter: {}", app.filter));
@@ -197,7 +203,15 @@ fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
                 if item.hidden.is_some() {
                     style = style.add_modifier(Modifier::DIM);
                 }
-                item_row(ctx, item, chosen, under.is_some(), verbs, width)
+                item_row(
+                    ctx,
+                    item,
+                    chosen,
+                    app.marked.contains(&item.id),
+                    under.is_some(),
+                    verbs,
+                    width,
+                )
             }
             Row::Group { line, open, .. } => group_row(ctx, line, *open, chosen, width),
         };
@@ -232,8 +246,21 @@ fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
 
 /// `▸ Verb         title …            elsewhere  class`, fitted to `width`; indented under a housekeeping line. The
 /// verb says what Enter does; the class stays as a short tag at the right edge.
-fn item_row(ctx: &Context, item: &Item, chosen: bool, under: bool, verbs: usize, width: usize) -> String {
-    let marker = if chosen { "▸" } else { " " };
+fn item_row(
+    ctx: &Context,
+    item: &Item,
+    chosen: bool,
+    marked: bool,
+    under: bool,
+    verbs: usize,
+    width: usize,
+) -> String {
+    let pointer = match (chosen, marked) {
+        (true, true) => "▸*",
+        (true, false) => "▸ ",
+        (false, true) => " *",
+        (false, false) => "  ",
+    };
     let indent = if under { "    " } else { "" };
     let mut right = String::new();
     if item.where_ != ctx.host {
@@ -244,7 +271,7 @@ fn item_row(ctx: &Context, item: &Item, chosen: bool, under: bool, verbs: usize,
     }
     let _ = write!(right, "{:>6}", item.class.name());
     let left = format!(
-        "{marker} {indent}{:<verbs$}  {}",
+        "{pointer}{indent}{:<verbs$}  {}",
         item.verb,
         inbox::tilde_text(ctx, &item.title)
     );
@@ -507,6 +534,7 @@ fn footer_line(app: &App) -> Line<'static> {
         )),
         Mode::Confirm(_) => Line::from("y runs it; any other key cancels"),
         Mode::Menu { .. } => Line::from("⏎ or 1-9 chooses  j k move  Esc closes"),
+        Mode::ConfirmMany(_) => Line::from("y lands them all; any other key cancels"),
         Mode::Help => Line::from("any key closes help"),
         Mode::List => match &app.message {
             Some(message) => Line::styled(message.clone(), bold()),
@@ -579,6 +607,24 @@ fn draw_menu(frame: &mut Frame, app: &App, item: &Item, cursor: usize) {
         dim(),
     ));
     let title = format!(" {} {}: what to do ", item.kind, item.short);
+    overlay(frame, title, lines, 110);
+}
+
+/// The dialog for several Lands: what `grove do` prints for each, then the one question. Only `y` lands them.
+fn draw_confirm_many(frame: &mut Frame, app: &App, items: &[Item]) {
+    let Some(ctx) = app.ctx() else {
+        return;
+    };
+    let mut lines = Vec::new();
+    for item in items {
+        lines.extend(crate::act::header(ctx, item).into_iter().map(Line::from));
+    }
+    lines.push(Line::from(""));
+    let refs: Vec<&Item> = items.iter().collect();
+    lines.push(Line::from(crate::act::question_many(ctx, &refs)));
+    lines.push(Line::from(""));
+    lines.push(Line::styled("y lands them all; any other key cancels", bold()));
+    let title = format!(" push: {} pull requests, one fresh y ", items.len());
     overlay(frame, title, lines, 110);
 }
 

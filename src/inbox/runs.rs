@@ -126,6 +126,7 @@ fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
         )],
         // pot's own commands for a run in review (pot.md, `pot review`, `pot runs`): its record and commits, its
         // log, and dropping its clone. Taking the commits is git's, once fetched (`git merge pot-ID`).
+        verb: None,
         also: vec![
             Alt::new(
                 "show",
@@ -149,6 +150,7 @@ fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
         ],
         blocked: None,
         signs: None,
+        signer: None,
         ends_when: "the run is fetched or discarded",
     }
 }
@@ -191,6 +193,7 @@ fn stopped(
         rev: json!({ "wanted": stop.wanted }),
         facts,
         next: vec![grant_step(stop.fix.as_deref(), &run.id, &path)],
+        verb: None,
         also: vec![Alt::new(
             "log",
             "Run log",
@@ -198,6 +201,7 @@ fn stopped(
         )],
         blocked: None,
         signs: None,
+        signer: None,
         ends_when: "a grant covers it, or a newer run of the workspace starts",
     }
 }

@@ -27,7 +27,8 @@ of its `short`.
    | `push`, `sign`, `merge`, `host` | asks; only a fresh `y` runs it, anything else declines (exit 10) | never runs (exit 10) |
 
    A stopped run's `pot grant` is class `sign`: it grants in your name, so it never runs on one key.
-   Several ITEMs run together only when every one is `read` or `local`; any other item runs alone.
+   Several ITEMs run together only when every one is `read` or `local`, or every one is a pull request's Land
+   (`--alt land`, or Land as its `next`): one `y` lands them all, one push each. Any other item runs alone.
 5. **Run** the steps in order, stopping at the first that fails. Each step's start and end are appended to the
    [action log](log.md); its output is not kept.
 6. **Re-derive** and say whether the item ended.

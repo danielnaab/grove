@@ -104,7 +104,21 @@ pub fn header(ctx: &Context, item: &Item) -> Vec<String> {
             lines.push(format!("  {}  {line}", if n == 0 { "signs" } else { "     " }));
         }
     }
+    if let Some(signer) = signer(item) {
+        lines.push(format!("  signed with {signer}"));
+    }
+    if item.kind == "forge.pr" && item.class >= Class::Push {
+        lines
+            .push("  the forge marks the pull request merged when its commit reaches the base branch".into());
+    }
     lines
+}
+
+/// Which key a signing step without a file signs with (a release tag), when the item has such a step.
+fn signer(item: &Item) -> Option<&str> {
+    item.signer
+        .as_deref()
+        .filter(|_| item.next.iter().any(|s| s.class() == Class::Sign))
 }
 
 /// What a confirm class asks before its fresh `y`: host, class, the steps and what is signed.
@@ -124,8 +138,26 @@ pub fn question(ctx: &Context, item: &Item) -> String {
         question.push_str(", signing ");
         question.push_str(&crate::inbox::signs_lines(ctx, signs).join("; "));
     }
+    if let Some(signer) = signer(item) {
+        question.push_str(", signed with ");
+        question.push_str(signer);
+    }
     question.push('?');
     question
+}
+
+/// What several Lands ask before their one fresh `y`: each push, as shown.
+pub fn question_many(ctx: &Context, items: &[&Item]) -> String {
+    let steps: Vec<String> = items
+        .iter()
+        .flat_map(|i| i.next.iter().map(|s| crate::inbox::shown_step(ctx, s)))
+        .collect();
+    let host = items.first().map_or("", |i| i.where_.as_str());
+    format!(
+        "land {} pull requests on {host} (push): {}?",
+        items.len(),
+        steps.join("; ")
+    )
 }
 
 /// Re-derive the inbox and check that `shown` may run as the person saw it: still in the inbox, with the same rev,

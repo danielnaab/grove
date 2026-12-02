@@ -179,9 +179,20 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
                 format!(
                     "Pull request #{n} {whose}, in a repository with no checkout here. Open it in a browser."
                 )
+            } else if let Some(land) = fact(facts, "land") {
+                land_sentence(n, whose, land)
             } else {
                 format!("Pull request #{n} {whose}; CI is {ci}. Open it to review.")
             }
+        }
+        "forge.credential" => {
+            let c = fact(facts, "credential");
+            let forge = c.and_then(|c| c["forge"].as_str()).unwrap_or("?");
+            let why = c.and_then(|c| c["why"].as_str()).unwrap_or("no credential");
+            format!(
+                "grove cannot read forge {forge}: {why}. Make a read-only token and save it where the credential \
+                 command reads it; its pull requests and CI come back on the next refresh."
+            )
         }
         "forge.ci" => {
             let ci = fact(facts, "ci");
@@ -192,6 +203,82 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
         }
         _ => format!("{title}."),
     }
+}
+
+/// A pull request grove can land: CI at its head, whether it is a fast-forward and touches authority paths, what
+/// Land does (and that the forge then marks it merged), and what tuteur's release check said.
+fn land_sentence(n: u64, whose: &str, land: &Value) -> String {
+    use std::fmt::Write;
+    let sha: String = land["head_sha"].as_str().unwrap_or("?").chars().take(7).collect();
+    let base = land["base"].as_str().unwrap_or("main");
+    let ci = land["ci"].as_str().unwrap_or("unknown");
+    let mut out = format!("Pull request #{n} {whose}; CI is {ci} at {sha}. ");
+    let ff = land["fast_forward"].as_bool();
+    let authority: Option<Vec<&str>> = land["authority_paths"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect());
+    match ff {
+        Some(true) => {
+            let _ = write!(out, "It is a fast-forward of {base}");
+        }
+        Some(false) => {
+            let _ = write!(
+                out,
+                "It is not a fast-forward of {base} (as of the last fetch): rebase it first; git would refuse the push."
+            );
+            return out;
+        }
+        None => {
+            out.push_str(
+                "Whether it is a fast-forward is unknown until a fetch brings its head (grove sync)",
+            );
+        }
+    }
+    match &authority {
+        Some(paths) if paths.is_empty() => out.push_str(" and touches no authority path. "),
+        Some(paths) => {
+            let _ = write!(
+                out,
+                " and touches authority paths ({}): read them before it lands. ",
+                paths.join(", ")
+            );
+        }
+        None => out.push_str("; the authority paths it touches are unknown. "),
+    }
+    let _ = write!(
+        out,
+        "Land pushes {sha} to {base}; the forge marks the pull request merged when its commit reaches {base}."
+    );
+    let release = &land["release"];
+    if let Some(version) = release["version"].as_str() {
+        let _ = match release["verdict"].as_str() {
+            Some("pass") => write!(
+                out,
+                " tuteur release check says {sha} may be v{version}: Land and tag then signs and pushes the tag."
+            ),
+            Some("unavailable") => write!(
+                out,
+                " Land and tag v{version} needs tuteur release check, which is not available ({}): Land only.",
+                release["why"].as_str().unwrap_or("?")
+            ),
+            _ => {
+                let reasons: Vec<&str> = release["reasons"]
+                    .as_array()
+                    .map(|r| r.iter().filter_map(Value::as_str).collect())
+                    .unwrap_or_default();
+                write!(
+                    out,
+                    " tuteur release check says {sha} is not yet v{version} ({}): Land only.",
+                    reasons.join("; ")
+                )
+            }
+        };
+    }
+    let ready = ci == "success" && ff == Some(true) && authority.as_ref().is_some_and(Vec::is_empty);
+    if !ready {
+        out.push_str(" Enter opens it; Land is in the menu (.).");
+    }
+    out
 }
 
 #[cfg(test)]

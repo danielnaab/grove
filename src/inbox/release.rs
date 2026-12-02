@@ -11,8 +11,9 @@
 //!   not signed (not releases), and the version file `release.json` names at `origin/main`.
 //! - `prepared`: remote `agent/release-X.Y.Z` branches above the latest release (one at or below it is a left-over;
 //!   `agent/release-verify`, whose name is no version, is other work).
-//! - `version`: what `{version}` is: the newest `CHANGELOG.md` section at `origin/main` above every version tag,
-//!   else the patch after the highest version tag (signed or not: tags never move).
+//! - `version`: what `{version}` is: the newest (first) `CHANGELOG.md` section at `origin/main`, when it is above
+//!   the latest release and not already tagged, else the next patch after the latest release that is not already tagged (tags never
+//!   move). Never the highest version tag: tuteur's history holds graft's v2.x tags under its own v0.4.
 //!
 //! The next step is `release.prepare` from grove.toml (Decision 3), class `push`, in the checkout. Without it, or
 //! when a release branch is already prepared (one open release branch per repository), the step is manual:
@@ -148,12 +149,14 @@ fn unreleased(
         rev: json!({ "head": main, "latest": latest.tag }),
         facts,
         next: vec![next],
+        verb: None,
         also: vec![see_commits(path, &latest.tag, &branch)],
         blocked: setup
             .groups
             .is_production(provider.repo)
             .then(|| format!("{} is production on {}: observed only", repo.name, ctx.host)),
         signs: None,
+        signer: None,
         ends_when: "a landing plan for it exists, or its release tag lands",
     }))
 }
@@ -241,11 +244,8 @@ fn conventions(path: &std::path::Path, tag: &str, main: &str) -> Result<Conventi
         .filter(|(v, _)| *v > latest_version)
         .collect();
     unsigned.sort();
-    let highest_tag = tags
-        .iter()
-        .filter_map(|t| pins::version(&t.name))
-        .max()
-        .unwrap_or(latest_version);
+    let taken: std::collections::BTreeSet<Version> =
+        tags.iter().filter_map(|t| pins::version(&t.name)).collect();
 
     let changelog_at_tag = git::show(path, tag, "CHANGELOG.md")?;
     let changelog = match &changelog_at_tag {
@@ -256,18 +256,26 @@ fn conventions(path: &std::path::Path, tag: &str, main: &str) -> Result<Conventi
         Some(_) => format!("CHANGELOG.md at {tag} has no section for it"),
     };
     let changelog_main = git::show(path, main, "CHANGELOG.md")?;
+    // From the latest signed release, never the highest version tag: a repository's history can hold tags that are
+    // no release of it (graft's v2.x under tuteur's v0.4). A version already tagged is passed over: tags never move.
     let (version, version_from) = changelog_main
         .as_deref()
         .and_then(|text| {
+            // The newest section is the first in the file; older ones below it (graft's, in tuteur's file) never
+            // name the next version.
             changelog_versions(text)
                 .into_iter()
-                .filter(|v| *v > highest_tag)
-                .max()
+                .next()
+                .filter(|v| *v > latest_version && !taken.contains(v))
         })
         .map_or_else(
             || {
-                let (x, y, z) = highest_tag;
-                ((x, y, z + 1), "the patch after the highest version tag")
+                let (x, y, mut z) = latest_version;
+                z += 1;
+                while taken.contains(&(x, y, z)) {
+                    z += 1;
+                }
+                ((x, y, z), "the patch after the latest release")
             },
             |v| (v, "a CHANGELOG.md section at origin/main"),
         );

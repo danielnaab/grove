@@ -167,9 +167,11 @@ impl Switch<'_> {
                 &self.repo.path,
                 Class::Host,
             )],
+            verb: None,
             also: Vec::new(),
             blocked,
             signs: None,
+            signer: None,
             ends_when: "the host activated HEAD",
         })
     }
@@ -210,9 +212,11 @@ fn report_item(ctx: &Context, host: &Host) -> Option<Draft> {
             "on {}: grove here --report, signed and copied here (see the setup guide)",
             host.name
         ))],
+        verb: None,
         also: Vec::new(),
         blocked: None,
         signs: None,
+        signer: None,
         ends_when: "a verified report from the last 2 days",
     })
 }

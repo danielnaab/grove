@@ -290,6 +290,27 @@ pub fn is_ancestor(dir: &Path, ancestor: &str, of: &str) -> Result<bool> {
     Ok(read(dir, &["merge-base", "--is-ancestor", ancestor, of])?.is_some())
 }
 
+/// Whether `rev` names a commit this repository has (`git rev-parse --verify REV^{commit}`).
+pub fn has_commit(dir: &Path, rev: &str) -> Result<bool> {
+    Ok(rev_parse(dir, &format!("{rev}^{{commit}}"))?.is_some())
+}
+
+/// The paths `head` changes since it left `base` (`git diff --name-only BASE...HEAD`), or `None` when git cannot
+/// read them (a commit it does not have).
+pub fn changed_paths(dir: &Path, base: &str, head: &str) -> Result<Option<Vec<String>>> {
+    Ok(read(
+        dir,
+        &[
+            "diff",
+            "--no-renames",
+            "--name-only",
+            &format!("{base}...{head}"),
+            "--",
+        ],
+    )?
+    .map(|out| out.lines().map(str::to_string).collect()))
+}
+
 /// The branch `refs/remotes/REMOTE/HEAD` points to (the remote's default branch, as of the clone or
 /// `git remote set-head`), or `None` when git does not know it.
 pub fn remote_head(dir: &Path, remote: &str) -> Result<Option<String>> {

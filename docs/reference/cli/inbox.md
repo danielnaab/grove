@@ -33,13 +33,16 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `pot.doctor` | `pot doctor --json` (doctor/1) here, and each host report | row `pot doctor` marks, on a host | pot's `fix`, or "run `pot doctor`" (manual) |
 | `forge.pr` | forge facts (`grove forge`), from the cache when fresh | open pull request that is yours, an agent's (`agent/*`), or requests your review; a review request in a repository not checked out | `grove open . --pr N` in the checkout (read); not checked out: open its URL (manual) |
 | `forge.ci` | forge facts | default branch whose CI is red | `grove open . --ci` in the checkout (read) |
+| `forge.credential` | the forge's credential command | forge whose credential command is not configured, not on `PATH`, or fails | how to make a read token and save it without echoing it (manual) |
 
 A `release.unreleased` item's facts are the release conventions (a `CHANGELOG.md` section per tag, signed
 `vX.Y.Z` tags, pot's `release.json`) and tuteur's check of the latest release: `latest`, `verified` (release/1),
 `unreleased` (commits and `origin/main`), `conventions` (whether `CHANGELOG.md` at the latest tag has its section,
 `vX.Y.Z` tags that are not signed, the version file `release.json` names), `prepared` (remote `agent/release-X.Y.Z`
-branches above the latest release: one at or below it is a left-over, and `agent/release-verify` is no version) and `version`: the newest `CHANGELOG.md` section at `origin/main` above every version tag, else the patch
-after the highest version tag (tags never move, so an unsigned `v1.2.0` makes it `1.2.1`). An open landing plan
+branches above the latest release: one at or below it is a left-over, and `agent/release-verify` is no version) and `version`: the newest (first) `CHANGELOG.md` section at `origin/main` when it is above the latest release, else the
+patch after the latest release; a version already tagged is passed over (tags never move). It counts from the latest **signed**
+release, the one the title names ("since v1.1.0"), never from the highest version tag: tuteur's history holds
+graft's `v2.x` tags and changelog sections below its own `v0.4`, and an unsigned `v1.2.0` is no release. An open landing plan
 that names the repository ends the item: the plan's items carry it from there.
 
 Every item has:
@@ -61,6 +64,16 @@ Every item has:
 - **`verb`**, what running `next` does, for people (`Push`, `Fast-forward`, `Review run`, `Grant`, `Upgrade pin`,
   `Prepare release`, `Sign plan`, `Land plan`, `Open PR`, `Open CI`, `Clean up`), and **`sentence`**: what
   happened and what you would do, in plain words. The human list shows the verb where it showed the kind.
+- **Land** on a pull request that is yours or an agent's, not a draft, checked out here: `git -C REPO fetch
+  REMOTE` then `git -C REPO push REMOTE SHA:refs/heads/BASE` (push), pinned to the head SHA the forge gave. Its
+  `land` fact says CI at that head, whether it is a fast-forward of the base and which authority paths
+  (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.pi/`, `.github/`, `.forgejo/`) it touches, read with git as of the last
+  fetch. Land is the item's `next` (verb `Land`) when CI is green, it is a fast-forward and it touches no authority
+  path; otherwise `next` opens the pull request and Land is the `land` alternative. A head that is not a
+  fast-forward has no Land. On `agent/release-X.Y.Z`, when `tuteur release check` (tuteur's `release-check/1`) says `pass`, **Land and tag** adds the
+  check again and tuteur's tag steps (`tag` alternative, or verb `Land and tag`, class `sign`), and **`signer`** says
+  which key signs the tag: the security key in your ssh agent, else git's signing key. The forge marks the pull
+  request merged when its commit reaches the base branch. See [the inbox note](../../concepts/inbox.md) §14.
 - **`alternatives`**, when there are any: other things to do with the item, from the commands of the tool that
   owns it, each `{key, verb, class, next}`: a run in review offers pot's `show` (`pot review ID`), `log` (`pot
   runs ID`) and `discard` (`pot review ID --discard`, local); a stopped run its `log`; a branch ahead or behind
@@ -120,7 +133,7 @@ release
   74675d  Land plan        plan 2026-11-29-site-1.0.1: stopped, 1 of 2 entries landed      merge
     next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-29-site-1.0.1.md --sign-tags
   105d60  Prepare release  kit: 1 unreleased commit since v1.1.0                           push
-    next: cd ~/src/kit && pot dispatch release-prepare -- git.example.org/daniel/kit 1.2.1
+    next: cd ~/src/kit && pot dispatch release-prepare -- git.example.org/daniel/kit 1.1.1
   cdec8b  Land plan        plan 2026-11-01-alpha: expired 2026-11-02, not landed           manual
     next: ask the lead for a new plan from the remaining entries
     not here: a step is for a person to do

@@ -23,6 +23,7 @@ mod doctor;
 pub mod landing;
 mod pot;
 mod release;
+pub mod release_check;
 mod tuteur;
 
 use std::path::{Path, PathBuf};
@@ -189,6 +190,45 @@ impl Sources {
         match result {
             Ok(value) => Fact::known(value, release::SOURCE, ctx.now),
             Err(reason) => Fact::unknown(reason, release::SOURCE, ctx.now),
+        }
+    }
+
+    /// Whether commit `sha` may be tagged as release `version`, and the steps that tag it, as `tuteur release check
+    /// -C CHECKOUT --json VERSION SHA` publishes them (`release_check`). Unknown, with the reason, without tuteur, with
+    /// a tuteur that has no `release check`, or when its output is not the contract's.
+    pub fn release_check(
+        &self,
+        ctx: &Context,
+        checkout: &Path,
+        version: &str,
+        sha: &str,
+    ) -> Fact<release_check::Check> {
+        const SOURCE: &str = "tuteur release check";
+        let tool = match &self.pins {
+            None => return Fact::unknown(NO_PINS_TOOL, SOURCE, ctx.now),
+            Some(t) if t.name != "tuteur" => {
+                return Fact::unknown("graft has no release check", SOURCE, ctx.now);
+            }
+            Some(t) => t,
+        };
+        let dir = checkout.to_string_lossy();
+        let result = output_of(
+            &tool.path,
+            &["release", "check", "-C", &dir, "--json", version, sha],
+            None,
+        )
+        .and_then(|(stdout, first)| {
+            if stdout.iter().all(u8::is_ascii_whitespace) {
+                return Err(format!(
+                    "tuteur release check is not available ({first}): this tuteur has no release check"
+                ));
+            }
+            release_check::parse(&stdout, sha, checkout)
+                .map_err(|e| format!("tuteur release check --json: {e}"))
+        });
+        match result {
+            Ok(check) => Fact::known(check, SOURCE, ctx.now),
+            Err(reason) => Fact::unknown(reason, SOURCE, ctx.now),
         }
     }
 

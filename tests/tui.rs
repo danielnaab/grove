@@ -67,6 +67,7 @@ fn item(id: &str, kind: &'static str, group: &'static str, title: &str, next: Ve
         next,
         alternatives: Vec::new(),
         signs: None,
+        signer: None,
         hidden: None,
         ends_when: "the fixture changes",
         folded_into: None,
@@ -637,6 +638,109 @@ fn the_menu_offers_the_alternatives() {
     press(&mut app, KeyCode::Char('.'));
     assert!(press(&mut app, KeyCode::Char('9')).is_none());
     assert!(matches!(app.mode, Mode::Menu { .. }));
+}
+
+/// A pull request grove can land: Enter opens it; its menu has Land (a push of its head to main).
+fn pull(number: u64, sha: &str) -> Item {
+    let path = Path::new("/home/u/src/alpha");
+    let mut pr = with_facts(
+        item(
+            &format!("pr:git.example.org/daniel/alpha#{number}"),
+            "forge.pr",
+            "forge",
+            &format!("alpha #{number}: an agent's change (an agent's, CI success)"),
+            vec![Step::run(
+                ["grove", "open", ".", "--pr", &number.to_string()],
+                path,
+                Class::Read,
+            )],
+        ),
+        &[
+            (
+                "pull",
+                json!({"number": number, "agent": true, "mine": false, "review_requested": false, "ci": {"state": "success"}}),
+            ),
+            (
+                "land",
+                json!({"remote": "origin", "base": "main", "head_sha": sha, "ci": "success", "fast_forward": true,
+                       "authority_paths": ["AGENTS.md"], "release": null}),
+            ),
+        ],
+    );
+    pr.alternatives = vec![Alt::new(
+        "land",
+        "Land",
+        vec![
+            Step::run(
+                ["git", "-C", "/home/u/src/alpha", "fetch", "origin"],
+                path,
+                Class::Local,
+            ),
+            Step::run(
+                [
+                    "git".to_string(),
+                    "-C".into(),
+                    "/home/u/src/alpha".into(),
+                    "push".into(),
+                    "origin".into(),
+                    format!("{sha}:refs/heads/main"),
+                ],
+                path,
+                Class::Push,
+            ),
+        ],
+    )];
+    pr
+}
+
+/// `m` marks pull requests; Enter lands the marked ones after one `y`, one push each (`grove do A B --alt land`).
+#[test]
+fn marked_pull_requests_land_together() {
+    let mut app = App::new("testhost");
+    let mut items = items();
+    items.push(pull(4, &"4".repeat(40)));
+    items.push(pull(5, &"5".repeat(40)));
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx(), items, sources(), None),
+        ctx: ctx(),
+        actions: Vec::new(),
+    }));
+    // m on anything else says so.
+    select(&mut app, "run.review");
+    assert!(press(&mut app, KeyCode::Char('m')).is_none());
+    assert!(
+        app.message
+            .as_deref()
+            .unwrap()
+            .ends_with("m marks pull requests to land; this is none")
+    );
+    select(&mut app, "forge.pr");
+    press(&mut app, KeyCode::Char('m'));
+    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('m'));
+    assert_eq!(app.marked.len(), 2);
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    assert!(matches!(&app.mode, Mode::ConfirmMany(items) if items.len() == 2));
+    snapshot("confirm-land", &render(&app, 140, 36));
+    match press(&mut app, KeyCode::Char('y')) {
+        Some(Intent::RunMany { items }) => {
+            assert_eq!(items.len(), 2);
+            assert!(
+                items
+                    .iter()
+                    .all(|i| i.chosen == Some("land") && i.class == Class::Push)
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(app.marked.is_empty());
+    // Any other key declines; Esc clears the marks.
+    press(&mut app, KeyCode::Char('m'));
+    press(&mut app, KeyCode::Enter);
+    assert!(press(&mut app, KeyCode::Char('n')).is_none());
+    assert!(app.message.as_deref().unwrap().starts_with("not run: declined"));
+    press(&mut app, KeyCode::Esc);
+    assert!(app.marked.is_empty());
 }
 
 /// The detail pane leads with the verb, a plain sentence and the command; `i` adds the ids, revs and facts.

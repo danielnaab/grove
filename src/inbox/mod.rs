@@ -18,6 +18,7 @@ mod doctor;
 pub mod forge;
 mod git;
 mod hosts;
+mod land;
 mod pins;
 mod plans;
 mod release;
@@ -91,6 +92,9 @@ pub struct Item {
     /// What a signing step signs, shown before it runs (and what a landing signs: `tags`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signs: Option<Signs>,
+    /// How a signing step signs when it signs no file (a release tag): which key, in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signer: Option<String>,
     /// How the item is hidden (`grove snooze`, `grove dismiss`), when it is.
     pub hidden: Option<crate::hide::Entry>,
     pub ends_when: &'static str,
@@ -140,6 +144,9 @@ impl Item {
         item.next.clone_from(&alt.next);
         item.class = alt.class;
         item.signs = None;
+        if alt.class != Class::Sign {
+            item.signer = None;
+        }
         item.alternatives = Vec::new();
         item.chosen = Some(alt.key);
         if item.why_not.as_deref() == Some(MANUAL) && alt.class != Class::Manual {
@@ -149,6 +156,27 @@ impl Item {
         }
         item.runs_here = item.why_not.is_none();
         Some(item)
+    }
+
+    /// The item as Land runs it: itself when Land is Enter's action, else its `land` alternative. None when it is
+    /// no pull request grove can land.
+    pub fn land(&self) -> Option<Item> {
+        if self.kind != "forge.pr" {
+            return None;
+        }
+        if self.verb == "Land" && self.chosen.is_none() {
+            return Some(self.clone());
+        }
+        if self.chosen == Some("land") {
+            return Some(self.clone());
+        }
+        self.choose("land")
+    }
+
+    /// Whether this is a pull request's Land, which may run with other Lands under one `y`: each is one push of a
+    /// shown SHA.
+    pub fn is_land(&self) -> bool {
+        self.kind == "forge.pr" && self.verb == "Land" && self.class == Class::Push
     }
 
     /// The keys of its alternatives, for an error that names them.
@@ -179,8 +207,12 @@ pub struct Draft {
     /// The facts whose change makes the item new.
     pub rev: Value,
     pub next: Vec<Step>,
+    /// The verb, when it is not the kind's (a pull request to land: `Land`).
+    pub verb: Option<&'static str>,
     /// Other things to do with it (the dashboard's `.` menu).
     pub also: Vec<Alt>,
+    /// How a signing step signs, in words, when no file is signed (a release tag: which key).
+    pub signer: Option<String>,
     /// Why no step may run here, when the producer knows (a production repository).
     pub blocked: Option<String>,
     pub signs: Option<Signs>,
@@ -630,7 +662,7 @@ fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
             "doctor" => return sources.doctor == State::Ok && sources.hosts == State::Ok,
             "plan" => &sources.landing,
             "release" => return sources.git == State::Ok && sources.landing == State::Ok,
-            "pr" | "ci" => &sources.forge,
+            "pr" | "ci" | "credential" => &sources.forge,
             _ => return false,
         };
         *state == State::Ok
@@ -709,7 +741,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         rev: digest(d.rev.to_string().as_bytes())[..12].to_string(),
         id,
         kind: d.kind,
-        verb: words::verb(d.kind),
+        verb: d.verb.unwrap_or_else(|| words::verb(d.kind)),
         group: d.group,
         tier: tier_of(d.kind),
         sentence: words::sentence(d.kind, &d.title, &d.facts),
@@ -724,6 +756,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         next: d.next,
         alternatives: d.also,
         signs: d.signs,
+        signer: d.signer,
         hidden: None,
         ends_when: d.ends_when,
         folded_into: None,
@@ -746,6 +779,9 @@ fn prefix(kind: &str, host: &str) -> String {
     }
     if kind == "forge.ci" {
         return "ci".into();
+    }
+    if kind == "forge.credential" {
+        return format!("credential:{host}");
     }
     let short = match kind {
         "run.review" => "run",
@@ -1044,6 +1080,7 @@ mod tests {
             next: Vec::new(),
             alternatives: Vec::new(),
             signs: None,
+            signer: None,
             hidden: None,
             ends_when: "",
             folded_into: None,

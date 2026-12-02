@@ -41,10 +41,12 @@
             buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.openssl ];
             # Tests build throwaway git worlds and run grove against them.
             # rollout's estate signs tags and host reports with ssh-keygen.
+            # The dashboard's signal test runs it in a real pty with script(1), from util-linux.
             nativeCheckInputs = [
               pkgs.git
               pkgs.openssh
-            ];
+            ]
+            ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.util-linux ];
           };
 
           cargoArtifacts = craneLib.buildDepsOnly commonArgs;

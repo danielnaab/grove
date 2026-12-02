@@ -53,7 +53,9 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
   `r`; the forges' cache is refreshed on another when the dashboard opens (if stale), every 5 minutes while it is
   open, and on `r`. Keys never wait for either. The title shows how old the snapshot and the forge facts are.
 - **Inside a pot run** (`POT_POLICY` set) the dashboard shows the inbox and runs nothing, as `grove do`.
-- The terminal is restored on every way out: `q`, an error, or a panic.
+- The terminal is restored on every way out: `q`, an error, a panic, and SIGTERM, SIGHUP or SIGINT (which arrives
+  only while a step runs; in the dashboard Ctrl-C is a key). After a signal, grove dies of it, so its shell sees
+  128 + N (143 for SIGTERM, 129 for SIGHUP).
 
 Without a terminal (stdin or stdout not a terminal), or with `--json`, `grove` is exactly [`grove inbox`](inbox.md):
 the same output, exit codes (10 when items are visible, 3 when a source could not be read) and JSON (`"command":

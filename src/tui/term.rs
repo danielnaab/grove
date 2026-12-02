@@ -2,7 +2,9 @@
 //! and the terminal given back on every way out (a return, an error, a panic).
 //!
 //! `Screen` restores the terminal when dropped. A panic hook restores it before the panic message is printed, so
-//! the message lands on the normal screen and the shell is usable after it. Restoring twice is harmless.
+//! the message lands on the normal screen and the shell is usable after it. SIGTERM, SIGHUP and SIGINT (which only
+//! arrives outside raw mode, while a step runs) restore it too, then grove dies of the signal as it would have
+//! (its shell sees 128 + N). Restoring twice is harmless.
 
 use std::io::{Stdout, Write};
 use std::sync::Once;
@@ -24,6 +26,7 @@ pub struct Screen {
 impl Screen {
     pub fn enter() -> std::io::Result<Screen> {
         install_panic_hook();
+        install_signal_handler()?;
         enter()?;
         match Terminal::new(CrosstermBackend::new(std::io::stdout())) {
             Ok(terminal) => Ok(Screen { terminal }),
@@ -85,6 +88,30 @@ fn install_panic_hook() {
             previous(info);
         }));
     });
+}
+
+/// On SIGTERM, SIGHUP or SIGINT: restore the terminal, then take the signal's default action (die of it). A thread
+/// waits for the signals, so nothing runs in the signal handler itself but signal-hook's self-pipe write.
+fn install_signal_handler() -> std::io::Result<()> {
+    use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
+    static HANDLER: Once = Once::new();
+    let mut result = Ok(());
+    HANDLER.call_once(
+        || match signal_hook::iterator::Signals::new([SIGTERM, SIGHUP, SIGINT]) {
+            Ok(mut signals) => {
+                std::thread::spawn(move || {
+                    if let Some(signal) = signals.forever().next() {
+                        restore();
+                        let _ = signal_hook::low_level::emulate_default_handler(signal);
+                        // Not reached for these signals; exit as a shell would report them, in case.
+                        std::process::exit(128 + signal);
+                    }
+                });
+            }
+            Err(e) => result = Err(e),
+        },
+    );
+    result
 }
 
 /// Drop every pending input event.

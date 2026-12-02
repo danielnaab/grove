@@ -692,3 +692,94 @@ fn dashboard_dump() {
         );
     }
 }
+
+/// A program on the test's `PATH`, when there is one.
+fn on_path(program: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join(program))
+        .find(|path| path.is_file())
+}
+
+/// SIGTERM and SIGHUP while the dashboard is open, in a real pty (`script(1)`): the terminal is given back (the
+/// normal screen, the cursor shown, raw mode off) and grove dies of the signal, so its shell sees 128 + N.
+#[test]
+fn a_signal_gives_the_terminal_back() {
+    let Some(script) = on_path("script") else {
+        eprintln!("skipped: script(1) is not on PATH");
+        return;
+    };
+    for (signal, status) in [("TERM", 143), ("HUP", 129)] {
+        let world = common::World::build();
+        for tool in ["sh", "stty"] {
+            std::os::unix::fs::symlink(common::which(tool), world.bin.join(tool)).unwrap();
+        }
+        let dir = world.root.join(format!("signal-{signal}"));
+        std::fs::create_dir(&dir).unwrap();
+        let file = |name: &str| dir.join(name).display().to_string();
+        // A pty starts 0x0, where nothing is drawn: give it a size. The inner shell writes its pid and becomes grove; the outer one records how grove ended and the tty's
+        // modes after it.
+        let inner = format!("echo $$ > {}; exec {}", file("pid"), env!("CARGO_BIN_EXE_grove"));
+        let outer = format!(
+            "stty rows 30 cols 120; sh -c '{inner}'; echo $? > {}; stty -a > {}",
+            file("status"),
+            file("stty")
+        );
+        let mut child = std::process::Command::new(&script)
+            .args(["-qfec", &outer, &file("typescript")])
+            .env_clear()
+            .envs(world.env())
+            .env("TERM", "xterm-256color")
+            .env("SHELL", common::which("sh"))
+            .current_dir(&world.home)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let typescript = || std::fs::read(file("typescript")).unwrap_or_default();
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let kill = |signal: &str| {
+            let pid = std::fs::read_to_string(file("pid")).unwrap_or_default();
+            std::process::Command::new(common::which("sh"))
+                .args(["-c", &format!("kill -s {signal} {}", pid.trim())])
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        while !String::from_utf8_lossy(&typescript()).contains("grove · testhost") {
+            if std::time::Instant::now() > deadline {
+                kill("KILL");
+                panic!("the dashboard never drew");
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(kill(signal));
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() > deadline {
+                kill("KILL");
+                panic!("grove did not exit on SIG{signal}");
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        drop(child.stdin.take());
+
+        let got = std::fs::read_to_string(file("status")).unwrap();
+        assert_eq!(got.trim(), status.to_string(), "SIG{signal}: grove's status");
+        let text = String::from_utf8_lossy(&typescript()).into_owned();
+        let entered = text.rfind("\x1b[?1049h").expect("entered the alternate screen");
+        let rest = &text[entered..];
+        let left = rest
+            .find("\x1b[?1049l")
+            .unwrap_or_else(|| panic!("SIG{signal}: never left the alternate screen"));
+        assert!(
+            rest[left..].contains("\x1b[?25h"),
+            "SIG{signal}: the cursor stays hidden"
+        );
+        let modes = std::fs::read_to_string(file("stty")).unwrap();
+        let modes: Vec<&str> = modes.split(|c: char| c.is_whitespace() || c == ';').collect();
+        for mode in ["icanon", "echo", "isig"] {
+            assert!(
+                modes.contains(&mode),
+                "SIG{signal}: {mode} is off after grove: {modes:?}"
+            );
+        }
+    }
+}

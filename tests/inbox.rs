@@ -275,3 +275,25 @@ fn pot_doctor_marks_are_manual_items_and_a_shell_only_mark_says_so() {
         "{json:#}"
     );
 }
+
+/// `grove` with no command and no terminal is `grove inbox` (inbox note §7): the same output, exit code and JSON
+/// (`"command": "inbox"`), in the estate, from either build.
+#[test]
+fn grove_alone_without_a_terminal_is_grove_inbox() {
+    let world = World::estate();
+    let mask = |mut json: Value| {
+        json["observed_at"] = Value::Null;
+        json
+    };
+    let inbox = run(world.grove(&["inbox"]));
+    let alone = run(world.grove(&[]));
+    assert_eq!(alone.code, inbox.code);
+    assert_eq!(alone.code, 10);
+    assert_eq!(alone.stdout, inbox.stdout);
+    assert_eq!(alone.stderr, inbox.stderr);
+    let inbox = run(world.grove(&["inbox", "--json"]));
+    let alone = run(world.grove(&["--json"]));
+    assert_eq!(alone.code, inbox.code);
+    assert_eq!(alone.json()["command"], "inbox");
+    assert_eq!(mask(alone.json()), mask(inbox.json()));
+}

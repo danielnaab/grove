@@ -29,7 +29,7 @@ gamma      main     clean  ↓1           ?     ?     4s ago
 
 | command | what it does |
 |---|---|
-| `grove` | at a terminal, the dashboard: the inbox, the selected item in full, the history; Enter runs an item as `grove do` would (a confirm class asks for a fresh `y` in a dialog), `s`/`d`/`u` hide and unhide, `r` refreshes. Forges refresh every 5 minutes in the background. Without a terminal, the help (exit 1) |
+| `grove` | at a terminal, the dashboard: the inbox, the selected item in full, the history; Enter runs an item as `grove do` would (a confirm class asks for a fresh `y` in a dialog), `s`/`d`/`u` hide and unhide, `r` refreshes. Forges refresh every 5 minutes in the background. Without a terminal, or with `--json`, exactly `grove inbox` |
 | `grove ls [ADDRESS] [--path]` | every checkout, or those in a group: branch, tree, sync state, pins, runs |
 | `grove status [ADDRESS]` | one repository: everything grove knows, each fact with its source and age |
 | `grove sync [ADDRESS]` | fetch every remote in parallel. Never merges. Skips this host's production repositories |

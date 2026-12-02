@@ -15,8 +15,8 @@ G2 v1, slice 5: the dashboard (design: `docs/concepts/inbox.md` §8 and §9).
   `s`/`S`/`d`/`u` snooze, dismiss and unhide, `a` shows hidden items, `/` filters, `R` shows the release group,
   `r` refreshes now. Local facts refresh every 10 s and forge facts every 5 minutes, on background threads; the
   title shows their ages. The terminal is restored on every way out, panics included.
-- Without a terminal, or with any argument, `grove` is unchanged: no command prints the help on stderr, exit 1.
-  `grove --help` says so.
+- Without a terminal (stdin or stdout), or with `--json`, `grove` with no command is `grove inbox`: the same output,
+  exit codes and JSON. A build without `tui` acts as `grove inbox` at a terminal too. `grove --help` says so.
 - grove is now a library and a binary in one package; the dashboard and the commands call the same functions.
 - New dependencies, behind the default `tui` feature: ratatui (without its default widgets, macros and layout
   cache) and crossterm. `cargo build --no-default-features` builds the CLI alone.

@@ -34,7 +34,7 @@ not installed. That is why pins and runs show as `?`.
 $ grove --help
 Keep your git checkouts in view. Read only.
 
-Usage: grove [OPTIONS] <COMMAND>
+Usage: grove [OPTIONS] [COMMAND]
 
 Commands:
   ls       List repositories: branch, tree, ahead/behind, pins, runs
@@ -59,7 +59,7 @@ Options:
   -h, --help     Print help
   -V, --version  Print version
 
-With no command, at a terminal, grove opens the dashboard (a build with the tui feature, the default). Without a terminal it prints this help and exits 1.
+With no command: the dashboard at a terminal (a build with the tui feature, the default); otherwise, or with --json, grove inbox.
 
 $ grove --version
 grove 0.4.0
@@ -73,7 +73,7 @@ $ grove frobnicate
 ? 1
 error: unrecognized subcommand 'frobnicate'
 
-Usage: grove [OPTIONS] <COMMAND>
+Usage: grove [OPTIONS] [COMMAND]
 
 For more information, try '--help'.
 

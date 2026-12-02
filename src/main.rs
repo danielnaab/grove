@@ -25,8 +25,13 @@ fn main() -> ExitCode {
         Ok(cli) => cli,
         Err(err) => return usage_error(&err),
     };
-    let name = cli.command.name();
-    let result = Context::from_env(cli.json).and_then(|ctx| run(&ctx, cli.command));
+    // No command (and no terminal, or --json): grove inbox (inbox note §7).
+    let command = cli.command.unwrap_or(Command::Inbox {
+        address: None,
+        all: false,
+    });
+    let name = command.name();
+    let result = Context::from_env(cli.json).and_then(|ctx| run(&ctx, command));
     match result {
         Ok(exit) => exit.into(),
         Err(error) => {
@@ -97,7 +102,7 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
 }
 
 /// `grove` alone, with a terminal on stdin and stdout: the dashboard. Anything else (an argument, `--json`, no
-/// terminal) is the CLI, where `grove` alone is a usage error that prints the help (exit 1).
+/// terminal) is the CLI, where `grove` alone is `grove inbox`.
 #[cfg(feature = "tui")]
 fn dashboard() -> Option<ExitCode> {
     use std::io::IsTerminal;

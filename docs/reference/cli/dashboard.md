@@ -55,27 +55,37 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
 - **Inside a pot run** (`POT_POLICY` set) the dashboard shows the inbox and runs nothing, as `grove do`.
 - The terminal is restored on every way out: `q`, an error, or a panic.
 
-Without a terminal, or with any argument (`--json` too), `grove` is the CLI, where no command is a usage error: it
-prints the help on stderr and exits 1. A build without the `tui` feature (`cargo build --no-default-features`)
-is the CLI alone and does the same at a terminal.
+Without a terminal (stdin or stdout not a terminal), or with `--json`, `grove` is exactly [`grove inbox`](inbox.md):
+the same output, exit codes (10 when items are visible, 3 when a source could not be read) and JSON (`"command":
+"inbox"`). A build without the `tui` feature (`cargo build --no-default-features`) is the CLI alone, and `grove`
+is `grove inbox` there at a terminal too.
 
 ```console
 $ grove
-? 1
-Keep your git checkouts in view. Read only.
+? 10
+repos
+  [..]  git.behind    gamma: main 1 behind origin/main                                local
+    next: git -C ~/src/gamma merge --ff-only @{u}
+    not here: gamma is production on testhost: observed only
+  [..]  git.unpushed  beta: main 2 ahead of origin/main                               push
+    next: git -C ~/src/beta push
+  [..]  git.unpushed  epsilon: main has no upstream                                   push
+    next: git -C ~/src/epsilon push -u origin main
+  [..]  git.unpushed  gamma (~/src/worktrees/gamma/feature): feature has no upstream  push
+    next: git -C ~/src/worktrees/gamma/feature push -u origin feature
+    not here: gamma is production on testhost: observed only
+  [..]  git.dirty     beta: 1 modified, 1 untracked                                   none
 
-Usage: grove [OPTIONS] <COMMAND>
-...
+5 items: 5 repos; 2 cannot run here
+? runs: pot not found on PATH
+? pins: tuteur not found on PATH
 
 $ grove --json
-? 1
+? 10
 {
   "schema": "grove/1",
-  "command": "usage",
-  "error": {
-    "message": "'grove' requires a subcommand but one was not provided",
-    "try": "grove --help"
-  }
-}
+  "command": "inbox",
+  "host": "testhost",
+...
 
 ```

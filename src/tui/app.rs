@@ -70,6 +70,49 @@ pub enum Mode {
     Help,
 }
 
+/// How the main area is shared between the list and the detail pane (`z` cycles them, §16). Below
+/// `view::NARROW` columns the detail pane is under the list, in the same proportions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Split {
+    /// 60/40, the list wider.
+    #[default]
+    Balanced,
+    /// 75/25: more of each title.
+    Wide,
+    /// The detail pane alone; the list is hidden (the keys still move its selection).
+    Detail,
+}
+
+impl Split {
+    /// The next one `z` gives: balanced, list-wide, detail only, balanced again.
+    #[must_use]
+    pub fn next(self) -> Split {
+        match self {
+            Split::Balanced => Split::Wide,
+            Split::Wide => Split::Detail,
+            Split::Detail => Split::Balanced,
+        }
+    }
+
+    /// How the title says it: `list 60/40`, `list 75/25`, `detail only`.
+    pub fn name(self) -> &'static str {
+        match self {
+            Split::Balanced => "list 60/40",
+            Split::Wide => "list 75/25",
+            Split::Detail => "detail only",
+        }
+    }
+
+    /// The list's share of the main area, in percent.
+    pub fn list_percent(self) -> u16 {
+        match self {
+            Split::Balanced => 60,
+            Split::Wide => 75,
+            Split::Detail => 0,
+        }
+    }
+}
+
 #[allow(clippy::struct_excessive_bools)] // independent toggles the title and keys show
 pub struct App {
     pub host: String,
@@ -106,6 +149,8 @@ pub struct App {
     pub detail_for: Option<String>,
     /// The last click on a row, and when: a second one on the same row soon after is a double click.
     pub last_click: Option<(std::time::Instant, String)>,
+    /// How the list and the detail pane share the screen (`z`).
+    pub split: Split,
 }
 
 impl App {
@@ -131,6 +176,7 @@ impl App {
             detail_scroll: 0,
             detail_for: None,
             last_click: None,
+            split: Split::default(),
         }
     }
 

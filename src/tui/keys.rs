@@ -16,6 +16,7 @@
 //! | `/` | filter by text (Enter keeps it, Esc clears it) |
 //! | `R` | only the release group |
 //! | `h` | the history as a pane |
+//! | `z` | the layout: list 60/40, list 75/25, detail only |
 //! | `r` | refresh everything now, the forges too |
 //! | `?` | help |
 //! | `q`, Ctrl-C | quit |
@@ -125,6 +126,7 @@ fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
         KeyCode::PageUp => app.step(-10),
         KeyCode::Char('g') | KeyCode::Home => app.jump(false),
         KeyCode::Char('G') | KeyCode::End => app.jump(true),
+        KeyCode::Char('z') => app.split = app.split.next(),
         KeyCode::Enter if !app.marked.is_empty() => return land_marked(app),
         KeyCode::Enter => {
             let line = match app.current_row() {

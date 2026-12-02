@@ -1,20 +1,20 @@
 grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
-┌ inbox ─────────────────────────────────────────────────────────────┐┌ Sign plan bd0f65 ──────────────────────────────────────────────────┐
-│release                                                             ││Sign plan · plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01│
-│▸ Sign plan   plan ┌ sign: needs a fresh y ───────────────────────────────────────────────────────────────────────────┐s, then sign it.   │
-│runs               │plan.sign  bd0f65  plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01                       │                   │
-│  Review run  beta:│  on testhost, class sign                                                                         │                   │
-│hosts              │  1  cd ~/records/landing/2026-12 && ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan      │anding-plan \      │
-│  Switch      mac: │2026-12-01-tool-0.3.0.md                                                                          │                   │
-│housekeeping       │  2  cd ~/records/landing/2026-12 && asst land --plan 2026-12-01-tool-0.3.0.md --dry-run          │                   │
-│  + alpha  1 unpush│--sign-tags --json                                                                                │dry-run \          │
+┌ inbox ───────────────────────────────────────────────────────────────────────────┐┌ Sign plan bd0f65 ────────────────────────────────────┐
+│release                                                                           ││Sign plan · plan 2026-12-01-tool-0.3.0: unsigned,     │
+│▸ Sign    plan 2026┌ sign: needs a fresh y ───────────────────────────────────────────────────────────────────────────┐                   │
+│runs               │plan.sign  bd0f65  plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01                       │ead its entries,   │
+│  Review  beta  a1b│  on testhost, class sign                                                                         │                   │
+│hosts              │  1  cd ~/records/landing/2026-12 && ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan      │                   │
+│  Switch        mac│2026-12-01-tool-0.3.0.md                                                                          │                   │
+│housekeeping       │  2  cd ~/records/landing/2026-12 && asst land --plan 2026-12-01-tool-0.3.0.md --dry-run          │erson.pub -n \     │
+│  + alpha  1 unpush│--sign-tags --json                                                                                │-0.3.0.md          │
 │                   │  signs  ~/records/landing/2026-12/2026-12-01-tool-0.3.0.md                                       │                   │
-│                   │         sha256 d7264978d7264978d7264978d7264978d7264978d7264978d7264978d7264978, the plan at HEAD│                   │
+│                   │         sha256 d7264978d7264978d7264978d7264978d7264978d7264978d7264978d7264978, the plan at HEAD│ol-0.3.0.md \      │
 │                   │         namespace landing-plan, key ~/keys/person.pub                                            │                   │
-│                   │         merge tool#5 main -> 6847c9b35aff                                                        │.3.0.md            │
+│                   │         merge tool#5 main -> 6847c9b35aff                                                        │                   │
 │                   │                                                                                                  │                   │
 │                   │run sign on testhost: cd ~/records/landing/2026-12 && ssh-keygen -Y sign -f ~/keys/person.pub -n  │                   │
-│                   │landing-plan 2026-12-01-tool-0.3.0.md; cd ~/records/landing/2026-12 && asst land --plan           │                   │
+│                   │landing-plan 2026-12-01-tool-0.3.0.md; cd ~/records/landing/2026-12 && asst land --plan           │1-tool-0.3.0.md    │
 │                   │2026-12-01-tool-0.3.0.md --dry-run --sign-tags --json, signing                                    │                   │
 │                   │~/records/landing/2026-12/2026-12-01-tool-0.3.0.md; sha256                                        │                   │
 │                   │d7264978d7264978d7264978d7264978d7264978d7264978d7264978d7264978, the plan at HEAD; namespace     │                   │
@@ -24,7 +24,7 @@ grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │                   │                                                                                                  │                   │
 │                   │                                                                                                  │                   │
 │                   └──────────────────────────────────────────────────────────────────────────────────────────────────┘                   │
-│                                                                    ││                                                                    │
-└────────────────────────────────────────────────────────────────────┘└────────────────────────────────────────────────────────────────────┘
+└──────────────────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
+▸ plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01
 y runs it; any other key cancels

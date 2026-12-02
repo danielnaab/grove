@@ -1,4 +1,5 @@
-//! The mouse (`docs/concepts/inbox.md` §15): a click is a key, never a `y`.
+//! The mouse (`docs/concepts/inbox.md` §15): a click is a key, never a `y`. Rows are found in the areas the screen is
+//! drawn in (`view::Areas`), so a click finds its row in every layout `z` gives and at every width (§16).
 //!
 //! | event | does |
 //! |---|---|

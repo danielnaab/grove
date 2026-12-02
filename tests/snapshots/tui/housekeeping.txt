@@ -1,20 +1,20 @@
 grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago · showing hidden
-┌ inbox ─────────────────────────────────────────────────────────────┐┌ housekeeping gamma ────────────────────────────────────────────────┐
-│release                                                             ││gamma  1 dirty                                                      │
-│  Sign plan    plan 2026-12-01-tool-0.3.0: unsigned, expires…   sign││  repo  git.example.org/daniel/gamma                                │
-│runs                                                                ││                                                                    │
-│  Review run   beta: pot run a1b2 in review, 2 commits (1 un…   read││  fb4c19  See changes  gamma: 3 files changed  none                 │
-│hosts                                                               ││                                                                    │
-│  Switch       mac: ~/.workstation activated 1a2b… elsewhere    host││← closes it; its items are listed under it                          │
-│housekeeping                                                        ││                                                                    │
-│  + alpha  1 unpushed                                               ││                                                                    │
-│▸ - gamma  1 dirty                                                  ││                                                                    │
-│      See changes  gamma: 3 files changed             hidden    none││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-└────────────────────────────────────────────────────────────────────┘└────────────────────────────────────────────────────────────────────┘
+┌ inbox ───────────────────────────────────────────────────────────────────────────┐┌ housekeeping gamma ──────────────────────────────────┐
+│release                                                                           ││gamma  1 dirty                                        │
+│  Sign    plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01            sign││  repo  git.example.org/daniel/gamma                  │
+│runs                                                                              ││                                                      │
+│  Review  beta   a1b2  in review, 2 commits (1 unsigned)                      read││  fb4c19  See changes  gamma: 3 files changed  none   │
+│hosts                                                                             ││                                                      │
+│  Switch         mac   ~/.workstation activated 1a2b3c, HEAD 4d5e6f           host││← closes it; its items are listed under it            │
+│housekeeping                                                                      ││                                                      │
+│  + alpha  1 unpushed                                                             ││                                                      │
+│▸ - gamma  1 dirty                                                                ││                                                      │
+│      Look    gamma        3 files changed                          hidden    none││                                                      │
+│                                                                                  ││                                                      │
+│                                                                                  ││                                                      │
+│                                                                                  ││                                                      │
+│                                                                                  ││                                                      │
+└──────────────────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r
+▸ gamma · 1 dirty  (git.example.org/daniel/gamma)
+⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  z

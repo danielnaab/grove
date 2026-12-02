@@ -1,30 +1,30 @@
 grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
-┌ inbox ─────────────────────────────────────────────────────────────┐┌ Sign plan bd0f65 ──────────────────────────────────────────────────┐
-│release                                                             ││Sign plan · plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01│
-│▸ Sign plan   plan 2026-12-01-tool-0.3.0: unsigned, expires …   sign││A landing plan is not signed yet. Read its entries, then sign it.   │
-│runs                                                                ││                                                                    │
-│  Review run  beta: pot run a1b2 in review, 2 commits (1 uns…   read││  1  cd ~/records/landing/2026-12                                   │
-│hosts                                                               ││     ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan \      │
-│  Switch      mac: ~/.workstation activated 1a2b3… elsewhere    host││       2026-12-01-tool-0.3.0.md                                     │
-│housekeeping                                                        ││  2  cd ~/records/landing/2026-12                                   │
-│  + alpha  1 unpushed                                               ││     asst land --plan 2026-12-01-tool-0.3.0.md --dry-run \          │
-│                                                                    ││       --sign-tags --json                                           │
-│                                                                    ││                                                                    │
-│                                                                    ││sign, runs here (testhost)                                          │
-│                                                                    ││signs ~/records/landing/2026-12/2026-12-01-tool-0.3.0.md            │
-│                                                                    ││ends when the fixture changes                                       │
-│                                                                    ││                                                                    │
-│                                                                    ││i: details (ids, revs, facts)                                       │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-│                                                                    ││                                                                    │
-└────────────────────────────────────────────────────────────────────┘└────────────────────────────────────────────────────────────────────┘
+┌ inbox ───────────────────────────────────────────────────────────────────────────┐┌ Sign plan bd0f65 ────────────────────────────────────┐
+│release                                                                           ││Sign plan · plan 2026-12-01-tool-0.3.0: unsigned,     │
+│▸ Sign    plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01            sign││expires 2099-01-01                                    │
+│runs                                                                              ││A landing plan is not signed yet. Read its entries,   │
+│  Review  beta  a1b2  in review, 2 commits (1 unsigned)                       read││then sign it.                                         │
+│hosts                                                                             ││                                                      │
+│  Switch        mac   ~/.workstation activated 1a2b3c, HEAD 4d5e6f            host││  1  cd ~/records/landing/2026-12                     │
+│housekeeping                                                                      ││     ssh-keygen -Y sign -f ~/keys/person.pub -n \     │
+│  + alpha  1 unpushed                                                             ││       landing-plan 2026-12-01-tool-0.3.0.md          │
+│                                                                                  ││  2  cd ~/records/landing/2026-12                     │
+│                                                                                  ││     asst land --plan 2026-12-01-tool-0.3.0.md \      │
+│                                                                                  ││       --dry-run --sign-tags --json                   │
+│                                                                                  ││                                                      │
+│                                                                                  ││sign, runs here (testhost)                            │
+│                                                                                  ││signs                                                 │
+│                                                                                  ││~/records/landing/2026-12/2026-12-01-tool-0.3.0.md    │
+│                                                                                  ││ends when the fixture changes                         │
+│                                                                                  ││                                                      │
+│                                                                                  ││i: details (ids, revs, facts)                         │
+│                                                                                  ││                                                      │
+│                                                                                  ││                                                      │
+│                                                                                  ││                                                      │
+│                                                                                  ││                                                      │
+│                                                                                  ││                                                      │
+│                                                                                  ││                                                      │
+└──────────────────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r
+▸ plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01
+⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  z

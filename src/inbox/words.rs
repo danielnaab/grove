@@ -32,6 +32,38 @@ pub fn verb(kind: &str) -> &'static str {
     }
 }
 
+/// Each verb's short form, for the dashboard's verb column (`docs/concepts/inbox.md` §16): one word of at most six
+/// characters, so the column stays narrow. The full verb is in the detail pane, the status line and `grove inbox`.
+pub const WORDS: [(&str, &str); 19] = [
+    ("Push", "Push"),
+    ("Fast-forward", "Sync"),
+    ("See changes", "Look"),
+    ("Clean up", "Clean"),
+    ("Review run", "Review"),
+    ("Grant", "Grant"),
+    ("Upgrade pin", "Bump"),
+    ("Switch", "Switch"),
+    ("Report", "Report"),
+    ("Fix", "Fix"),
+    ("Prepare release", "Prep"),
+    ("Sign plan", "Sign"),
+    ("Land plan", "Land"),
+    ("Open PR", "Open"),
+    ("Open CI", "Open"),
+    ("Add token", "Token"),
+    ("Land", "Land"),
+    ("Land and tag", "Tag"),
+    ("Look", "Look"),
+];
+
+/// A verb's short form (`WORDS`); a verb not in the table gives its first word.
+pub fn word(verb: &str) -> &str {
+    WORDS
+        .iter()
+        .find(|(v, _)| *v == verb)
+        .map_or_else(|| verb.split(' ').next().unwrap_or(verb), |(_, w)| *w)
+}
+
 /// A fact's value, when grove could read it.
 fn fact<'a>(facts: &'a BTreeMap<String, Fact<Value>>, name: &str) -> Option<&'a Value> {
     facts.get(name).and_then(|f| f.value.as_ref().ok())
@@ -316,5 +348,36 @@ mod tests {
         );
         assert_eq!(sentence("odd.kind", "a title", &facts(&[])), "a title.");
         assert_eq!(verb("odd.kind"), "Look");
+    }
+
+    #[test]
+    fn every_verb_has_a_short_word() {
+        for kind in [
+            "git.unpushed",
+            "git.behind",
+            "git.dirty",
+            "git.worktrees",
+            "run.review",
+            "run.stopped",
+            "pin.behind",
+            "host.step",
+            "host.report",
+            "pot.doctor",
+            "release.unreleased",
+            "plan.sign",
+            "plan.land",
+            "forge.pr",
+            "forge.ci",
+            "forge.credential",
+            "odd.kind",
+        ] {
+            let verb = verb(kind);
+            assert!(WORDS.iter().any(|(v, _)| *v == verb), "{verb} has no word");
+        }
+        for (_, word) in WORDS {
+            assert!(word.chars().count() <= 6, "{word}");
+        }
+        assert_eq!(word("Land and tag"), "Tag");
+        assert_eq!(word("Discard run"), "Discard");
     }
 }

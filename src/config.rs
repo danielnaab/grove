@@ -8,7 +8,9 @@
 //!   a repository, such as a mirror), `[release] prepare = [ARGV]` (what prepares a release, with `{repo}`, `{path}`
 //!   and `{version}` filled in; Decision 3 of the inbox note) and `[release] plans = "DIR"` (where landing plans
 //!   live, in a checkout; Decision 5), and `[forges.NAME]` (a forge grove reads, read only: `kind`, `url`, `hosts`,
-//!   `owners`, `skip`, `credential`; forge note §5 and §6). Unknown keys are errors that name the key and its line.
+//!   `owners`, `skip`, `credential`; forge note §5 and §6), and `[theme]` (the dashboard's colors by role: `ROLE`
+//!   and `class.CLASS` = a paint, `theme` module; inbox note §15). Unknown keys are errors that name the key and its
+//!   line.
 //! - Every value keeps its line, so `config check` can say which file and line set it.
 //! - Order: TOML syntax, then the secret scan (`secrets`), then the schema. A secret is reported even inside an
 //!   unknown key, and its value is never printed.
@@ -24,6 +26,7 @@ use toml::de::{DeTable, DeValue};
 
 use crate::error::{Error, Result};
 use crate::git;
+use crate::theme::Theme;
 
 pub const DEFAULT_SCAN: &[&str] = &["~/src/*", "~/src/worktrees/*/*"];
 const DERIVED_GROUPS: &[&str] = &["behind", "dirty", "unpushed"];
@@ -139,6 +142,8 @@ pub struct Config {
     pub plans: Option<String>,
     /// `forges.NAME`, in file order.
     pub forges: Vec<ForgeConfig>,
+    /// `theme`: the dashboard's colors, the defaults with what `[theme]` sets on top.
+    pub theme: Theme,
     /// Every value, in file order, for `config check`.
     pub entries: Vec<Entry>,
 }
@@ -201,6 +206,7 @@ impl Config {
             prepare: None,
             plans: None,
             forges: Vec::new(),
+            theme: Theme::default(),
             entries: Vec::new(),
         }
     }
@@ -446,12 +452,13 @@ impl Schema<'_> {
                 "aliases" => self.aliases(value),
                 "release" => self.release(value),
                 "forges" => self.forges(value),
+                "theme" => self.theme(value),
                 other => self.unknown(
                     &key.span(),
                     "",
                     other,
                     &[
-                        "version", "discover", "tags", "hosts", "aliases", "release", "forges",
+                        "version", "discover", "tags", "hosts", "aliases", "release", "forges", "theme",
                     ],
                 ),
             }
@@ -674,6 +681,57 @@ impl Schema<'_> {
                 self.config.forges.push(forge);
             }
         }
+    }
+
+    /// `theme`: `ROLE = "PAINT"` and `class.CLASS = "PAINT"` (`theme` module).
+    fn theme(&mut self, value: &Spanned<DeValue<'_>>) {
+        let Some(table) = self.table(value, "theme") else {
+            return;
+        };
+        let roles: Vec<&str> = crate::theme::ROLES
+            .iter()
+            .map(|(r, _)| *r)
+            .chain(["class"])
+            .collect();
+        for (key, value) in in_order(table) {
+            let name = key.get_ref().as_ref();
+            if name == "class" {
+                let Some(classes) = self.table(value, "theme.class") else {
+                    continue;
+                };
+                let known: Vec<&str> = crate::theme::CLASSES.iter().map(|c| c.name()).collect();
+                for (key, value) in in_order(classes) {
+                    let class = key.get_ref().as_ref();
+                    if !known.contains(&class) {
+                        self.unknown(&key.span(), "theme.class", class, &known);
+                        continue;
+                    }
+                    self.paint(&format!("class.{class}"), key, value);
+                }
+            } else if roles.contains(&name) {
+                self.paint(name, key, value);
+            } else {
+                self.unknown(&key.span(), "theme", name, &roles);
+            }
+        }
+    }
+
+    /// One `theme` value: a string of paint words.
+    fn paint(&mut self, role: &str, key: &Spanned<std::borrow::Cow<'_, str>>, value: &Spanned<DeValue<'_>>) {
+        let full = format!("theme.{role}");
+        let Some(text) = value.get_ref().as_str() else {
+            self.problem(
+                &value.span(),
+                format!("{full} must be a string, such as \"red bold\""),
+            );
+            return;
+        };
+        if let Err(why) = self.config.theme.set(role, text) {
+            self.problem(&value.span(), format!("{full}: {why}"));
+            return;
+        }
+        let line = self.line(&key.span());
+        self.entry(full, json!(text), line);
     }
 
     /// `hosts.HOST.after`: a table of `ADDRESS = "COMMAND"`.

@@ -14,6 +14,7 @@ sources:
   - "pot's docs/reference/pot.md (pot review RUN, --fetch, --discard; pot runs ID): the commands a run's menu offers"
   - "potting-shed tasks grove-ux-pass (No lander; Land is plain git, 2026-12-02), tuteur-release-check and release-tags-yubikey: Land, Land and tag, the signing key (§14)"
   - "tuteur release-check/1: contracts/release-check-1.md, its schema and fixtures (tuteur PR #10, branch agent/release-check, c6b29bf); the lead's decision that grove reads the owner's shape, 2026-12-02 (§14)"
+  - "G2.1 UX pass, slice 3 (potting-shed: task grove-ux-pass, Decisions 2026-12-01): color by role in the terminal's ANSI colors, [theme], NO_COLOR, the mouse (§15)"
 ---
 
 # The inbox: items, identity and actions (G2 design)
@@ -537,6 +538,35 @@ steps as tuteur prints them. grove never calls a forge's write API.
   version tag, and only the newest (first) `CHANGELOG.md` section can name it: tuteur's history holds graft's
   `v2.x` tags, and its changelog graft's sections, below its own `v0.4.1`, and grove proposed `2.22.0`.
 
+
+## 15. Color, `[theme]` and the mouse (G2.1, slice 3)
+
+Daniel's first look (2026-12-01): color would help, and the dashboard should know the mouse. He decided:
+
+- **The terminal's 16 ANSI colors by default**, so the dashboard inherits the terminal's theme (Gruvbox Dark in
+  his iTerm2, fzf and starship) or any other. Color is used by **role**, sparingly: `failure` (red CI, ✗, a failed
+  refresh), `warning` (CI pending, unreadable sources, `not run`), `ok` (green CI, ✓), `dim` (housekeeping lines,
+  hidden items, ages, hints), `accent` (the title, the group headings, the key bar's keys), `selection` (the
+  selected row), and one per class (`class.read` … `class.manual`): the class tag that slice 2 kept at the right
+  edge becomes a color. ANSI has no orange, so sign and merge are magenta, merge bold; push and host yellow.
+- **`[theme]` in grove.toml** maps each role to a paint: a color name or `#rrggbb`, `on COLOR`, and `bold`, `dim`,
+  `italic`, `underline`, `reverse` (`theme` module; [config reference](../reference/config.md#theme), with an
+  exact Gruvbox example). Unknown keys and words are config errors with their line, like any other key. The theme
+  rides on the derived inbox (not in `grove/1`), so a committed change shows on the next refresh.
+- **`NO_COLOR`** (any non-empty value) and `TERM=dumb` draw no color and ignore the theme; the plain look is the
+  dashboard as before: bold headings, dim hints, a reversed selection marked `▸`, the same text. The render
+  snapshots compare text, so they hold in both looks; style tests check the roles' colors, a theme's hex values and
+  that `NO_COLOR` leaves no color in the buffer, and the pty test checks the escapes a real terminal gets.
+- **No `--color` flag.** The dashboard opens only for `grove` with no arguments at all, so a global flag would not
+  reach it without changing that rule; `NO_COLOR` covers turning color off. The CLI's human output stays colorless
+  (its transcripts run without a tty either way).
+- **The mouse** (crossterm's mouse capture, on while the dashboard is up and released with raw mode and the
+  alternate screen on every way out, while a step runs too): a click selects a row, a double click (two within
+  400 ms on the same row) is Enter, a click on a housekeeping line opens or closes it, the wheel moves the selection
+  over the list and scrolls the detail pane's text (the scroll is kept per row: another row starts at its top), and
+  a click on a key in the key bar is that key (`tui::mouse` turns it into the key event). A click is never a `y`:
+  while a dialog, menu or prompt is open the mouse does nothing. Capture stops a plain drag from selecting text;
+  Option-drag (iTerm2) or Shift-drag (most terminals, tmux) still does, and `c` copies the command.
 
 ## Decisions (Daniel, 2026-12-01)
 

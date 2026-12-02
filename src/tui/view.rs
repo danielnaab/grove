@@ -13,14 +13,16 @@
 //! keys, or what just happened
 //! ```
 //!
-//! No colors: only bold, reverse and dim, so `NO_COLOR` holds and any palette reads.
+//! Colors by role (§15): the theme's paints (`[theme]`, by default the terminal's 16 ANSI colors). With color off
+//! (`NO_COLOR`) the plain look draws only bold, reverse and dim, and the text is the same, so it reads in any
+//! terminal.
 
 use std::fmt::Write;
 use std::time::SystemTime;
 
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Layout, Rect};
-use ratatui::style::{Modifier, Style};
+use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
@@ -28,6 +30,8 @@ use super::app::{App, Mode, Row};
 use crate::context::Context;
 use crate::inbox::{self, HOUSEKEEPING, Housekeeping, Item, NEEDS_YOU, State};
 use crate::log::Action;
+use crate::step::Class;
+use crate::theme::{self, Paint, Theme};
 
 const KEYS: &str = "⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit";
 
@@ -53,39 +57,187 @@ const HELP: &[&str] = &[
     "r             refresh now, the forges too (else every 10s, forges every 5m)",
     "q, Ctrl-C     quit",
     "",
+    "mouse         click selects (a line opens or closes); double click is ⏎;",
+    "              the wheel scrolls the pane under it; a key bar key is that",
+    "              key. A click never answers a dialog. Option- or Shift-drag",
+    "              selects text.",
+    "",
     "Every action is a grove command: grove do, snooze, dismiss, unhide.",
 ];
 
+/// The styles the screen draws with, by role: the theme's paints, or with color off the plain look (bold, dim,
+/// reverse, whatever `[theme]` says).
+pub struct Look {
+    pub failure: Style,
+    pub warning: Style,
+    pub ok: Style,
+    pub dim: Style,
+    pub accent: Style,
+    pub selection: Style,
+    /// A key in the key bar.
+    pub key: Style,
+    theme: Option<Theme>,
+}
+
+impl Look {
+    pub fn of(app: &App) -> Look {
+        if !app.color {
+            return Look {
+                failure: Style::default(),
+                warning: Style::default(),
+                ok: Style::default(),
+                dim: dim(),
+                accent: bold(),
+                selection: Style::default().add_modifier(Modifier::REVERSED),
+                key: dim(),
+                theme: None,
+            };
+        }
+        let theme = app
+            .snapshot
+            .as_ref()
+            .map(|s| s.inbox.theme.clone())
+            .unwrap_or_default();
+        let role = |name: &str| style(theme.paint(name));
+        Look {
+            failure: role("failure"),
+            warning: role("warning"),
+            ok: role("ok"),
+            dim: role("dim"),
+            accent: role("accent"),
+            selection: role("selection"),
+            key: role("accent"),
+            theme: Some(theme),
+        }
+    }
+
+    /// A class's tag: its `class.NAME` paint; `none` is dim.
+    pub fn class(&self, class: Class) -> Style {
+        match (&self.theme, class) {
+            (_, Class::None) => self.dim,
+            (Some(theme), class) => style(theme.class(class)),
+            (None, _) => Style::default(),
+        }
+    }
+}
+
+/// A paint as a ratatui style.
+fn style(paint: Paint) -> Style {
+    let mut style = Style::default();
+    if let Some(fg) = paint.fg {
+        style = style.fg(color(fg));
+    }
+    if let Some(bg) = paint.bg {
+        style = style.bg(color(bg));
+    }
+    for (on, modifier) in [
+        (paint.bold, Modifier::BOLD),
+        (paint.dim, Modifier::DIM),
+        (paint.italic, Modifier::ITALIC),
+        (paint.underline, Modifier::UNDERLINED),
+        (paint.reverse, Modifier::REVERSED),
+    ] {
+        if on {
+            style = style.add_modifier(modifier);
+        }
+    }
+    style
+}
+
+/// The terminal's 16 colors are indexed ones, which the terminal's theme defines; `#rrggbb` is sent as truecolor.
+fn color(color: theme::Color) -> Color {
+    const ANSI: [Color; 16] = [
+        Color::Black,
+        Color::Red,
+        Color::Green,
+        Color::Yellow,
+        Color::Blue,
+        Color::Magenta,
+        Color::Cyan,
+        Color::Gray,
+        Color::DarkGray,
+        Color::LightRed,
+        Color::LightGreen,
+        Color::LightYellow,
+        Color::LightBlue,
+        Color::LightMagenta,
+        Color::LightCyan,
+        Color::White,
+    ];
+    match color {
+        theme::Color::Default => Color::Reset,
+        theme::Color::Ansi(n) => ANSI[usize::from(n) % 16],
+        theme::Color::Rgb(r, g, b) => Color::Rgb(r, g, b),
+    }
+}
+
+/// Where each part of the screen is, for drawing and for the mouse.
+pub struct Areas {
+    pub title: Rect,
+    pub list: Rect,
+    pub detail: Rect,
+    pub history: Rect,
+    pub footer: Rect,
+}
+
+impl Areas {
+    pub fn of(app: &App, screen: Rect) -> Areas {
+        let history_rows = if app.history_open { 10 } else { 1 };
+        let [title, main, history, footer] = Layout::vertical([
+            Constraint::Length(1),
+            Constraint::Min(3),
+            Constraint::Length(history_rows),
+            Constraint::Length(1),
+        ])
+        .areas(screen);
+        let [list, detail] =
+            Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(main);
+        Areas {
+            title,
+            list,
+            detail,
+            history,
+            footer,
+        }
+    }
+}
+
 /// Draw the whole screen.
 pub fn draw(frame: &mut Frame, app: &App, now: SystemTime) {
-    let history_rows = if app.history_open { 10 } else { 1 };
-    let [title, main, history, footer] = Layout::vertical([
-        Constraint::Length(1),
-        Constraint::Min(3),
-        Constraint::Length(history_rows),
-        Constraint::Length(1),
-    ])
-    .areas(frame.area());
-    frame.render_widget(Paragraph::new(title_line(app, now)).style(bold()), title);
-    let [list, detail] =
-        Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(main);
-    draw_list(frame, app, list);
-    draw_detail(frame, app, detail);
-    draw_history(frame, app, history);
-    frame.render_widget(Paragraph::new(footer_line(app)), footer);
+    let look = Look::of(app);
+    let areas = Areas::of(app, frame.area());
+    frame.render_widget(Paragraph::new(title_line(app, &look, now)), areas.title);
+    draw_list(frame, app, &look, areas.list);
+    draw_detail(frame, app, &look, areas.detail);
+    draw_history(frame, app, &look, areas.history);
+    frame.render_widget(Paragraph::new(footer_line(app, &look)), areas.footer);
     match &app.mode {
-        Mode::Confirm(item) => draw_confirm(frame, app, item),
-        Mode::Menu { item, cursor } => draw_menu(frame, app, item, *cursor),
-        Mode::ConfirmMany(items) => draw_confirm_many(frame, app, items),
+        Mode::Confirm(item) => draw_confirm(frame, app, &look, item),
+        Mode::Menu { item, cursor } => draw_menu(frame, app, &look, item, *cursor),
+        Mode::ConfirmMany(items) => draw_confirm_many(frame, app, &look, items),
         Mode::Help => draw_help(frame),
         _ => {}
     }
 }
 
 /// `grove · HOST · 9 need you · 40 housekeeping (3 hidden) · read 3s ago · forge 4m ago`, and what narrows the
-/// list.
-fn title_line(app: &App, now: SystemTime) -> String {
-    let mut parts = vec!["grove".to_string(), app.host.clone()];
+/// list: the name in the accent, the ages dim, the rest bold.
+fn title_line(app: &App, look: &Look, now: SystemTime) -> Line<'static> {
+    let mut spans = vec![
+        Span::styled("grove", look.accent),
+        Span::styled(format!(" · {}", app.host), bold()),
+    ];
+    for (part, dimmed) in title_parts(app, now) {
+        let style = if dimmed { look.dim } else { bold() };
+        spans.push(Span::styled(" · ", bold()));
+        spans.push(Span::styled(part, style));
+    }
+    Line::from(spans)
+}
+
+/// The title's parts after the host, each with whether it is an age (dim).
+fn title_parts(app: &App, now: SystemTime) -> Vec<(String, bool)> {
+    let mut parts: Vec<(String, bool)> = Vec::new();
     if let Some(snapshot) = &app.snapshot {
         let inbox = &snapshot.inbox;
         let shown = |i: &&Item| i.hidden.is_none() && i.folded_into.is_none();
@@ -101,34 +253,34 @@ fn title_line(app: &App, now: SystemTime) -> String {
             .filter(|i| i.tier == HOUSEKEEPING)
             .filter(shown)
             .count();
-        parts.push(format!(
-            "{needs} {} you",
-            if needs == 1 { "needs" } else { "need" }
+        parts.push((
+            format!("{needs} {} you", if needs == 1 { "needs" } else { "need" }),
+            false,
         ));
         let mut items = format!("{chores} housekeeping");
         let hidden = inbox.hidden.total();
         if hidden > 0 {
             let _ = write!(items, " ({hidden} hidden)");
         }
-        parts.push(items);
+        parts.push((items, false));
     }
-    parts.push(app.read_age(now));
+    parts.push((app.read_age(now), true));
     if let Some(forge) = forge_age(app, now) {
-        parts.push(forge);
+        parts.push((forge, true));
     }
     if app.show_hidden {
-        parts.push("showing hidden".into());
+        parts.push(("showing hidden".into(), false));
     }
     if app.release_only {
-        parts.push("release only".into());
+        parts.push(("release only".into(), false));
     }
     if !app.marked.is_empty() {
-        parts.push(format!("{} marked to land (⏎)", app.marked.len()));
+        parts.push((format!("{} marked to land (⏎)", app.marked.len()), false));
     }
     if !app.filter.is_empty() {
-        parts.push(format!("filter: {}", app.filter));
+        parts.push((format!("filter: {}", app.filter), false));
     }
-    parts.join(" · ")
+    parts
 }
 
 /// `forge 4m ago`, `forge refreshing…`, `forge ?`; nothing without `[forges]`.
@@ -147,25 +299,53 @@ fn forge_age(app: &App, now: SystemTime) -> Option<String> {
     })
 }
 
-fn draw_list(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_list(frame: &mut Frame, app: &App, look: &Look, area: Rect) {
     let block = Block::bordered().title(" inbox ");
     let inner = block.inner(area);
     frame.render_widget(block, area);
-    let (lines, selected) = list_lines(app, usize::from(inner.width));
-    // Keep the selected row in view.
-    let height = usize::from(inner.height.max(1));
-    let offset = selected.map_or(0, |row| row.saturating_sub(height - 1));
-    let offset = u16::try_from(offset).unwrap_or(u16::MAX);
-    frame.render_widget(Paragraph::new(lines).scroll((offset, 0)), inner);
+    let list = List::of(app, look, inner);
+    frame.render_widget(Paragraph::new(list.lines).scroll((list.offset, 0)), inner);
 }
 
-/// The inbox's rows (group headings, items, housekeeping lines, the sources that could not be read), and the
-/// selected row.
-fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
+/// The list as drawn in its pane: its lines, the row each line shows (`None` for a heading or a note), and how far
+/// it is scrolled to keep the selection in view.
+pub struct List {
+    pub lines: Vec<Line<'static>>,
+    pub keys: Vec<Option<String>>,
+    pub offset: u16,
+}
+
+impl List {
+    pub fn of(app: &App, look: &Look, inner: Rect) -> List {
+        let (lines, keys, selected) = list_lines(app, look, usize::from(inner.width));
+        let height = usize::from(inner.height.max(1));
+        let offset = selected.map_or(0, |row| row.saturating_sub(height - 1));
+        List {
+            lines,
+            keys,
+            offset: u16::try_from(offset).unwrap_or(u16::MAX),
+        }
+    }
+
+    /// The row shown on screen row `y` of the pane's inside.
+    pub fn row_at(&self, y: u16) -> Option<&str> {
+        let n = usize::from(self.offset) + usize::from(y);
+        self.keys.get(n)?.as_deref()
+    }
+}
+
+/// The inbox's rows (group headings, items, housekeeping lines, the sources that could not be read), the row key
+/// of each line, and the selected line.
+fn list_lines(
+    app: &App,
+    look: &Look,
+    width: usize,
+) -> (Vec<Line<'static>>, Vec<Option<String>>, Option<usize>) {
     let mut lines = Vec::new();
+    let mut keys = Vec::new();
     let Some(snapshot) = &app.snapshot else {
         let text = app.error.clone().unwrap_or_else(|| "reading the estate…".into());
-        return (vec![Line::from(text)], None);
+        return (vec![Line::from(text)], vec![None], None);
     };
     let ctx = &snapshot.ctx;
     let rows = app.rows();
@@ -187,35 +367,40 @@ fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
             _ => HOUSEKEEPING,
         };
         if group != Some(heading) {
-            lines.push(Line::styled(heading.to_string(), bold()));
+            lines.push(Line::styled(heading.to_string(), look.accent));
+            keys.push(None);
             group = Some(heading);
         }
-        let chosen = current.as_deref() == Some(row.key().as_str());
+        let key = row.key();
+        let chosen = current.as_deref() == Some(key.as_str());
         if chosen {
             selected = Some(lines.len());
         }
-        let mut style = Style::default();
-        if chosen {
-            style = style.add_modifier(Modifier::REVERSED);
-        }
-        let text = match row {
+        let line = match row {
             Row::Item { item, under } => {
-                if item.hidden.is_some() {
-                    style = style.add_modifier(Modifier::DIM);
-                }
-                item_row(
-                    ctx,
-                    item,
+                let shape = Shape {
                     chosen,
-                    app.marked.contains(&item.id),
-                    under.is_some(),
+                    marked: app.marked.contains(&item.id),
+                    under: under.is_some(),
                     verbs,
                     width,
-                )
+                };
+                let line = item_row(ctx, look, item, &shape);
+                if chosen {
+                    line.style(look.selection)
+                } else if item.hidden.is_some() {
+                    line.style(look.dim)
+                } else {
+                    line
+                }
             }
-            Row::Group { line, open, .. } => group_row(ctx, line, *open, chosen, width),
+            Row::Group { line, open, .. } => {
+                let text = group_row(ctx, line, *open, chosen, width);
+                Line::styled(text, if chosen { look.selection } else { look.dim })
+            }
         };
-        lines.push(Line::styled(text, style));
+        lines.push(line);
+        keys.push(Some(key));
     }
     if rows.is_empty() {
         let inbox = &snapshot.inbox;
@@ -236,32 +421,35 @@ fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
         lines.push(Line::from(""));
     }
     if let Some(error) = &app.error {
-        lines.push(Line::from(format!("? refresh: {error}")));
+        lines.push(Line::styled(format!("? refresh: {error}"), look.failure));
     }
     for note in notes {
-        lines.push(Line::from(note));
+        lines.push(Line::styled(note, look.warning));
     }
-    (lines, selected)
+    keys.resize(lines.len(), None);
+    (lines, keys, selected)
 }
 
-/// `▸ Verb         title …            elsewhere  class`, fitted to `width`; indented under a housekeeping line. The
-/// verb says what Enter does; the class stays as a short tag at the right edge.
-fn item_row(
-    ctx: &Context,
-    item: &Item,
+/// How an item's row is laid out.
+struct Shape {
     chosen: bool,
     marked: bool,
     under: bool,
     verbs: usize,
     width: usize,
-) -> String {
-    let pointer = match (chosen, marked) {
+}
+
+/// `▸ Verb         title …            elsewhere  class`, fitted to `width`; indented under a housekeeping line. The
+/// verb says what Enter does; the class stays as a short tag at the right edge, in its class's color, and a pull
+/// request's CI state in its role's.
+fn item_row(ctx: &Context, look: &Look, item: &Item, shape: &Shape) -> Line<'static> {
+    let pointer = match (shape.chosen, shape.marked) {
         (true, true) => "▸*",
         (true, false) => "▸ ",
         (false, true) => " *",
         (false, false) => "  ",
     };
-    let indent = if under { "    " } else { "" };
+    let indent = if shape.under { "    " } else { "" };
     let mut right = String::new();
     if item.where_ != ctx.host {
         right.push_str("elsewhere  ");
@@ -269,13 +457,55 @@ fn item_row(
     if item.hidden.is_some() {
         right.push_str("hidden  ");
     }
-    let _ = write!(right, "{:>6}", item.class.name());
+    let class = item.class.name();
+    let _ = write!(right, "{class:>6}");
     let left = format!(
         "{pointer}{indent}{:<verbs$}  {}",
         item.verb,
-        inbox::tilde_text(ctx, &item.title)
+        inbox::tilde_text(ctx, &item.title),
+        verbs = shape.verbs
     );
-    fit(&left, &right, width)
+    let text = fit(&left, &right, shape.width);
+    // The fitted text ends with the class name (unless the pane is too narrow for it).
+    let (body, tag) = match text.strip_suffix(class) {
+        Some(body) => (body.to_string(), class),
+        None => (text.clone(), ""),
+    };
+    let mut spans = highlight(&body, &ci_marks(look));
+    if !tag.is_empty() {
+        spans.push(Span::styled(tag.to_string(), look.class(item.class)));
+    }
+    Line::from(spans)
+}
+
+/// The CI states a title can say, and their roles.
+fn ci_marks(look: &Look) -> [(&'static str, Style); 3] {
+    [
+        ("CI failure", look.failure),
+        ("CI success", look.ok),
+        ("CI pending", look.warning),
+    ]
+}
+
+/// `text` as spans, with each mark it contains in the mark's style.
+fn highlight(text: &str, marks: &[(&str, Style)]) -> Vec<Span<'static>> {
+    let mut spans = Vec::new();
+    let mut rest = text;
+    while let Some((at, mark, style)) = marks
+        .iter()
+        .filter_map(|(m, s)| rest.find(m).map(|at| (at, *m, *s)))
+        .min_by_key(|(at, _, _)| *at)
+    {
+        if at > 0 {
+            spans.push(Span::raw(rest[..at].to_string()));
+        }
+        spans.push(Span::styled(mark.to_string(), style));
+        rest = &rest[at + mark.len()..];
+    }
+    if !rest.is_empty() {
+        spans.push(Span::raw(rest.to_string()));
+    }
+    spans
 }
 
 /// `▸ + assistant  14 old worktrees · 3 pins behind · 1 unpushed` (`-` when open), fitted to `width`.
@@ -306,12 +536,26 @@ fn fit(left: &str, right: &str, width: usize) -> String {
     format!("{left}{}{right}", " ".repeat(pad))
 }
 
-fn draw_detail(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_detail(frame: &mut Frame, app: &App, look: &Look, area: Rect) {
+    let (title, lines) = detail_lines(app, look, area);
+    let scroll = app.detail_offset().min(detail_max_scroll(&lines, area));
+    let block = Block::bordered().title(title);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .block(block)
+            .wrap(Wrap { trim: false })
+            .scroll((scroll, 0)),
+        area,
+    );
+}
+
+/// The detail pane's title and lines, for the selected row.
+fn detail_lines(app: &App, look: &Look, area: Rect) -> (String, Vec<Line<'static>>) {
     let width = usize::from(area.width.saturating_sub(2));
-    let (title, lines) = match (app.current_row(), app.ctx()) {
+    match (app.current_row(), app.ctx()) {
         (Some(Row::Item { item, .. }), Some(ctx)) => (
             format!(" {} {} ", item.verb, item.short),
-            item_detail(ctx, item, app.details, width),
+            item_detail(ctx, look, item, app.details, width),
         ),
         (
             Some(Row::Group {
@@ -323,12 +567,48 @@ fn draw_detail(frame: &mut Frame, app: &App, area: Rect) {
             plain(&group_detail(ctx, &line, &items, open)),
         ),
         _ => (" detail ".to_string(), Vec::new()),
-    };
-    let block = Block::bordered().title(title);
-    frame.render_widget(
-        Paragraph::new(lines).block(block).wrap(Wrap { trim: false }),
-        area,
-    );
+    }
+}
+
+/// How far the detail pane can scroll: until its last line is at the bottom.
+fn detail_max_scroll(lines: &[Line], area: Rect) -> u16 {
+    let width = usize::from(area.width.saturating_sub(2).max(1));
+    let rows: usize = lines.iter().map(|l| wrapped_rows(l, width)).sum();
+    let height = usize::from(area.height.saturating_sub(2));
+    u16::try_from(rows.saturating_sub(height)).unwrap_or(u16::MAX)
+}
+
+/// How many rows a line takes when wrapped between words at `width` (as the pane wraps it, closely enough to stop
+/// scrolling at the end).
+fn wrapped_rows(line: &Line, width: usize) -> usize {
+    let text: String = line.spans.iter().map(|s| s.content.as_ref()).collect();
+    let mut rows = 1;
+    let mut used = 0;
+    for word in text.split_inclusive(' ') {
+        let len = word.chars().count();
+        if used + len.min(width) > width && used > 0 {
+            rows += 1;
+            used = 0;
+        }
+        used += len;
+        while used > width {
+            rows += 1;
+            used -= width;
+        }
+    }
+    rows
+}
+
+/// The mouse's wheel over the detail pane: scroll it by `delta` rows, within its text.
+pub fn scroll_detail(app: &mut App, screen: Rect, delta: i32) {
+    let area = Areas::of(app, screen).detail;
+    let look = Look::of(app);
+    let (_, lines) = detail_lines(app, &look, area);
+    let max = detail_max_scroll(&lines, area);
+    let from = i32::from(app.detail_offset().min(max));
+    let to = (from + delta).clamp(0, i32::from(max));
+    app.detail_scroll = u16::try_from(to).unwrap_or(0);
+    app.detail_for = app.current_row().map(|r| r.key());
 }
 
 fn plain(text: &str) -> Vec<Line<'static>> {
@@ -338,16 +618,27 @@ fn plain(text: &str) -> Vec<Line<'static>> {
 /// An item's detail (§13): the verb and title, the plain sentence, the command as one bold block (`cd DIR` on its
 /// own line, a long argv broken between words with ` \`), its class, where it runs and when it ends, dimmed; the
 /// alternatives (`.`); and with `i`, the details: ids, revs, digests and the facts.
-fn item_detail(ctx: &Context, item: &Item, details: bool, width: usize) -> Vec<Line<'static>> {
+fn item_detail(ctx: &Context, look: &Look, item: &Item, details: bool, width: usize) -> Vec<Line<'static>> {
     let lead = inbox::lead(ctx, item);
     let steps = lead.iter().filter(|l| matches!(l, inbox::Lead::Step(_))).count();
     let mut lines = Vec::new();
     let mut n = 0;
+    let class = format!("{},", item.class.name());
     for line in lead {
         match line {
-            inbox::Lead::Heading(text) => lines.push(Line::styled(text, bold())),
+            inbox::Lead::Heading(text) => {
+                lines.push(Line::from(highlight(&text, &ci_marks(look))).style(bold()));
+            }
             inbox::Lead::Text(text) => lines.push(Line::from(text)),
-            inbox::Lead::Note(text) => lines.push(Line::styled(text, dim())),
+            // `push, runs here (testhost)`: the class in its color.
+            inbox::Lead::Note(text) if text.starts_with(&class) => {
+                let rest = text[class.len() - 1..].to_string();
+                lines.push(Line::from(vec![
+                    Span::styled(item.class.name(), look.class(item.class)),
+                    Span::styled(rest, look.dim),
+                ]));
+            }
+            inbox::Lead::Note(text) => lines.push(Line::styled(text, look.dim)),
             inbox::Lead::Blank => lines.push(Line::from("")),
             inbox::Lead::Step(step) => {
                 n += 1;
@@ -374,14 +665,14 @@ fn item_detail(ctx: &Context, item: &Item, details: bool, width: usize) -> Vec<L
     }
     if !item.alternatives.is_empty() {
         let verbs: Vec<&str> = item.alternatives.iter().map(|a| a.verb).collect();
-        lines.push(Line::styled(format!("also (.): {}", verbs.join(" · ")), dim()));
+        lines.push(Line::styled(format!("also (.): {}", verbs.join(" · ")), look.dim));
     }
     lines.push(Line::from(""));
     if details {
         lines.push(Line::styled("details (i hides them)", bold()));
         lines.extend(plain(&inbox::details(ctx, item)));
     } else {
-        lines.push(Line::styled("i: details (ids, revs, facts)", dim()));
+        lines.push(Line::styled("i: details (ids, revs, facts)", look.dim));
     }
     lines
 }
@@ -458,7 +749,7 @@ fn group_detail(ctx: &Context, line: &Housekeeping, items: &[&Item], open: bool)
     out
 }
 
-fn draw_history(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_history(frame: &mut Frame, app: &App, look: &Look, area: Rect) {
     let (actions, ctx) = match &app.snapshot {
         Some(s) => (s.actions.as_slice(), Some(&s.ctx)),
         None => (&[][..], None),
@@ -472,7 +763,11 @@ fn draw_history(frame: &mut Frame, app: &App, area: Rect) {
             if n > 0 {
                 spans.push(Span::raw("   "));
             }
-            spans.push(Span::raw(history_entry(ctx, action)));
+            let (at, mark, rest) = history_entry(ctx, action);
+            let style = if mark == "✓" { look.ok } else { look.failure };
+            spans.push(Span::raw(format!("{at} ")));
+            spans.push(Span::styled(mark, style));
+            spans.push(Span::raw(format!(" {rest}")));
         }
         frame.render_widget(Paragraph::new(Line::from(spans)), area);
         return;
@@ -494,12 +789,25 @@ fn draw_history(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         table.render("")
     };
-    let lines: Vec<Line> = text.lines().map(|l| Line::from(l.to_string())).collect();
+    // The header, then one line per action: a failed one in the failure role.
+    let failed: Vec<bool> = actions.iter().map(|a| a.outcome() != "0").collect();
+    let lines: Vec<Line> = text
+        .lines()
+        .enumerate()
+        .map(|(n, l)| {
+            let failed = n.checked_sub(1).is_some_and(|i| failed.get(i) == Some(&true));
+            Line::styled(
+                l.to_string(),
+                if failed { look.failure } else { Style::default() },
+            )
+        })
+        .collect();
     frame.render_widget(Paragraph::new(lines).block(block), area);
 }
 
-/// `16:06 ✓ ssh-keygen -Y sign … (sign)`, `15:12 ✗ exit 1 …`: the time (UTC, as logged), the outcome, the step.
-fn history_entry(ctx: Option<&Context>, action: &Action) -> String {
+/// `16:06 ✓ ssh-keygen -Y sign … (sign)`, `15:12 ✗ exit 1 …`: the time (UTC, as logged), the outcome, and the step
+/// with its class.
+fn history_entry(ctx: Option<&Context>, action: &Action) -> (String, String, String) {
     let at = action.at.get(11..16).unwrap_or(&action.at);
     let outcome = action.outcome();
     let mark = match outcome.parse::<i64>() {
@@ -523,10 +831,10 @@ fn history_entry(ctx: Option<&Context>, action: &Action) -> String {
         step
     };
     let class = action.class.as_deref().unwrap_or("?");
-    format!("{at} {mark} {step} ({class})")
+    (at.to_string(), mark, format!("{step} ({class})"))
 }
 
-fn footer_line(app: &App) -> Line<'static> {
+fn footer_line(app: &App, look: &Look) -> Line<'static> {
     match &app.mode {
         Mode::Filter => Line::from(format!("/{}▏  ⏎ keep  Esc clear", app.filter)),
         Mode::Duration(text) => Line::from(format!(
@@ -537,15 +845,64 @@ fn footer_line(app: &App) -> Line<'static> {
         Mode::ConfirmMany(_) => Line::from("y lands them all; any other key cancels"),
         Mode::Help => Line::from("any key closes help"),
         Mode::List => match &app.message {
+            Some(message) if message.starts_with("not run") || message.starts_with("grove:") => {
+                Line::styled(message.clone(), look.warning.add_modifier(Modifier::BOLD))
+            }
             Some(message) => Line::styled(message.clone(), bold()),
-            None => Line::styled(KEYS, Style::default().add_modifier(Modifier::DIM)),
+            None => key_bar(look),
         },
     }
 }
 
+/// The key bar: each key in the accent, its word dim, two spaces between.
+fn key_bar(look: &Look) -> Line<'static> {
+    let mut spans = Vec::new();
+    for (n, (key, word)) in key_bar_keys().into_iter().enumerate() {
+        if n > 0 {
+            spans.push(Span::styled("  ", look.dim));
+        }
+        spans.push(Span::styled(key, look.key));
+        spans.push(Span::styled(format!(" {word}"), look.dim));
+    }
+    Line::from(spans)
+}
+
+/// The key bar's entries: (key, word): `("⏎", "run")`, `("→ ←", "open")`.
+fn key_bar_keys() -> Vec<(&'static str, &'static str)> {
+    KEYS.split("  ")
+        .map(|entry| {
+            // The key is everything before the last word but one for `→ ← open`; else the first word.
+            let (key, word) = if let Some(word) = entry.strip_prefix("→ ← ") {
+                ("→ ←", word)
+            } else {
+                entry.split_once(' ').unwrap_or((entry, ""))
+            };
+            (key, word)
+        })
+        .collect()
+}
+
+/// The key bar's key under column `x` of the footer, when the footer shows the key bar: the key as the bar spells
+/// it (`⏎`, `i`, `→ ←`, `q`). A click on the key's word counts.
+pub fn key_bar_at(app: &App, footer: Rect, x: u16) -> Option<&'static str> {
+    if !matches!(app.mode, Mode::List) || app.message.is_some() || x < footer.x {
+        return None;
+    }
+    let x = usize::from(x - footer.x);
+    let mut at = 0;
+    for (key, word) in key_bar_keys() {
+        let width = Span::raw(key).width() + 1 + Span::raw(word).width();
+        if x >= at && x < at + width {
+            return Some(key);
+        }
+        at += width + 2;
+    }
+    None
+}
+
 /// The confirm dialog: what `grove do` prints before it asks (host, class, steps, what is signed), then its
 /// question. Only `y` runs.
-fn draw_confirm(frame: &mut Frame, app: &App, item: &Item) {
+fn draw_confirm(frame: &mut Frame, app: &App, look: &Look, item: &Item) {
     let Some(ctx) = app.ctx() else {
         return;
     };
@@ -558,12 +915,12 @@ fn draw_confirm(frame: &mut Frame, app: &App, item: &Item) {
     lines.push(Line::from(""));
     lines.push(Line::styled("y runs it; any other key cancels", bold()));
     let title = format!(" {}: needs a fresh y ", item.class.name());
-    overlay(frame, title, lines, 100);
+    overlay(frame, title, look.class(item.class), lines, 100);
 }
 
 /// The item's menu (`.`): what Enter does, then its alternatives, each with its verb, class and command. Choosing
 /// one does what Enter does with it (`act`'s policy: at once, or a dialog where only `y` runs).
-fn draw_menu(frame: &mut Frame, app: &App, item: &Item, cursor: usize) {
+fn draw_menu(frame: &mut Frame, app: &App, look: &Look, item: &Item, cursor: usize) {
     let Some(ctx) = app.ctx() else {
         return;
     };
@@ -587,31 +944,28 @@ fn draw_menu(frame: &mut Frame, app: &App, item: &Item, cursor: usize) {
         } else {
             command
         };
-        let style = if n == cursor {
-            Style::default().add_modifier(Modifier::REVERSED)
+        let line = Line::from(vec![
+            Span::raw(format!("{marker} {} {verb:<verbs$}  ", n + 1)),
+            Span::styled(format!("{:>6}", class.name()), look.class(*class)),
+            Span::raw(format!("  {command}")),
+        ]);
+        lines.push(if n == cursor {
+            line.style(look.selection)
         } else {
-            Style::default()
-        };
-        lines.push(Line::styled(
-            format!(
-                "{marker} {} {verb:<verbs$}  {:>6}  {command}",
-                n + 1,
-                class.name()
-            ),
-            style,
-        ));
+            line
+        });
     }
     lines.push(Line::from(""));
     lines.push(Line::styled(
         "⏎ or a number chooses: read and local run at once; others ask for a y",
-        dim(),
+        look.dim,
     ));
     let title = format!(" {} {}: what to do ", item.kind, item.short);
-    overlay(frame, title, lines, 110);
+    overlay(frame, title, Style::default(), lines, 110);
 }
 
 /// The dialog for several Lands: what `grove do` prints for each, then the one question. Only `y` lands them.
-fn draw_confirm_many(frame: &mut Frame, app: &App, items: &[Item]) {
+fn draw_confirm_many(frame: &mut Frame, app: &App, look: &Look, items: &[Item]) {
     let Some(ctx) = app.ctx() else {
         return;
     };
@@ -625,16 +979,17 @@ fn draw_confirm_many(frame: &mut Frame, app: &App, items: &[Item]) {
     lines.push(Line::from(""));
     lines.push(Line::styled("y lands them all; any other key cancels", bold()));
     let title = format!(" push: {} pull requests, one fresh y ", items.len());
-    overlay(frame, title, lines, 110);
+    overlay(frame, title, look.class(Class::Push), lines, 110);
 }
 
 fn draw_help(frame: &mut Frame) {
     let lines: Vec<Line> = HELP.iter().map(|l| Line::from(*l)).collect();
-    overlay(frame, " keys ".into(), lines, 80);
+    overlay(frame, " keys ".into(), Style::default(), lines, 80);
 }
 
-/// A bordered box over the middle of the screen, as tall as its wrapped text (and no taller than the screen).
-fn overlay(frame: &mut Frame, title: String, lines: Vec<Line>, max_width: u16) {
+/// A bordered box over the middle of the screen, as tall as its wrapped text (and no taller than the screen); its
+/// border and title in `border` (a confirm dialog's class).
+fn overlay(frame: &mut Frame, title: String, border: Style, lines: Vec<Line>, max_width: u16) {
     let screen = frame.area();
     let width = screen.width.saturating_sub(4).min(max_width).max(10);
     let inner = usize::from(width.saturating_sub(2).max(1));
@@ -656,7 +1011,7 @@ fn overlay(frame: &mut Frame, title: String, lines: Vec<Line>, max_width: u16) {
     frame.render_widget(Clear, area);
     frame.render_widget(
         Paragraph::new(lines)
-            .block(Block::bordered().title(title))
+            .block(Block::bordered().border_style(border).title(title))
             .wrap(Wrap { trim: false }),
         area,
     );

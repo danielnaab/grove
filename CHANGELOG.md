@@ -2,6 +2,26 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+G2.1 UX pass, slice 3: color and the mouse (design: `docs/concepts/inbox.md` §15).
+
+- The dashboard has **color by role**, in the terminal's own 16 ANSI colors so it takes the terminal's theme:
+  group headings and the title in the accent (cyan), each class tag in its class's color (read and local blue, push
+  and host yellow, sign and merge magenta), `CI failure` red, `CI success` green, `CI pending` yellow, ✓ green and ✗
+  red in the history, housekeeping lines, ages and hints dim, the selection reversed.
+- **`[theme]`** in grove.toml paints any role (`failure`, `warning`, `ok`, `dim`, `accent`, `selection`,
+  `class.read` … `class.manual`) with a color name, `#rrggbb`, `on COLOR` and `bold`/`dim`/`italic`/`underline`/
+  `reverse`; unknown keys or words are `grove config check` problems with their line. The config reference has an
+  exact Gruvbox Dark example.
+- **`NO_COLOR`** (any non-empty value) or `TERM=dumb`: no color at all, the theme ignored; the same text, with bold
+  headings, dim hints and the selection reversed and marked `▸`. The CLI's output stays colorless.
+- **The mouse:** a click selects a row, a double click is Enter (a confirm class still opens its dialog, and only a
+  typed `y` answers it), a click on a housekeeping line opens or closes it, the wheel moves the list's selection or
+  scrolls the detail pane, and a click on a key in the key bar is that key. Option-drag (iTerm2) or Shift-drag
+  still selects text. Mouse capture is released with the rest of the terminal on every way out.
+- No new dependency (crossterm and ratatui cover color and the mouse).
+
 ## 0.6.0
 
 G2.1 UX pass, slice 2: verbs, a plain detail pane, item menus, Land (design: `docs/concepts/inbox.md` §13, §14).

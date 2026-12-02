@@ -1,0 +1,6 @@
+version = 1
+
+[theme]
+failur = "red"
+warning = "orange"
+class.deploy = "red"

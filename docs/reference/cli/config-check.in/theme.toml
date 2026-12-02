@@ -1,0 +1,7 @@
+version = 1
+
+[theme]
+failure = "bright-red bold"
+selection = "on #3c3836"
+class.push = "#fabd2f"
+class.sign = "#fe8019 bold"

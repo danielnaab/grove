@@ -99,6 +99,13 @@ pub struct App {
     pub message: Option<String>,
     pub refreshing: bool,
     pub forge_refreshing: bool,
+    /// Draw colors (`[theme]`); off with `NO_COLOR`, when only bold, dim and reverse are drawn.
+    pub color: bool,
+    /// How far the detail pane is scrolled (the wheel), for the row `detail_for`; another row starts at the top.
+    pub detail_scroll: u16,
+    pub detail_for: Option<String>,
+    /// The last click on a row, and when: a second one on the same row soon after is a double click.
+    pub last_click: Option<(std::time::Instant, String)>,
 }
 
 impl App {
@@ -120,6 +127,10 @@ impl App {
             message: None,
             refreshing: true,
             forge_refreshing: false,
+            color: true,
+            detail_scroll: 0,
+            detail_for: None,
+            last_click: None,
         }
     }
 
@@ -217,6 +228,25 @@ impl App {
             self.cursor = n;
         }
         self.selected = key;
+    }
+
+    /// Select the row with this key, when it is listed.
+    pub fn select(&mut self, key: &str) {
+        let rows = self.rows();
+        if let Some(n) = rows.iter().position(|r| r.key() == key) {
+            self.cursor = n;
+            self.selected = Some(key.to_string());
+        }
+    }
+
+    /// How far the detail pane is scrolled for the selected row: 0 unless the wheel scrolled this row's detail.
+    pub fn detail_offset(&self) -> u16 {
+        let current = self.current_row().map(|r| r.key());
+        if current.is_some() && current == self.detail_for {
+            self.detail_scroll
+        } else {
+            0
+        }
     }
 
     /// Move the selection by `delta` rows, within the list.

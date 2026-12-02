@@ -1,4 +1,4 @@
-//! The terminal: raw mode and the alternate screen while the dashboard is up, the normal screen while a step runs,
+//! The terminal: raw mode, the alternate screen and mouse capture while the dashboard is up, the normal screen while a step runs,
 //! and the terminal given back on every way out (a return, an error, a panic).
 //!
 //! `Screen` restores the terminal when dropped. A panic hook restores it before the panic message is printed, so
@@ -10,7 +10,7 @@ use std::io::{Stdout, Write};
 use std::sync::Once;
 
 use crossterm::cursor::{Hide, Show};
-use crossterm::event::{self, Event};
+use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture, Event};
 use crossterm::execute;
 use crossterm::terminal::{self, EnterAlternateScreen, LeaveAlternateScreen};
 use ratatui::Terminal;
@@ -37,7 +37,7 @@ impl Screen {
         }
     }
 
-    /// Give the terminal back for a step: the normal screen, cooked mode, the cursor shown.
+    /// Give the terminal back for a step: the normal screen, cooked mode, no mouse capture, the cursor shown.
     pub fn suspend(&mut self) {
         restore();
     }
@@ -63,18 +63,18 @@ impl Drop for Screen {
 
 fn enter() -> std::io::Result<()> {
     terminal::enable_raw_mode()?;
-    if let Err(e) = execute!(std::io::stdout(), EnterAlternateScreen, Hide) {
+    if let Err(e) = execute!(std::io::stdout(), EnterAlternateScreen, EnableMouseCapture, Hide) {
         restore();
         return Err(e);
     }
     Ok(())
 }
 
-/// Leave raw mode and the alternate screen, and show the cursor. Best effort: it runs on the way out of errors and
-/// panics.
+/// Leave raw mode, mouse capture and the alternate screen, and show the cursor. Best effort: it runs on the way out
+/// of errors, panics and signals, and while a step runs (so the terminal selects text again).
 pub fn restore() {
     let _ = terminal::disable_raw_mode();
-    let _ = execute!(std::io::stdout(), LeaveAlternateScreen, Show);
+    let _ = execute!(std::io::stdout(), DisableMouseCapture, LeaveAlternateScreen, Show);
     let _ = std::io::stdout().flush();
 }
 

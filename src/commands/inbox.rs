@@ -3,8 +3,8 @@
 //! Two tiers (`docs/concepts/inbox.md` §12): what needs you, listed in full, then the housekeeping, one line per
 //! repository (`--housekeeping` lists that tier in full instead). `--json` has every item, each with its `tier`.
 //!
-//! Exit: 3 when a source could not be read (the list may be missing items), else 10 when any item is visible, in
-//! either tier, else 0.
+//! Exit: 3 when a source could not be read (the list may be missing items), else 10 when an item that needs you is
+//! visible, else 0: housekeeping alone is 0 (Daniel, 2026-12-02), and `--housekeeping` does not change it.
 
 use std::fmt::Write;
 
@@ -52,7 +52,7 @@ pub fn run(ctx: &Context, address: Option<&str>, all: bool, housekeeping: bool) 
 pub fn exit(inbox: &Inbox) -> Exit {
     if inbox.sources.partial() {
         Exit::Partial
-    } else if inbox.visible() == 0 {
+    } else if inbox.visible_needs_you() == 0 {
         Exit::Ok
     } else {
         Exit::NeedsYou

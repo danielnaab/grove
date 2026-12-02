@@ -162,7 +162,7 @@ fn merged_worktrees_fold_into_one_cleanup_item_per_repository() {
 }
 
 #[test]
-fn a_worktree_far_behind_its_default_branch_is_old_even_with_work_of_its_own() {
+fn unmerged_work_never_folds_however_far_behind() {
     let world = World::estate();
     let trees = alpha_worktrees(&world);
     // Someone pushes 100 more commits to alpha's remote.
@@ -180,13 +180,33 @@ fn a_worktree_far_behind_its_default_branch_is_old_even_with_work_of_its_own() {
     let json = run(world.grove(&["inbox", "--json"])).json();
     let cleanup_id = format!("git.worktrees:testhost:{}", world.src("alpha").display());
     let cleanup = by_id(&json, &cleanup_id).unwrap();
-    assert_eq!(cleanup["title"], "alpha: 3 old worktrees");
+    assert_eq!(cleanup["title"], "alpha: 2 old worktrees");
     let fresh = by_id(
         &json,
         &format!("git.unpushed:testhost:{}:fresh", trees.join("fresh").display()),
     )
     .unwrap();
-    assert_eq!(fresh["folded_into"], cleanup_id.as_str());
+    assert!(fresh.get("folded_into").is_none_or(Value::is_null), "{fresh}");
+}
+
+/// Exit 10 means an item that needs you is visible; housekeeping alone is 0.
+#[test]
+fn housekeeping_alone_exits_0() {
+    // The plain world has no pot (no runs) and no forge: its items are all housekeeping.
+    let world = World::build();
+    let out = run(world.grove(&["inbox"]));
+    assert!(
+        out.stdout.contains("nothing needs you · housekeeping"),
+        "{}",
+        out.stdout
+    );
+    assert_eq!(out.code, 0, "{}", out.stdout);
+    let out = run(world.grove(&["inbox", "--housekeeping"]));
+    assert_eq!(out.code, 0, "{}", out.stdout);
+
+    // An item that needs you makes it 10.
+    let estate = World::estate();
+    assert_eq!(run(estate.grove(&["inbox"])).code, 10);
 }
 
 /// Add runs/1 runs to the pot stub's output.

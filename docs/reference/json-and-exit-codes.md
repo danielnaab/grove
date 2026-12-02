@@ -15,7 +15,7 @@ sources:
 | 0 | ok. Facts from an absent tool (not on `PATH`) are `unknown`, and that alone is still 0; so are forge facts when a forge's credential command is not installed, or inside a pot run |
 | 1 | error: nothing useful was produced. This includes usage errors, and `grove do` when nothing ran (an unknown or ended item, inside a pot run) or a step failed |
 | 3 | partial: the output is valid, but some sources were unreadable, some remotes failed, or a forge refused, failed, timed out or rate-limited grove (`grove forge`, `grove inbox`); `grove do` with several items, when some ran and some failed |
-| 10 | needs you: a person has to decide. `grove inbox` when items are visible, in either tier (housekeeping too; 3 wins over it); `grove do` without a terminal, declined, for another host, manual, changing a production repository, or with a stale `--rev` |
+| 10 | needs you: a person has to decide. `grove inbox` when an item that needs you is visible (housekeeping alone is 0; 3 wins over it); `grove do` without a terminal, declined, for another host, manual, changing a production repository, or with a stale `--rev` |
 
 grove never exits 125, which belongs to pot (design record, "For agents"). A step `grove do` runs that exits 125 makes `grove do` exit 1.
 

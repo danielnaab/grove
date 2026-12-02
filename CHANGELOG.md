@@ -15,7 +15,7 @@ G2.1 UX pass, slice 1: the inbox has two tiers (design: `docs/concepts/inbox.md`
   `housekeeping` list (one entry per repository: `repo`, `name`, `summary`, `counts`, `items`),
   `summary.needs_you` and `summary.housekeeping`, `hidden.scratch`, and `folded_into` on folded items.
 - Old worktrees fold into one `git.worktrees` item per repository: a worktree with items whose `HEAD` is merged into
-  the default branch and behind it, or 100 or more commits behind it. Its steps are `git -C MAIN worktree remove
+  the default branch and behind it; unmerged work never folds. Its steps are `git -C MAIN worktree remove
   PATH` per worktree, manual: grove never removes a checkout. The folded items keep their ids (`grove show` and
   `grove do` still find them) and carry `folded_into`.
 - pot runs in a scratch workspace (under `/tmp`, `/var/tmp` or `$TMPDIR`, outside the home directory, and no
@@ -23,7 +23,7 @@ G2.1 UX pass, slice 1: the inbox has two tiers (design: `docs/concepts/inbox.md`
 - Fixed: `release.unreleased` no longer names a prepared `origin/agent/release-X.Y.Z` branch whose version is at or
   below the latest signed release (a left-over from a release already tagged), nor an `agent/release-*` branch
   whose name is no version (`agent/release-verify`: work on release tooling); it offers the prepare step again.
-- Exit codes are unchanged: 10 when any item is visible, in either tier.
+- `grove inbox` exits 10 only when an item that needs you is visible; housekeeping alone exits 0 (it was 10).
 - A closed stdout (`grove … | head -1`) ends output quietly, with the command's own exit code; grove panicked before.
 - A forge redirect (GitHub's 301 for a renamed or transferred repository) is `moved (301): …` on that repository
   alone, saying to point the checkout's remote at the new name. Before, it was `forge error (301)` and failed the

@@ -82,7 +82,7 @@ Every item has a **`tier`**:
 
 **Old worktrees fold.** A worktree (not a repository's main checkout) with items is *old* when its `HEAD` is
 merged into the repository's default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
-last fetch) and behind it, or is 100 or more commits behind it. A repository's old worktrees become one
+last fetch) and behind it; unmerged work never folds. A repository's old worktrees become one
 `git.worktrees` item, whose steps are `git -C MAIN worktree remove PATH`, one per worktree, as text: grove never
 removes a checkout (a dirty one says so: git refuses to remove it until you look). Their own items keep their ids,
 so `grove show` and `grove do` still find them; in JSON they carry `folded_into`, the cleanup item's id, and they
@@ -92,8 +92,9 @@ are not counted on their own.
 adds `housekeeping`, one entry per repository (`repo`, `name`, `summary`, `counts` by kind, `items`), and
 `summary.needs_you` and `summary.housekeeping`.
 
-Exit codes: **10** when any item is visible, in either tier (a person has to decide; hidden items do not count),
-**3** when a source could not be read (it wins over 10: the list may be missing items), 0 when nothing is listed.
+Exit codes: **10** when an item that needs you is visible (a person has to decide; hidden items do not count),
+**3** when a source could not be read (it wins over 10: the list may be missing items), 0 otherwise: housekeeping
+alone is 0.
 `--housekeeping` does not change the exit: it is a view of the same inbox.
 
 These transcripts run in the [estate](../../../tests/fixtures/README.md#the-estate), on host `testhost`, where

@@ -424,9 +424,9 @@ The tier is a function of the kind alone (`inbox::tier_of`), so it is predictabl
 
 **Old worktrees fold.** A worktree that is not its repository's main checkout and has items is *old* when its
 `HEAD` is an ancestor of the default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
-last fetch) and behind it (merged: the work landed), or is `FAR_BEHIND` = 100 or more commits behind it (abandoned,
-even with commits of its own). On Daniel's machine every agent worktree with items was merged; 100 catches what is
-not without folding a branch at work this week. No age rule: commit dates say little about agent worktrees, and the
+last fetch) and behind it (merged: the work landed). Unmerged work never folds, however far behind: a workstream can
+stay open for a long time (Daniel, 2026-12-02). On Daniel's machine every agent worktree with items was merged. No
+age rule: commit dates say little about agent worktrees, and the
 fixture's fixed dates would make one flaky. A repository's old worktrees become one `git.worktrees` item whose steps
 are `git -C MAIN worktree remove PATH` per worktree, as text (class `manual`): removing a checkout is the person's
 call, and git refuses a dirty one (the step says to look first). The worktrees' own items stay, with their ids, and
@@ -436,8 +436,9 @@ carry `folded_into`; they are not listed or counted on their own.
 home directory, and no checkout grove knows is hidden by default, as if dismissed (`"how": "scratch"`); `--all`
 and the dashboard's `a` show it. It is a rule, not an entry in `hidden.json`.
 
-**Exit codes do not change.** `grove inbox` exits 10 when any item is visible, housekeeping included, as Decision 6
-says. Whether a housekeeping-only inbox should exit 0 is Daniel's question (asked in the PR), not changed here.
+**Exit 10 means needs you.** `grove inbox` exits 10 when an item in the needs-you tier is visible; housekeeping
+alone exits 0, so an agent's or a script's check is not set off by a dirty checkout (Daniel, 2026-12-02; this
+narrows Decision 6).
 
 ## Decisions (Daniel, 2026-12-01)
 

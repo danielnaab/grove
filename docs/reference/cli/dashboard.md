@@ -65,13 +65,12 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
   128 + N (143 for SIGTERM, 129 for SIGHUP).
 
 Without a terminal (stdin or stdout not a terminal), or with `--json`, `grove` is exactly [`grove inbox`](inbox.md):
-the same output, exit codes (10 when items are visible, 3 when a source could not be read) and JSON (`"command":
+the same output, exit codes (10 when an item that needs you is visible, 3 when a source could not be read, else 0) and JSON (`"command":
 "inbox"`). A build without the `tui` feature (`cargo build --no-default-features`) is the CLI alone, and `grove`
 is `grove inbox` there at a terminal too.
 
 ```console
 $ grove
-? 10
 housekeeping (grove inbox --housekeeping lists it)
   beta     1 unpushed · 1 dirty
   epsilon  1 unpushed
@@ -82,7 +81,6 @@ nothing needs you · housekeeping: 5 in 3 repositories
 ? pins: tuteur not found on PATH
 
 $ grove --json
-? 10
 {
   "schema": "grove/1",
   "command": "inbox",

@@ -18,10 +18,6 @@ use crate::parallel;
 use crate::sources::State;
 use crate::step::{Class, Step};
 
-/// A worktree at least this many commits behind its repository's default branch is old, even with commits of its
-/// own: work that far behind is abandoned or done elsewhere (§12).
-pub const FAR_BEHIND: u64 = 100;
-
 /// A member item's id and the id of the cleanup item it is folded into.
 pub type Fold = (String, String);
 
@@ -77,8 +73,8 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State, Vec<Fold>) {
     (drafts, state, folds)
 }
 
-/// An old worktree: one whose branch is merged into its repository's default branch (and behind it), or
-/// `FAR_BEHIND` commits behind it.
+/// An old worktree: one whose branch is merged into its repository's default branch (and behind it). Unmerged work
+/// is never old, however far behind: a workstream can stay open for a long time (Daniel, 2026-12-02).
 struct Old {
     path: std::path::PathBuf,
     branch: Option<String>,
@@ -118,7 +114,7 @@ fn old_worktree(
     let default = default_branch(setup, i, path)?;
     let behind = git::count(path, &format!("HEAD..{default}")).ok().flatten()?;
     let merged = behind > 0 && git::is_ancestor(path, "HEAD", &default).ok()?;
-    if !merged && behind < FAR_BEHIND {
+    if !merged {
         return None;
     }
     Some(Old {

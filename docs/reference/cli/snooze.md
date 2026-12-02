@@ -31,14 +31,12 @@ $ grove snooze 40c7
 snoozed run.review 40c7fd until [..], or until it changes
 
 $ grove inbox beta
-? 10
 housekeeping (grove inbox --housekeeping lists it)
   beta  1 unpushed · 1 dirty
 
 nothing needs you · housekeeping: 2 in 1 repository · 1 hidden (grove inbox --all)
 
 $ grove inbox beta --all
-? 10
 runs
   40c7fd  run.review  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
     next: cd ~/src/beta && pot review a1b2 --fetch
@@ -102,7 +100,6 @@ $ grove snooze 40c7 12h --json
 }
 
 $ grove inbox beta --all --json
-? 10
 {
   "schema": "grove/1",
   "command": "inbox",

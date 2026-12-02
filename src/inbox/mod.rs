@@ -402,6 +402,14 @@ impl Inbox {
         self.items.iter().filter(|i| i.hidden.is_none()).count()
     }
 
+    /// Visible items in the needs-you tier: what exit 10 means.
+    pub fn visible_needs_you(&self) -> usize {
+        self.items
+            .iter()
+            .filter(|i| i.hidden.is_none() && i.tier == NEEDS_YOU)
+            .count()
+    }
+
     /// One item by full id, or by a unique prefix (4 or more hex digits) of its handle.
     pub fn find(&self, handle: &str) -> Result<&Item> {
         if let Some(item) = self.items.iter().find(|i| i.id == handle) {

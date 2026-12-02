@@ -77,7 +77,7 @@ pub fn run(ctx: &Context, file: Option<&Path>) -> Result<Exit> {
     }
 
     let head = ctx.tilde(&head_file);
-    println!(
+    crate::outln!(
         "{}",
         match &config.origin {
             Origin::Head { commit, .. } => format!("ok: {head} at HEAD ({})", &commit[..7.min(commit.len())]),
@@ -92,7 +92,7 @@ pub fn run(ctx: &Context, file: Option<&Path>) -> Result<Exit> {
     if matches!(config.origin, Origin::Defaults) {
         table.row(["discover.scan".into(), config.scan.join(", "), "default".into()]);
     }
-    print!("{}", table.render("  "));
+    crate::out!("{}", table.render("  "));
 
     let mut notes = Vec::new();
     if let Some(production) = config.production_on(&ctx.host) {
@@ -117,7 +117,7 @@ pub fn run(ctx: &Context, file: Option<&Path>) -> Result<Exit> {
         notes.push(format!("  fix: git -C {} commit {REPO_PATH}", ctx.tilde(repo)));
     }
     if !notes.is_empty() {
-        println!("\n{}", notes.join("\n"));
+        crate::outln!("\n{}", notes.join("\n"));
     }
     Ok(Exit::Ok)
 }

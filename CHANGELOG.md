@@ -2,6 +2,13 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+- A closed stdout (`grove … | head -1`) ends output quietly, with the command's own exit code; grove panicked before.
+- A forge redirect (GitHub's 301 for a renamed or transferred repository) is `moved (301): …` on that repository
+  alone, saying to point the checkout's remote at the new name. Before, it was `forge error (301)` and failed the
+  whole forge's refresh.
+
 ## 0.5.0
 
 G2 v1, slice 5: the dashboard (design: `docs/concepts/inbox.md` §8 and §9).

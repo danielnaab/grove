@@ -53,7 +53,7 @@ fn hide_one(ctx: &Context, handle: &str, entry: impl Fn(&Item) -> Entry) -> Resu
         // `snoozed run.review 40c7fd until …`
         let text = entry.display();
         let (verb, rest) = text.split_once(' ').unwrap_or((&text, ""));
-        println!("{verb} {} {} {rest}", item.kind, item.short);
+        crate::outln!("{verb} {} {} {rest}", item.kind, item.short);
     }
     Ok(Exit::Ok)
 }
@@ -73,9 +73,9 @@ pub fn unhide(ctx: &Context, handle: &str) -> Result<Exit> {
             },
         );
     } else if removed {
-        println!("unhid {} {}", item.kind, item.short);
+        crate::outln!("unhid {} {}", item.kind, item.short);
     } else {
-        println!("{} {} is not hidden", item.kind, item.short);
+        crate::outln!("{} {} is not hidden", item.kind, item.short);
     }
     Ok(Exit::Ok)
 }

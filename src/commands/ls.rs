@@ -75,18 +75,18 @@ pub fn run(ctx: &Context, address: Option<&str>, paths_only: bool) -> Result<Exi
 
     let group = target.group();
     if observed.is_empty() {
-        println!(
+        crate::outln!(
             "no repos{}",
             group.map(|g| format!(" in {g}")).unwrap_or_default()
         );
         return Ok(exit);
     }
-    print!("{}", table(ctx, &observed).render(""));
-    println!();
-    println!("{}", summary_line(&Summary::of(&observed), group.as_deref()));
+    crate::out!("{}", table(ctx, &observed).render(""));
+    crate::outln!();
+    crate::outln!("{}", summary_line(&Summary::of(&observed), group.as_deref()));
     for (column, state) in report.unknown() {
         if let State::Absent(detail) | State::Failed(detail) = state {
-            println!("? {column}: {detail}");
+            crate::outln!("? {column}: {detail}");
         }
     }
     Ok(exit)
@@ -101,7 +101,7 @@ fn print_paths(ctx: &Context, paths: &[std::path::PathBuf]) {
         output::print_json("ls", Body { paths });
     } else {
         for path in paths {
-            println!("{}", path.display());
+            crate::outln!("{}", path.display());
         }
     }
 }

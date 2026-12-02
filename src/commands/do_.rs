@@ -80,9 +80,9 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
             .map(|(item, check)| {
                 let why_not = check.as_ref().err().map(|(why, try_)| {
                     if !ctx.json {
-                        println!("not run: {why}");
+                        crate::outln!("not run: {why}");
                         if let Some(try_) = try_ {
-                            println!("  try: {try_}");
+                            crate::outln!("  try: {try_}");
                         }
                     }
                     why.clone()
@@ -104,7 +104,7 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
                     confirmed.push(Confirmed::Answer);
                 } else {
                     if !ctx.json {
-                        println!("not run: declined");
+                        crate::outln!("not run: declined");
                     }
                     print_body(
                         ctx,
@@ -132,9 +132,9 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         let ended = ended(item);
         if !ctx.json {
             match ended {
-                Some(true) => println!("ended: {} {} is no longer in the inbox", item.kind, item.short),
-                Some(false) => println!("still in the inbox: grove show {}", item.short),
-                None => println!("? the inbox could not be read again: grove inbox"),
+                Some(true) => crate::outln!("ended: {} {} is no longer in the inbox", item.kind, item.short),
+                Some(false) => crate::outln!("still in the inbox: grove show {}", item.short),
+                None => crate::outln!("? the inbox could not be read again: grove inbox"),
             }
         }
         results.push(result(item, Some(*how), steps, None, ended));
@@ -214,7 +214,7 @@ fn result(
 /// The item, where it runs, its class, and each step: always printed before anything runs.
 fn print_header(ctx: &Context, item: &Item) {
     for line in act::header(ctx, item) {
-        println!("{line}");
+        crate::outln!("{line}");
     }
 }
 

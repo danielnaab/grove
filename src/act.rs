@@ -312,7 +312,7 @@ pub fn run(
             .map_or(shown.as_str(), |(_, rest)| rest)
             .to_string();
         if !quiet {
-            println!("step {} of {of}: {shown}", n + 1);
+            crate::outln!("step {} of {of}: {shown}", n + 1);
         }
         let _ = std::io::stdout().flush();
         let clock = Instant::now();
@@ -332,7 +332,7 @@ pub fn run(
             },
         )?;
         if !quiet {
-            println!("step {} of {of}: {}", n + 1, ran.outcome());
+            crate::outln!("step {} of {of}: {}", n + 1, ran.outcome());
         }
         let ok = ran.ok();
         done.push(ran);

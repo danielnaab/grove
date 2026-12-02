@@ -24,7 +24,9 @@ default branch. grove reads forges only (every request is a `GET`); merges, re-r
   It is never printed, logged or cached. Inside a pot run (`POT_POLICY` set) grove runs no credential command and
   reads no cache: forge facts are unknown, exit 0.
 - **Unknown is a result:** a forge that cannot be read is shown from the cache with its ages, with the reason on a
-  `?` line. Exit 3 when anything is unknown (except a credential command that is not installed, or a pot run).
+  `?` line. Exit 3 when anything is unknown (except a credential command that is not installed, or a pot run). A
+  repository renamed or transferred on the forge is answered with a redirect, which grove does not follow:
+  `? NAME: pulls: moved (301): …` until the checkout's remote names the new place.
 
 The world here has two fake forges on `127.0.0.1` ([fixtures](../../../tests/fixtures/forge/README.md)):
 `[FORGEJO]` (kind `forgejo`, owner `daniel`, `hosts = ["git.example.org", "platform-vm"]`, `skip = ["@infra"]`)

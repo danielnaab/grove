@@ -67,6 +67,7 @@ pub enum ForgeError {
     NoCredential(String),          // command absent, failed, or printed nothing
     Refused { status: u16 },       // 401, or 403 that is not a rate limit: the credential cannot read this
     NotFound,                      // 404: no such repository, or no access (forges answer 404 for both)
+    Moved { status: u16 },         // 301, 302, 307, 308, never followed: the repository was renamed or transferred
     RateLimited { until: SystemTime },
     Server { status: u16 },        // 5xx
     Transport(String),             // DNS, TLS, timeout; the message never holds the Authorization header
@@ -90,7 +91,9 @@ Semantics, following [facts](facts.md):
   ended").
 - **No credential is inert.** A forge with no `[forges.NAME]` entry is not read and not mentioned. A configured
   forge whose credential command is absent (not on `PATH`) gives unknown facts and exit 0, like an absent tool. A
-  command that fails, a 401 or 403, a 5xx or a timeout gives unknown facts and exit 3 (partial).
+  command that fails, a 401 or 403, a 5xx or a timeout gives unknown facts and exit 3 (partial). A redirect on one
+  repository (GitHub answers 301 for a renamed or transferred repository's old name) is that repository's alone:
+  `moved (301): …`, telling you to point the checkout's remote at the new name.
 
 ## 3. Forgejo
 

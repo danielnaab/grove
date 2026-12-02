@@ -421,6 +421,33 @@ fn one_repository_not_found_and_a_failed_refresh_keeps_the_cache() {
     assert_eq!(repo(&json, "wiki")["pulls"]["value"][0]["number"], 41);
 }
 
+/// A renamed repository: GitHub answers 301 for the old name. grove follows no redirect; the repository's facts
+/// are unknown with a reason that says what to do, and the forge's refresh is not failed for the others.
+#[test]
+fn a_moved_repository_says_so_and_fails_only_itself() {
+    let fw = forge_world(&["cred"]);
+    for route in [
+        "/api/v3/repos/danielnaab/lib/pulls?state=open&per_page=100",
+        "/api/v3/repos/danielnaab/lib/commits/trunk/status",
+        "/api/v3/repos/danielnaab/lib/commits/trunk/check-runs?per_page=100",
+    ] {
+        fw.github.set(route, Override::Status(301));
+    }
+    let out = fw.grove(&["forge", "--json"]);
+    assert_eq!(out.code, 3);
+    let json = out.json();
+    let why = repo(&json, "lib")["pulls"]["unknown"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(why.starts_with("moved (301): renamed or transferred"), "{why}");
+    assert_eq!(forge(&json, "github")["refresh"]["value"], "ok");
+    assert!(repo(&json, "tool")["pulls"]["value"].is_array());
+
+    let out = fw.grove(&["forge", "--cached"]);
+    assert!(out.stdout.contains("? lib: pulls: moved (301)"), "{}", out.stdout);
+}
+
 #[test]
 fn inside_a_pot_run_no_credential_and_no_cache() {
     let fw = forge_world(&["cred"]);

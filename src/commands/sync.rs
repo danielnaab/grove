@@ -128,9 +128,9 @@ pub fn run(ctx: &Context, address: Option<&str>) -> Result<Exit> {
         };
         table.row([name, row.remote.clone().unwrap_or_default(), result, sync]);
     }
-    print!("{}", table.render(""));
-    println!();
-    println!("{}", summary_line(ctx, &summary));
+    crate::out!("{}", table.render(""));
+    crate::outln!();
+    crate::outln!("{}", summary_line(ctx, &summary));
     for row in rows.iter().filter(|r| r.result == Outcome::Failed) {
         let repo = &setup.repos[row.repo_index];
         let remote = row.remote.as_deref().unwrap_or_default();

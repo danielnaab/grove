@@ -65,33 +65,33 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
     for (line, item) in rendered.lines().zip(&inbox.items) {
         if group != Some(item.group) {
             if group.is_some() {
-                println!();
+                crate::outln!();
             }
-            println!("{}", item.group);
+            crate::outln!("{}", item.group);
             group = Some(item.group);
         }
-        println!("{line}");
+        crate::outln!("{line}");
         print_steps(ctx, item);
     }
     if !inbox.items.is_empty() {
-        println!();
+        crate::outln!();
     }
-    println!("{}", summary_line(inbox));
+    crate::outln!("{}", summary_line(inbox));
     for note in inbox.source_notes() {
-        println!("{note}");
+        crate::outln!("{note}");
     }
 }
 
 /// `next:` lines under an item, and why it may not run here.
 pub fn print_steps(ctx: &Context, item: &Item) {
     for step in &item.next {
-        println!("    next: {}", inbox::shown_step(ctx, step));
+        crate::outln!("    next: {}", inbox::shown_step(ctx, step));
     }
     if let Some(why) = &item.why_not {
-        println!("    not here: {why}");
+        crate::outln!("    not here: {why}");
     }
     if let Some(hidden) = &item.hidden {
-        println!("    hidden: {}", hidden.display());
+        crate::outln!("    hidden: {}", hidden.display());
     }
 }
 

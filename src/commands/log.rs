@@ -70,7 +70,7 @@ fn is_zero(n: &usize) -> bool {
 
 fn print_human(ctx: &Context, actions: &[Action], skipped: usize) {
     if actions.is_empty() {
-        println!("no actions");
+        crate::outln!("no actions");
     } else {
         let mut table = Table::new(["WHEN", "ITEM", "CLASS", "CONFIRMED", "EXIT", "STEP"]);
         for a in actions {
@@ -83,11 +83,11 @@ fn print_human(ctx: &Context, actions: &[Action], skipped: usize) {
                 crate::inbox::shown_step(ctx, &a.step()),
             ]);
         }
-        print!("{}", table.render(""));
-        println!();
-        println!("{}", plural(actions.len(), "action"));
+        crate::out!("{}", table.render(""));
+        crate::outln!();
+        crate::outln!("{}", plural(actions.len(), "action"));
     }
     if skipped > 0 {
-        println!("? {} in the log not understood", plural(skipped, "line"));
+        crate::outln!("? {} in the log not understood", plural(skipped, "line"));
     }
 }

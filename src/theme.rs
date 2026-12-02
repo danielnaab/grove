@@ -23,11 +23,20 @@ use crate::step::Class;
 
 /// The roles a theme paints, besides the classes (`class.NAME`).
 pub const ROLES: &[(&str, &str)] = &[
-    ("failure", "red CI, a failed step, ✗ in the history, a refresh that failed"),
-    ("warning", "CI pending, a source grove could not read, an action not run"),
+    (
+        "failure",
+        "red CI, a failed step, ✗ in the history, a refresh that failed",
+    ),
+    (
+        "warning",
+        "CI pending, a source grove could not read, an action not run",
+    ),
     ("ok", "green CI, ✓ in the history"),
     ("dim", "housekeeping lines, ages, hints and the key bar"),
-    ("accent", "the title and the group headings, the keys in the key bar"),
+    (
+        "accent",
+        "the title and the group headings, the keys in the key bar",
+    ),
     ("selection", "the selected row"),
 ];
 
@@ -68,7 +77,9 @@ pub enum Color {
     Rgb(u8, u8, u8),
 }
 
-const NAMES: [&str; 8] = ["black", "red", "green", "yellow", "blue", "magenta", "cyan", "white"];
+const NAMES: [&str; 8] = [
+    "black", "red", "green", "yellow", "blue", "magenta", "cyan", "white",
+];
 
 impl Color {
     fn parse(word: &str) -> Option<Color> {
@@ -136,21 +147,14 @@ impl Paint {
                 other => {
                     let color = Color::parse(other).ok_or_else(|| unknown(other))?;
                     if paint.fg.replace(color).is_some() {
-                        return Err(format!("two colors ({other} is the second; on COLOR sets the background)"));
+                        return Err(format!(
+                            "two colors ({other} is the second; on COLOR sets the background)"
+                        ));
                     }
                 }
             }
         }
         Ok(paint)
-    }
-
-    /// The same paint without its colors: what `NO_COLOR` keeps.
-    pub fn without_color(self) -> Paint {
-        Paint {
-            fg: None,
-            bg: None,
-            ..self
-        }
     }
 }
 
@@ -171,7 +175,12 @@ impl Default for Theme {
     fn default() -> Theme {
         let paints = DEFAULTS
             .iter()
-            .map(|(key, text)| ((*key).to_string(), Paint::parse(text).expect("a valid default paint")))
+            .map(|(key, text)| {
+                (
+                    (*key).to_string(),
+                    Paint::parse(text).expect("a valid default paint"),
+                )
+            })
             .collect();
         Theme { paints }
     }

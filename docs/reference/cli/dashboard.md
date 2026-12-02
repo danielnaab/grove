@@ -6,6 +6,7 @@ sources:
   - tests/tui.rs (render snapshots in tests/snapshots/tui/, the key table, CLI parity in the estate)
   - "G2.1 UX pass, slice 1: two tiers, decided by Daniel 2026-12-01 (docs/concepts/inbox.md §12)"
   - "G2.1 UX pass, slice 2: verbs, the detail pane's lead, item menus (Daniel, 2026-12-01/02; docs/concepts/inbox.md §13)"
+  - "G2.1 UX pass, slice 3: color by role, [theme], NO_COLOR, the mouse (Daniel, 2026-12-01; docs/concepts/inbox.md §15)"
 ---
 
 # grove (the dashboard)
@@ -68,6 +69,21 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
 | `r` | refresh now, the forges too | `grove forge --refresh` |
 | `?`, `q` | help; quit (Ctrl-C quits from anywhere) | |
 
+- **Color**, by role and sparingly, in the terminal's own 16 ANSI colors unless grove.toml's
+  [`[theme]`](../config.md#theme) says otherwise: the title's `grove` and the group headings in the accent (cyan);
+  each class tag in its class's color (read and local blue, push and host yellow, sign and merge magenta); a pull
+  request's `CI failure` red, `CI success` green, `CI pending` yellow; ✓ green and ✗ red in the history;
+  housekeeping lines, hidden items, ages and hints dim; the selected row reversed. With `NO_COLOR` (any non-empty
+  value) or `TERM=dumb` there is no color at all: the same text, with bold headings, dim hints and the selected
+  row reversed and marked `▸`.
+- **The mouse:** a click on a row selects it, and a double click is Enter (a confirm class still opens its dialog);
+  a click on a housekeeping line opens or closes it; the wheel moves the selection over the list and scrolls the
+  text over the detail pane; a click on a key in the key bar (`⏎ run`, `. more`, `m mark`, `q quit`, …) is that
+  key. A click never answers a dialog: while a dialog, a menu or a prompt is open the mouse does nothing, and only
+  a typed `y` runs a confirm class (a click closes the help).
+- **Selecting text:** while the dashboard is open it captures the mouse, so a plain drag no longer selects text.
+  Hold Option (iTerm2) or Shift (most other terminals, and tmux) while dragging to select as usual; `c` copies an
+  item's command. The terminal gets its mouse back whenever a step runs and on every way out.
 - **Running** leaves the dashboard for the normal screen, derives the inbox again and runs the item only if it is
   still what was shown (the same `rev`, steps and signed file; otherwise it says why, as `grove do --rev` does),
   prints what `grove do` prints, runs the steps with the terminal attached, logs them with `"via": "tui"`, and
@@ -76,7 +92,7 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
   `r`; the forges' cache is refreshed on another when the dashboard opens (if stale), every 5 minutes while it is
   open, and on `r`. Keys never wait for either. The title shows how old the snapshot and the forge facts are.
 - **Inside a pot run** (`POT_POLICY` set) the dashboard shows the inbox and runs nothing, as `grove do`.
-- The terminal is restored on every way out: `q`, an error, a panic, and SIGTERM, SIGHUP or SIGINT (which arrives
+- The terminal is restored on every way out (raw mode, the alternate screen, mouse capture): `q`, an error, a panic, and SIGTERM, SIGHUP or SIGINT (which arrives
   only while a step runs; in the dashboard Ctrl-C is a key). After a signal, grove dies of it, so its shell sees
   128 + N (143 for SIGTERM, 129 for SIGHUP).
 

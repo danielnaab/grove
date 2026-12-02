@@ -3,8 +3,10 @@
 //! `grove log`, Enter is `grove do` (through `act`'s policy, header and question), and `s`, `d`, `u` are `grove
 //! snooze`, `dismiss` and `unhide`. It decides nothing the CLI does not.
 //!
-//! - `app`: the snapshot, the selection and the mode. `keys`: key -> state change or `Intent`. `view`: a pure
-//!   render of the app. `term`: raw mode, the alternate screen, and restoring the terminal on every way out.
+//! - `app`: the snapshot, the selection and the mode. `keys`: key -> state change or `Intent`. `mouse`: a click
+//!   or the wheel -> the same (a click is a key, never a `y`). `view`: a pure render of the app, in the theme's
+//!   colors (none with `NO_COLOR`). `term`: raw mode, the alternate screen, mouse capture, and restoring the
+//!   terminal on every way out.
 //! - **Refresh:** a thread re-derives the inbox (forges from the cache alone) on start, after every action, on
 //!   `r` and every 10 s; another refreshes the forges' cache on start when it is stale, on `r` (now), and every
 //!   5 minutes (forge decision 5). Keys never wait for either: the screen draws the latest snapshot, with its age.
@@ -14,6 +16,7 @@
 
 pub mod app;
 pub mod keys;
+pub mod mouse;
 pub mod term;
 pub mod view;
 
@@ -51,6 +54,7 @@ pub fn run(ctx: &Context) -> Result<Exit> {
     let mut screen = term::Screen::enter()
         .map_err(|e| Error::new(format!("cannot open the dashboard: {e}")).try_("grove inbox"))?;
     let mut app = App::new(&ctx.host);
+    app.color = crate::theme::color_from_env();
     let _ = local.send(());
     let _ = forge.send(ForgeMode::Auto); // refresh on start when stale
     app.forge_refreshing = true;
@@ -95,10 +99,19 @@ pub fn run(ctx: &Context) -> Result<Exit> {
         if !event::poll(Duration::from_millis(250)).unwrap_or(false) {
             continue;
         }
-        let Ok(Event::Key(key)) = event::read() else {
-            continue; // a resize redraws on the next pass
+        let intent = match event::read() {
+            Ok(Event::Key(key)) => keys::handle(&mut app, key),
+            Ok(Event::Mouse(mouse)) => {
+                let size = screen
+                    .terminal
+                    .size()
+                    .map_err(|e| Error::new(format!("cannot read the terminal's size: {e}")))?;
+                let area = ratatui::layout::Rect::new(0, 0, size.width, size.height);
+                mouse::handle(&mut app, mouse, area, Instant::now())
+            }
+            _ => None, // a resize redraws on the next pass
         };
-        let Some(intent) = keys::handle(&mut app, key) else {
+        let Some(intent) = intent else {
             continue;
         };
         match intent {

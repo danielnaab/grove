@@ -3,6 +3,8 @@ status: draft
 sources:
   - grove design record, "Config" (quoted in the G0 brief, 2026-11-21)
   - grove inbox note (docs/concepts/inbox.md), Decisions 3 and 5 (Daniel, 2026-12-01): release.prepare, release.plans
+  - "G2.1 UX pass, slice 3: color by role, [theme], NO_COLOR (Daniel, 2026-12-01; docs/concepts/inbox.md §15)"
+  - "Gruvbox values: the palette header of ~/.workstation/modules/shell-enhancements.nix"
 ---
 
 # grove.toml
@@ -26,6 +28,7 @@ from the working tree. Unknown keys are errors.
 | `forges.NAME.hosts` | list of host names | other hosts the forge's remotes use (`platform-vm` for SSH on the LAN). A remote on one of them is rewritten to `url`, in `grove ls`, `grove open` and the inbox's ids |
 | `forges.NAME.owners` | list of owners, required | only repositories of these owners are read; no wildcard. Review requests in other owners' repositories are dropped |
 | `forges.NAME.skip` | list of addresses | repositories never read: `@tag`, a name, or `owner/name` |
+| `theme.ROLE`, `theme.class.CLASS` | string (a paint) | the dashboard's colors, by role: see [Theme](#theme) |
 | `forges.NAME.credential` | list of strings (an argv) | the command that prints a **read** credential, run without a shell (`~` expanded), stdin closed, 10 seconds, once per refresh: `["gh", "auth", "token"]`, `["cat", "~/.config/grove-forge/forgejo"]`. Its first line is held in memory and sent only in the `Authorization` header to the forge's API over HTTPS; it is never printed, logged or cached. Without it, or when the program is not installed, forge facts are unknown and the exit code stays 0. The key is not `token_command`: the secret scan rejects any key whose name contains `token` |
 
 A forge grove reads, as committed (the credential is a command, never a value):
@@ -44,6 +47,72 @@ url = "https://github.com"
 owners = ["danielnaab"]
 credential = ["gh", "auth", "token"]
 ```
+
+## Theme
+
+The dashboard colors a few roles, sparingly; everything else is the terminal's own text color. By default each role
+is one of the terminal's **16 ANSI colors**, so grove looks like the rest of the terminal under whatever theme it
+has (Gruvbox, Solarized, a light theme). `[theme]` changes any role:
+
+| role | default | what it paints |
+|---|---|---|
+| `failure` | `red` | red CI (`CI failure`), ✗ in the history, a failed action in the history pane, a refresh that failed |
+| `warning` | `yellow` | `CI pending`, a source grove could not read (`? pins: …`), `not run: …` |
+| `ok` | `green` | green CI (`CI success`), ✓ in the history |
+| `dim` | `dim` | housekeeping lines, hidden items, the ages in the title, hints, the key bar's words |
+| `accent` | `cyan bold` | `grove` in the title, the group headings, the key bar's keys |
+| `selection` | `reverse` | the selected row (the `▸` marker is there too) |
+| `class.read`, `class.local` | `blue` | the class tag at the right edge of a row, the class in the detail pane and the menu |
+| `class.push`, `class.host` | `yellow` | the same, and the border of their confirm dialog |
+| `class.sign` | `magenta` | the same |
+| `class.merge` | `magenta bold` | the same |
+| `class.manual` | `plain` | the same |
+
+A **paint** is a few words, in any order:
+
+- a foreground color: `default` (the terminal's), `black`, `red`, `green`, `yellow`, `blue`, `magenta`, `cyan`,
+  `white`, `bright-NAME` (`bright-red`, …), or `#rrggbb` (an exact color, sent as truecolor: the terminal must
+  support it, as iTerm2, kitty, WezTerm and tmux with `Tc` do);
+- `on COLOR`: a background color;
+- modifiers: `bold`, `dim`, `italic`, `underline`, `reverse`;
+- or `plain` alone: no style at all.
+
+A key that is not a role or a class and a word that is not a color or a modifier are errors, with their line, in
+`grove config check` and in every command (like any other key). The theme is read with the rest of grove.toml, so
+a committed change shows on the dashboard's next refresh.
+
+```toml
+[theme]
+failure = "bright-red bold"
+selection = "on #3c3836"
+class.sign = "magenta bold"
+```
+
+**Exact colors.** The ANSI defaults already follow the terminal's palette. For the same colors under any terminal
+theme, give hex values; these are Gruvbox Dark's, as `~/.workstation` sets them for iTerm2, fzf and starship
+(`#3c3836` is Gruvbox's `bg1`, which that file's header does not list):
+
+```toml
+[theme]
+failure = "#fb4934 bold"
+warning = "#fabd2f"
+ok = "#b8bb26"
+dim = "dim"
+accent = "#8ec07c bold"
+selection = "#ebdbb2 on #3c3836"
+class.read = "#83a598"
+class.local = "#83a598"
+class.push = "#fabd2f"
+class.host = "#d3869b"
+class.sign = "#fe8019"
+class.merge = "#fe8019 bold"
+class.manual = "plain"
+```
+
+**No color.** With `NO_COLOR` set to anything but the empty string ([no-color.org](https://no-color.org)), or
+`TERM=dumb`, the dashboard draws no color at all and ignores `[theme]`: headings are bold, hints dim, the selected
+row reversed and marked `▸`, and the text is exactly the same. The CLI's output (`grove inbox`, `grove show`, …) has
+no color.
 
 Beside grove.toml, `grove/allowed_signers` (an `ssh-keygen` allowed signers file, read from `HEAD`) lists the
 keys that sign host reports, one principal per host name, namespace `grove-report`
@@ -68,4 +137,5 @@ a secret. It reports the file, line, key and rule, and never the value. Rules:
 | `POT_POLICY` | set inside a pot run: grove runs no credential command and reads no forge cache (forge facts are unknown), and `grove do` refuses |
 | `XDG_CONFIG_HOME` | this host's activated commits are read from `$XDG_CONFIG_HOME/grove/activated/` (default `~/.config`) |
 | `BROWSER` | used by `grove open` before `xdg-open` or `open` |
-| `NO_COLOR` | no color, even on a terminal |
+| `NO_COLOR` | any non-empty value: no color, even on a terminal; the dashboard ignores `[theme]` ([Theme](#theme)) |
+| `TERM` | `dumb`: no color, as `NO_COLOR` |

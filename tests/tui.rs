@@ -878,10 +878,11 @@ fn inside_a_pot_run_enter_refuses() {
 /// types, never git, the sources, the forges or the config directly.
 #[test]
 fn the_dashboard_uses_only_front_end_modules() {
-    const ALLOWED: [&str; 9] = [
+    const ALLOWED: [&str; 10] = [
         "inbox", "act", "hide", "log", "output", // inbox note §9 ("releases" does not exist yet)
         "context", "error", "exit",
-        "step", // types: where it runs, errors, the exit code, a step's class
+        "step",  // types: where it runs, errors, the exit code, a step's class
+        "theme", // plain types: the roles' paints (§15)
     ];
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tui");
     let mut checked = 0;
@@ -1001,7 +1002,8 @@ fn on_path(program: &str) -> Option<PathBuf> {
 }
 
 /// SIGTERM and SIGHUP while the dashboard is open, in a real pty (`script(1)`): the terminal is given back (the
-/// normal screen, the cursor shown, raw mode off) and grove dies of the signal, so its shell sees 128 + N.
+/// normal screen, the cursor shown, mouse capture off, raw mode off) and grove dies of the signal, so its shell
+/// sees 128 + N. The SIGTERM run draws in color; the SIGHUP run has `NO_COLOR=1` and draws none.
 #[test]
 fn a_signal_gives_the_terminal_back() {
     let Some(script) = on_path("script") else {
@@ -1029,6 +1031,7 @@ fn a_signal_gives_the_terminal_back() {
             .env_clear()
             .envs(world.env())
             .env("TERM", "xterm-256color")
+            .env("NO_COLOR", if signal == "HUP" { "1" } else { "" })
             .env("SHELL", common::which("sh"))
             .current_dir(&world.home)
             .stdin(std::process::Stdio::piped())
@@ -1044,7 +1047,7 @@ fn a_signal_gives_the_terminal_back() {
                 .status()
                 .is_ok_and(|s| s.success())
         };
-        while !String::from_utf8_lossy(&typescript()).contains("grove · testhost") {
+        while !String::from_utf8_lossy(&typescript()).contains(" · testhost · ") {
             if std::time::Instant::now() > deadline {
                 kill("KILL");
                 panic!("the dashboard never drew");
@@ -1073,6 +1076,16 @@ fn a_signal_gives_the_terminal_back() {
             rest[left..].contains("\x1b[?25h"),
             "SIG{signal}: the cursor stays hidden"
         );
+        // Mouse capture was on while the dashboard was up, and is off when it is gone.
+        let captured = rest.find("\x1b[?1000h").expect("mouse capture was on");
+        assert!(
+            rest[captured..].contains("\x1b[?1000l"),
+            "SIG{signal}: mouse capture stays on"
+        );
+        // Colors: the terminal's ANSI palette, or none at all under NO_COLOR.
+        let drawn = &rest[..left];
+        let colored = drawn.contains("\x1b[38;") || drawn.contains("\x1b[48;");
+        assert_eq!(colored, signal != "HUP", "SIG{signal}: colors drawn: {colored}");
         let modes = std::fs::read_to_string(file("stty")).unwrap();
         let modes: Vec<&str> = modes.split(|c: char| c.is_whitespace() || c == ';').collect();
         for mode in ["icanon", "echo", "isig"] {
@@ -1082,4 +1095,359 @@ fn a_signal_gives_the_terminal_back() {
             );
         }
     }
+}
+
+// Color (`[theme]`, inbox note §15) and the mouse.
+
+/// The drawn buffer, styles and all.
+fn draw(app: &App, width: u16, height: u16) -> ratatui::buffer::Buffer {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
+    terminal
+        .draw(|frame| grove::tui::view::draw(frame, app, now()))
+        .expect("draws");
+    terminal.backend().buffer().clone()
+}
+
+/// Where `text` first starts in the buffer, on a row that also contains `on_row` (column, row).
+fn find(buffer: &ratatui::buffer::Buffer, on_row: &str, text: &str) -> (u16, u16) {
+    for y in 0..buffer.area.height {
+        let cells: Vec<&str> = (0..buffer.area.width).map(|x| buffer[(x, y)].symbol()).collect();
+        let line: String = cells.concat();
+        if !line.contains(on_row) {
+            continue;
+        }
+        // Columns are cells, not bytes: find the cell where `text` starts.
+        for x in 0..cells.len() {
+            if cells[x..].concat().starts_with(text) {
+                return (u16::try_from(x).unwrap(), y);
+            }
+        }
+    }
+    panic!("{text:?} on a row with {on_row:?} is not drawn");
+}
+
+fn cell<'a>(buffer: &'a ratatui::buffer::Buffer, on_row: &str, text: &str) -> &'a ratatui::buffer::Cell {
+    let (x, y) = find(buffer, on_row, text);
+    &buffer[(x, y)]
+}
+
+/// The roles in the terminal's own ANSI colors, so its theme carries over: the title and group headings in the
+/// accent (cyan), each class tag in its class's color, ✓ green and ✗ red in the history, the selection reversed,
+/// the key bar dim.
+#[test]
+fn roles_take_the_terminals_ansi_colors_by_default() {
+    use ratatui::style::{Color, Modifier};
+    let buffer = draw(&app(), 140, 30);
+    let title = cell(&buffer, "grove · testhost", "grove");
+    assert_eq!(title.fg, Color::Cyan);
+    assert!(title.modifier.contains(Modifier::BOLD));
+    assert_eq!(cell(&buffer, "release", "release").fg, Color::Cyan);
+    assert_eq!(cell(&buffer, "│housekeeping ", "housekeeping").fg, Color::Cyan);
+    assert_eq!(
+        cell(&buffer, "read 3s ago", "read 3s ago").modifier,
+        Modifier::DIM
+    );
+
+    // The selected row: reversed, the marker kept; its class tag in its color.
+    let selected = cell(&buffer, "Sign plan   plan", "▸");
+    assert!(selected.modifier.contains(Modifier::REVERSED));
+    assert_eq!(cell(&buffer, "Sign plan   plan", "sign│").fg, Color::Magenta);
+    assert_eq!(cell(&buffer, "Review run  beta", "read│").fg, Color::Blue);
+    assert_eq!(cell(&buffer, "Switch      mac", "host│").fg, Color::Yellow);
+    // Housekeeping lines are dim.
+    assert!(cell(&buffer, "+ alpha", "alpha").modifier.contains(Modifier::DIM));
+
+    assert_eq!(cell(&buffer, "history", "✓").fg, Color::Green);
+    assert_eq!(cell(&buffer, "history", "✗ exit 1").fg, Color::Red);
+    // The key bar: keys in the accent, words dim.
+    assert_eq!(cell(&buffer, "⏎ run", "⏎").fg, Color::Cyan);
+    assert!(cell(&buffer, "⏎ run", "run").modifier.contains(Modifier::DIM));
+}
+
+/// A pull request's CI says its state in color: failure red, success green, pending yellow.
+#[test]
+fn ci_states_are_colored() {
+    use ratatui::style::Color;
+    let mut ctx = ctx();
+    ctx.now = now();
+    let items = vec![
+        pull(5, "6847c9b35aff"),
+        item(
+            "forge:git.example.org/daniel/beta@main",
+            "forge.ci",
+            "forge",
+            "beta main: CI failure (build)",
+            vec![Step::run(
+                ["grove", "open", ".", "--ci"],
+                Path::new("/home/u/src/beta"),
+                Class::Read,
+            )],
+        ),
+    ];
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx, items, sources(), None),
+        ctx,
+        actions: Vec::new(),
+    }));
+    let buffer = draw(&app, 160, 20);
+    assert_eq!(cell(&buffer, "Open CI", "CI failure").fg, Color::Red);
+    assert_eq!(cell(&buffer, "#5", "CI success").fg, Color::Green);
+}
+
+/// `[theme]` paints the roles with exact colors (`#rrggbb`): truecolor, as written.
+#[test]
+fn a_theme_paints_roles_with_hex_colors() {
+    use ratatui::style::{Color, Modifier};
+    let mut app = app();
+    let theme = &mut app.snapshot.as_mut().unwrap().inbox.theme;
+    theme.set("accent", "#8ec07c bold").unwrap();
+    theme.set("class.sign", "#fe8019").unwrap();
+    theme.set("selection", "on #3c3836").unwrap();
+    theme.set("ok", "bright-green").unwrap();
+    let buffer = draw(&app, 140, 30);
+    assert_eq!(
+        cell(&buffer, "grove · testhost", "grove").fg,
+        Color::Rgb(0x8e, 0xc0, 0x7c)
+    );
+    assert_eq!(
+        cell(&buffer, "Sign plan   plan", "sign│").fg,
+        Color::Rgb(0xfe, 0x80, 0x19)
+    );
+    let selected = cell(&buffer, "Sign plan   plan", "▸");
+    assert_eq!(selected.bg, Color::Rgb(0x3c, 0x38, 0x36));
+    assert!(!selected.modifier.contains(Modifier::REVERSED));
+    assert_eq!(cell(&buffer, "history", "✓").fg, Color::LightGreen);
+}
+
+/// With `NO_COLOR` (`app.color` off) nothing has a color, whatever the theme says; the selection is still reversed
+/// and marked `▸`, headings bold, the key bar dim: the screen reads the same.
+#[test]
+fn no_color_draws_no_color() {
+    use ratatui::style::{Color, Modifier};
+    let mut app = app();
+    app.snapshot
+        .as_mut()
+        .unwrap()
+        .inbox
+        .theme
+        .set("selection", "on #3c3836")
+        .unwrap();
+    app.color = false;
+    let buffer = draw(&app, 140, 30);
+    for y in 0..buffer.area.height {
+        for x in 0..buffer.area.width {
+            let c = &buffer[(x, y)];
+            assert_eq!((c.fg, c.bg), (Color::Reset, Color::Reset), "a color at {x},{y}");
+        }
+    }
+    assert!(
+        cell(&buffer, "Sign plan   plan", "▸")
+            .modifier
+            .contains(Modifier::REVERSED)
+    );
+    assert!(
+        cell(&buffer, "release", "release")
+            .modifier
+            .contains(Modifier::BOLD)
+    );
+    assert!(cell(&buffer, "⏎ run", "run").modifier.contains(Modifier::DIM));
+    // The text is the same as in color.
+    let mut colored = app;
+    colored.color = true;
+    assert_eq!(render(&colored, 140, 30), {
+        let mut plain = colored;
+        plain.color = false;
+        render(&plain, 140, 30)
+    });
+}
+
+const AREA: ratatui::layout::Rect = ratatui::layout::Rect {
+    x: 0,
+    y: 0,
+    width: 200,
+    height: 30,
+};
+
+fn mouse(kind: crossterm::event::MouseEventKind, (column, row): (u16, u16)) -> crossterm::event::MouseEvent {
+    crossterm::event::MouseEvent {
+        kind,
+        column,
+        row,
+        modifiers: KeyModifiers::NONE,
+    }
+}
+
+fn click(app: &mut App, at: (u16, u16), when: std::time::Instant) -> Option<Intent> {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    grove::tui::mouse::handle(
+        app,
+        mouse(MouseEventKind::Down(MouseButton::Left), at),
+        AREA,
+        when,
+    )
+}
+
+/// Where `text` is on the dashboard as drawn at `AREA`'s size.
+fn spot(app: &App, on_row: &str, text: &str) -> (u16, u16) {
+    find(&draw(app, AREA.width, AREA.height), on_row, text)
+}
+
+/// A click on a row selects it; on a housekeeping line it opens or closes the line, as Enter does.
+#[test]
+fn a_click_selects_a_row_or_opens_a_line() {
+    let mut app = app();
+    let t = std::time::Instant::now();
+    let at = spot(&app, "Review run", "beta");
+    assert!(click(&mut app, at, t).is_none());
+    assert_eq!(app.current().unwrap().kind, "run.review");
+
+    let line = spot(&app, "+ alpha", "alpha");
+    click(&mut app, line, t + Duration::from_secs(1));
+    assert!(app.expanded.iter().any(|k| k.contains("alpha")), "opened");
+    assert!(
+        render(&app, 200, 30).contains("│      Push "),
+        "its item is listed"
+    );
+    let line = spot(&app, "- alpha", "alpha");
+    click(&mut app, line, t + Duration::from_secs(2));
+    assert!(app.expanded.is_empty(), "closed");
+
+    // A heading or an empty line selects nothing new.
+    let heading = spot(&app, "runs", "runs");
+    click(&mut app, heading, t + Duration::from_secs(3));
+    assert!(
+        app.current_row()
+            .is_some_and(|r| r.key().starts_with("housekeeping:"))
+    );
+}
+
+/// A double click on a row is Enter, with Enter's rules: a read item runs at once, a push item opens the dialog.
+#[test]
+fn a_double_click_is_enter() {
+    let mut app = app();
+    let t = std::time::Instant::now();
+    let at = spot(&app, "Review run", "beta");
+    assert!(click(&mut app, at, t).is_none());
+    let ran = click(&mut app, at, t + Duration::from_millis(200));
+    assert!(
+        matches!(
+            ran,
+            Some(Intent::Run {
+                confirmed: Confirmed::Key,
+                ..
+            })
+        ),
+        "{ran:?}"
+    );
+
+    // Two clicks far apart are two clicks.
+    let mut app = self::app();
+    click(&mut app, at, t);
+    assert!(click(&mut app, at, t + Duration::from_secs(2)).is_none());
+
+    // A push item: the dialog, where a click never confirms.
+    let mut app = self::app();
+    app.expanded
+        .insert("housekeeping:git.example.org/daniel/alpha".into());
+    let push = spot(&app, "Push ", "alpha main");
+    click(&mut app, push, t);
+    assert!(click(&mut app, push, t + Duration::from_millis(200)).is_none());
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    for n in 0..3 {
+        assert!(click(&mut app, push, t + Duration::from_secs(5 + n)).is_none());
+        assert!(
+            matches!(app.mode, Mode::Confirm(_)),
+            "a click answered the dialog"
+        );
+    }
+    assert!(matches!(
+        press(&mut app, KeyCode::Char('y')),
+        Some(Intent::Run {
+            confirmed: Confirmed::Answer,
+            ..
+        })
+    ));
+}
+
+/// The wheel scrolls the pane under the pointer: the list moves the selection, the detail pane scrolls its text.
+#[test]
+fn the_wheel_scrolls_the_pane_under_it() {
+    use crossterm::event::MouseEventKind;
+    let mut app = app();
+    let t = std::time::Instant::now();
+    let list = spot(&app, "Review run", "beta");
+    grove::tui::mouse::handle(&mut app, mouse(MouseEventKind::ScrollDown, list), AREA, t);
+    assert_eq!(app.current().unwrap().kind, "run.review");
+    grove::tui::mouse::handle(&mut app, mouse(MouseEventKind::ScrollUp, list), AREA, t);
+    assert_eq!(app.current().unwrap().kind, "plan.sign");
+
+    // The detail pane, on a short screen where it is longer than its pane: its first line scrolls away, the
+    // selection stays.
+    let short = ratatui::layout::Rect { height: 16, ..AREA };
+    let wheel = |app: &mut App, kind: MouseEventKind, at: (u16, u16)| {
+        grove::tui::mouse::handle(app, mouse(kind, at), short, t);
+    };
+    let before = render(&app, 200, 16);
+    let detail = find(&draw(&app, 200, 16), "A landing plan", "A landing plan");
+    assert!(before.contains("│Sign plan · plan"));
+    wheel(&mut app, MouseEventKind::ScrollDown, detail);
+    let after = render(&app, 200, 16);
+    assert!(!after.contains("│Sign plan · plan"), "{after}");
+    assert_eq!(app.current().unwrap().kind, "plan.sign");
+    // Back up, and no further than the top.
+    for _ in 0..5 {
+        wheel(&mut app, MouseEventKind::ScrollUp, detail);
+    }
+    assert_eq!(render(&app, 200, 16), before);
+    // Scrolling far down stops with the last line at the bottom of the pane.
+    for _ in 0..50 {
+        wheel(&mut app, MouseEventKind::ScrollDown, detail);
+    }
+    let end = render(&app, 200, 16);
+    let bottom = end.lines().position(|l| l.contains("i: details")).expect(&end);
+    assert_eq!(bottom, 12, "{end}"); // the last row inside the pane
+    // Another selection starts at the top.
+    app.step(1);
+    assert!(render(&app, 200, 16).contains("│Review run · beta"));
+}
+
+/// A click on a key in the key bar is that key: `i` shows the details, `⏎` runs (a push opens the dialog, which
+/// only a typed `y` answers), `q` quits. The mouse does nothing while a dialog is open.
+#[test]
+fn the_key_bar_is_clickable() {
+    let mut app = app();
+    let t = std::time::Instant::now();
+    let details = spot(&app, "⏎ run", "i details");
+    assert!(click(&mut app, details, t).is_none());
+    assert!(app.details);
+    let details = spot(&app, "⏎ run", "details");
+    click(&mut app, details, t + Duration::from_secs(1));
+    assert!(!app.details, "a click on the word is the key too");
+
+    app.expanded
+        .insert("housekeeping:git.example.org/daniel/alpha".into());
+    select(&mut app, "git.unpushed");
+    let run = spot(&app, "⏎ run", "⏎ run");
+    assert!(click(&mut app, run, t + Duration::from_secs(2)).is_none());
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    assert!(click(&mut app, run, t + Duration::from_secs(3)).is_none());
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    press(&mut app, KeyCode::Esc);
+    app.message = None; // "not run: declined", until the next key
+
+    let quit = spot(&app, "⏎ run", "q quit");
+    assert!(matches!(
+        click(&mut app, quit, t + Duration::from_secs(4)),
+        Some(Intent::Quit)
+    ));
+
+    // → ← open toggles the selected housekeeping line.
+    let mut app = self::app();
+    app.jump(true);
+    let open = spot(&app, "⏎ run", "→ ← open");
+    click(&mut app, open, t);
+    assert_eq!(app.expanded.len(), 1);
+    click(&mut app, open, t + Duration::from_secs(1));
+    assert!(app.expanded.is_empty());
 }

@@ -8,7 +8,9 @@
 //!   a repository, such as a mirror), `[release] prepare = [ARGV]` (what prepares a release, with `{repo}`, `{path}`
 //!   and `{version}` filled in; Decision 3 of the inbox note) and `[release] plans = "DIR"` (where landing plans
 //!   live, in a checkout; Decision 5), and `[forges.NAME]` (a forge grove reads, read only: `kind`, `url`, `hosts`,
-//!   `owners`, `skip`, `credential`; forge note §5 and §6). Unknown keys are errors that name the key and its line.
+//!   `owners`, `skip`, `credential`; forge note §5 and §6), and `[theme]` (the dashboard's colors by role: `ROLE`
+//!   and `class.CLASS` = a paint, `theme` module; inbox note §15). Unknown keys are errors that name the key and its
+//!   line.
 //! - Every value keeps its line, so `config check` can say which file and line set it.
 //! - Order: TOML syntax, then the secret scan (`secrets`), then the schema. A secret is reported even inside an
 //!   unknown key, and its value is never printed.
@@ -686,7 +688,11 @@ impl Schema<'_> {
         let Some(table) = self.table(value, "theme") else {
             return;
         };
-        let roles: Vec<&str> = crate::theme::ROLES.iter().map(|(r, _)| *r).chain(["class"]).collect();
+        let roles: Vec<&str> = crate::theme::ROLES
+            .iter()
+            .map(|(r, _)| *r)
+            .chain(["class"])
+            .collect();
         for (key, value) in in_order(table) {
             let name = key.get_ref().as_ref();
             if name == "class" {
@@ -714,7 +720,10 @@ impl Schema<'_> {
     fn paint(&mut self, role: &str, key: &Spanned<std::borrow::Cow<'_, str>>, value: &Spanned<DeValue<'_>>) {
         let full = format!("theme.{role}");
         let Some(text) = value.get_ref().as_str() else {
-            self.problem(&value.span(), format!("{full} must be a string, such as \"red bold\""));
+            self.problem(
+                &value.span(),
+                format!("{full} must be a string, such as \"red bold\""),
+            );
             return;
         };
         if let Err(why) = self.config.theme.set(role, text) {

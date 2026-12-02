@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::{Draft, repo_identity, time};
+use super::{Alt, Draft, repo_identity, time};
 use crate::commands::Setup;
 use crate::context::Context;
 use crate::git::{self, Commit, Status};
@@ -183,6 +183,7 @@ fn cleanup(ctx: &Context, setup: &Setup, i: usize, worktrees: &[Old]) -> Draft {
         facts,
         rev: json!(rev),
         next,
+        also: Vec::new(),
         blocked: None,
         signs: None,
         ends_when: "no old worktree of the repository has an item (each removed, or at work again)",
@@ -298,6 +299,24 @@ fn branch_item(c: &Checkout, branch: &str, status: &Status) -> Option<Draft> {
         rev: json!({ "tip": sha(&head), "upstream": sha(&up) }),
         facts,
         next: vec![next],
+        also: upstream
+            .map(|_| {
+                let range = if kind == "git.unpushed" {
+                    format!("{branch}@{{u}}..{branch}")
+                } else {
+                    format!("{branch}..{branch}@{{u}}")
+                };
+                vec![Alt::new(
+                    "log",
+                    "See commits",
+                    vec![Step::run(
+                        ["git", "-C", dir, "log", "--oneline", &range],
+                        path,
+                        Class::Read,
+                    )],
+                )]
+            })
+            .unwrap_or_default(),
         blocked: c.blocked.clone(),
         signs: None,
         ends_when,
@@ -322,6 +341,11 @@ fn dirty(c: &Checkout, status: &Status) -> Draft {
         rev: json!({ "changed": changed }),
         facts,
         next: Vec::new(),
+        also: vec![Alt::new(
+            "status",
+            "Git status",
+            vec![Step::run(["git", "-C", &c.dir, "status"], c.path, Class::Read)],
+        )],
         blocked: None,
         signs: None,
         ends_when: "the tree is clean",

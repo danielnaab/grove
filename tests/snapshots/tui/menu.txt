@@ -1,0 +1,30 @@
+grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
+┌ inbox ─────────────────────────────────────────────────────────────┐┌ Review run 40c7fd ─────────────────────────────────────────────────┐
+│release                                                             ││Review run · beta: pot run a1b2 in review, 2 commits (1 unsigned)   │
+│  Sign plan   plan 2026-12-01-tool-0.3.0: unsigned, expires …   sign││pot run a1b2 ended with 2 commits waiting for review. Fetch them    │
+│runs                                                                ││into your checkout to look at them (pot review).                    │
+│▸ Review run  beta: pot run a1b2 in review, 2 commits (1 uns…   read││                                                                    │
+│hosts                                                               ││  cd ~/src/beta                                                     │
+│  Switch      mac: ~/.workstation activated 1a2b3… elsewhere    host││  pot review a1b2 --fetch                                           │
+│housekeeping                                                        ││                                                                    │
+│  + alpha  1 unpushed                                               ││read, runs here (testhost)                                          │
+│                                                                    ││ends when the fixture changes                                       │
+│              ┌ run.review 40c7fd: what to do ─────────────────────────────────────────────────────────────────────────────┐              │
+│              │▸ 1 Review run     read  cd ~/src/beta && pot review a1b2 --fetch                                           │              │
+│              │  2 Show run       read  cd ~/src/beta && pot review a1b2                                                   │              │
+│              │  3 Run log        read  cd ~/src/beta && pot runs a1b2                                                     │              │
+│              │  4 Discard run   local  cd ~/src/beta && pot review a1b2 --discard                                         │              │
+│              │                                                                                                            │              │
+│              │⏎ or a number chooses: read and local run at once; others ask for a y                                       │              │
+│              └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘              │
+│                                                                    ││                                                                    │
+│                                                                    ││                                                                    │
+│                                                                    ││                                                                    │
+│                                                                    ││                                                                    │
+│                                                                    ││                                                                    │
+│                                                                    ││                                                                    │
+│                                                                    ││                                                                    │
+│                                                                    ││                                                                    │
+└────────────────────────────────────────────────────────────────────┘└────────────────────────────────────────────────────────────────────┘
+history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
+⏎ or 1-9 chooses  j k move  Esc closes

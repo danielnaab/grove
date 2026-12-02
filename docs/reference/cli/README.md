@@ -36,21 +36,28 @@ Keep your git checkouts in view. Read only.
 
 Usage: grove [OPTIONS] [COMMAND]
 
-Commands:
+Daily:
+  grove    The dashboard at a terminal; otherwise, or with --json, grove inbox
+  inbox    What needs you: items from git, pot runs, pins and hosts, each with its next command
+  show     One inbox item: what happened, the command, then its details and facts
+  do       Run items' next steps on this host, as you, confirmed by class
+  log      What grove do ran, newest first, from the action log
+
+Look:
   ls       List repositories: branch, tree, ahead/behind, pins, runs
   status   Everything grove knows about one repository, with sources and ages
-  sync     Fetch every remote, in parallel. Never merges
-  open     Open a repository's forge page
+  forge    Open pull requests, review requests and CI from the forges in [forges], read only
   rollout  Each provider's latest release against every pin of it, in repositories and on hosts
   here     What this host owes: pull, bump, switch, with the commands
-  inbox    What needs you: items from git, pot runs, pins and hosts, each with its next command
-  show     One inbox item in full: facts with sources, steps, class, where it may run
-  do       Run items' next steps on this host, as you, confirmed by class
+  open     Open a repository's forge page
+
+Hide:
   snooze   Hide an item until a time (default 1d) or until it changes
   dismiss  Hide an item until it changes
   unhide   Show a snoozed or dismissed item again
-  log      What grove do ran, newest first, from the action log
-  forge    Open pull requests, review requests and CI from the forges in [forges], read only
+
+Other:
+  sync     Fetch every remote, in parallel. Never merges
   config   Check grove.toml
   help     Print this message or the help of the given subcommand(s)
 
@@ -58,8 +65,6 @@ Options:
       --json     Print JSON (schema grove/1)
   -h, --help     Print help
   -V, --version  Print version
-
-With no command: the dashboard at a terminal (a build with the tui feature, the default); otherwise, or with --json, grove inbox.
 
 $ grove --version
 grove 0.5.0

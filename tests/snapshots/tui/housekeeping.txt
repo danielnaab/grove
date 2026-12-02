@@ -1,15 +1,15 @@
 grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago · showing hidden
 ┌ inbox ─────────────────────────────────────────────────────────────┐┌ housekeeping gamma ────────────────────────────────────────────────┐
 │release                                                             ││gamma  1 dirty                                                      │
-│  plan     plan 2026-12-01-tool-0.3.0: unsigned, expires 209…   sign││  repo  git.example.org/daniel/gamma                                │
+│  Sign plan    plan 2026-12-01-tool-0.3.0: unsigned, expires…   sign││  repo  git.example.org/daniel/gamma                                │
 │runs                                                                ││                                                                    │
-│  run      beta: pot run a1b2 in review, 2 commits (1 unsign…   read││  fb4c19  git.dirty  gamma: 3 files changed  none                   │
+│  Review run   beta: pot run a1b2 in review, 2 commits (1 un…   read││  fb4c19  See changes  gamma: 3 files changed  none                 │
 │hosts                                                               ││                                                                    │
-│  host     mac: ~/.workstation activated 1a2b3c, … elsewhere    host││← closes it; its items are listed under it                          │
+│  Switch       mac: ~/.workstation activated 1a2b… elsewhere    host││← closes it; its items are listed under it                          │
 │housekeeping                                                        ││                                                                    │
 │  + alpha  1 unpushed                                               ││                                                                    │
 │▸ - gamma  1 dirty                                                  ││                                                                    │
-│      dirty    gamma: 3 files changed                 hidden    none││                                                                    │
+│      See changes  gamma: 3 files changed             hidden    none││                                                                    │
 │                                                                    ││                                                                    │
 │                                                                    ││                                                                    │
 │                                                                    ││                                                                    │
@@ -17,4 +17,4 @@ grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │                                                                    ││                                                                    │
 └────────────────────────────────────────────────────────────────────┘└────────────────────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-⏎ run  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit
+⏎ run  . more  i details  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh

@@ -160,6 +160,7 @@ fn draft(ctx: &Context, plan: &Plan, key: &Result<PathBuf, String>) -> Draft {
         }),
         facts,
         next,
+        also: Vec::new(),
         blocked,
         signs,
         ends_when,

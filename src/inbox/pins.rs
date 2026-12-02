@@ -6,12 +6,13 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 
-use super::{Draft, repo_identity};
+use super::{Alt, Draft, repo_identity};
 use crate::commands::Setup;
 use crate::context::Context;
 use crate::error::Result;
 use crate::estate::{self, Estate, PinState};
 use crate::sources::State;
+use crate::step::{Class, Step};
 
 pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
     let estate = Estate::load(&setup.config, &setup.repos)?;
@@ -66,6 +67,20 @@ pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
                 rev: json!({ "tag": f.pin.tag, "commit": f.pin.commit, "latest": provider.latest.tag }),
                 facts,
                 next: provider.steps(&f.pin, &repo.path),
+                // tuteur's view of the checkout's pins, when tuteur is what upgrades this one.
+                also: if matches!(f.pin.how, crate::pins::Via::Pattern(_) | crate::pins::Via::Tuteur) {
+                    vec![Alt::new(
+                        "status",
+                        "Pin status",
+                        vec![Step::run(
+                            ["tuteur", "status", "-C", &repo.path.display().to_string()],
+                            &repo.path,
+                            Class::Read,
+                        )],
+                    )]
+                } else {
+                    Vec::new()
+                },
                 blocked: setup.groups.is_production(f.consumer).then(|| {
                     format!("{} is production on {}: observed only", repo.name, ctx.host)
                 }),

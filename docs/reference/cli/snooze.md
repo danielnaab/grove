@@ -38,7 +38,7 @@ nothing needs you · housekeeping: 2 in 1 repository · 1 hidden (grove inbox --
 
 $ grove inbox beta --all
 runs
-  40c7fd  run.review  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
+  40c7fd  Review run  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
     next: cd ~/src/beta && pot review a1b2 --fetch
     hidden: snoozed until [..], or until it changes
 
@@ -75,7 +75,7 @@ run.stopped 541a0c is not hidden
 $ grove inbox alpha
 ? 10
 runs
-  541a0c  run.stopped  alpha: pot run e5f6 stopped for a grant  sign
+  541a0c  Grant  alpha: pot run e5f6 stopped for a grant  sign
     next: cd ~/src/alpha && pot grant agent
 
 1 needs you: 1 runs

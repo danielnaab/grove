@@ -1,0 +1,24 @@
+grove · testhost · 0 need you · 1 housekeeping · read 0s ago · forge ? · showing hidden
+┌ inbox ───────────────────────────────────────────────────┐┌ Upgrade pin b76a9f ──────────────────────────────────────┐
+│housekeeping                                              ││Upgrade pin · knowledge-base-kit: pattern notebook-kit    │
+│  - (no repository)  1 pin behind                         ││v3.1.0, latest v3.2.0                                     │
+│▸     Upgrade pin  knowledge-base-kit: pattern not…  local││The pin of its provider is at an older commit; its        │
+│                                                          ││provider has released a newer release. Upgrade the pin.   │
+│                                                          ││                                                          │
+│                                                          ││  1  tuteur upgrade -C \                                  │
+│                                                          ││       ~/src/worktrees/knowledge-base-kit/agent-release-no│
+│                                                          ││tes-and-upgrade-guide \                                   │
+│                                                          ││       notebook-kit@v3.2.0                                │
+│                                                          ││  2  cd ~/src/a                                           │
+│                                                          ││     sh -c \                                              │
+│                                                          ││       'echo '\''a quoted phrase that must stay whole'\'' │
+│                                                          ││&& true'                                                  │
+│                                                          ││                                                          │
+│                                                          ││local, runs here (testhost)                               │
+│                                                          ││ends when the fixture changes                             │
+│                                                          ││                                                          │
+│                                                          ││i: details (ids, revs, facts)                             │
+│                                                          ││                                                          │
+└──────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────────┘
+history nothing run yet (grove log)
+⏎ run  . more  i details  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release

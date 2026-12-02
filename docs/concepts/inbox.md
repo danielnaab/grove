@@ -10,6 +10,8 @@ sources:
   - "pot contracts/runs-1.md and doctor-1.md (pot 0.8.0); tuteur release/1 (0.3.1); asst land --plan and its outcome files (assistant f1fc5a1 and later)"
   - "grove 0.3.0 source and transcripts; real output of grove ls/status/rollout/here, pot runs --json, pot doctor --json, tuteur status --json on platform-vm, 2026-12-01"
   - "G2.1 UX pass (potting-shed: task grove-ux-pass and session record 2026-12-01): Daniel decided the inbox gets two tiers, 2026-12-01; real grove inbox on platform-vm, 103 items (§12)"
+  - "G2.1 UX pass, slice 2 (potting-shed: task grove-ux-pass, Decisions 2026-12-01/02): a plain detail pane, a verb per item, item menus drawn from the owning tool's commands, grove --help grouped (§13)"
+  - "pot's docs/reference/pot.md (pot review RUN, --fetch, --discard; pot runs ID): the commands a run's menu offers"
 ---
 
 # The inbox: items, identity and actions (G2 design)
@@ -439,6 +441,45 @@ and the dashboard's `a` show it. It is a rule, not an entry in `hidden.json`.
 **Exit 10 means needs you.** `grove inbox` exits 10 when an item in the needs-you tier is visible; housekeeping
 alone exits 0, so an agent's or a script's check is not set off by a dirty checkout (Daniel, 2026-12-02; this
 narrows Decision 6).
+
+## 13. Verbs, the detail pane and item menus (G2.1, slice 2)
+
+Daniel's first look at 0.5.0 (2026-12-01): an item's "next" was unclear and the content pane hard to read. He took
+the lead's proposals (2026-12-01/02):
+
+- **A verb per item.** The list shows what Enter does (`Push`, `Fast-forward`, `Review run`, `Grant`, `Upgrade
+  pin`, `Switch`, `Prepare release`, `Sign plan`, `Land plan`, `Open PR`, `Open CI`, `Clean up`) where it showed
+  the kind; the class stays as a short tag at the right edge (and becomes a color in slice 3). `grove inbox`,
+  `grove show` and the dashboard say the same verb, and `grove/1` grows a `verb` field. The verb is a function of
+  the kind (`inbox::words::verb`), like the tier.
+- **A plain sentence.** Every item has a `sentence`: what happened and what you would do ("2 commits on main are
+  not on origin/main yet. Push them."), derived from the kind and the facts (`inbox::words::sentence`), so it never
+  says more than grove read.
+- **The detail pane leads with the sentence and the command.** The verb and title, the sentence, then the steps as
+  one bold block, `cd DIR` on a line of its own and the argv after it, broken between words with ` \` when it is
+  long (never inside a quoted word); then the class, where it runs, when it ends, and the alternatives. Ids, revs,
+  SHA-256s and the facts are details, behind `i`. `grove show` prints the lead, then the alternatives and the
+  details: a command is one item in full.
+- **Item menus.** `.` on an item lists Enter's action and the item's `alternatives`: other things to do with it,
+  drawn from the commands of the tool that owns the fact. A producer assigns each its class, exactly as for `next`,
+  so a menu adds no new rule: choosing one is Enter on it (read and local at once, the others a fresh `y`), and
+  `grove do ITEM --alt KEY` is the CLI's form. There is no free-form prompt and no `grove pot …` pass-through.
+
+  | kind | alternatives (key: argv, class) |
+  |---|---|
+  | `run.review` | `show`: `pot review ID` (read); `log`: `pot runs ID` (read); `discard`: `pot review ID --discard` (local) |
+  | `run.stopped` | `log`: `pot runs ID` (read) |
+  | `git.unpushed`, `git.behind` with an upstream | `log`: `git -C PATH log --oneline` of the commits ahead or behind (read) |
+  | `git.dirty` | `status`: `git -C PATH status` (read): a dirty checkout had nothing to run |
+  | `pin.behind` pinned by tuteur | `status`: `tuteur status -C PATH` (read) |
+  | `release.unreleased` | `log`: `git -C PATH log --oneline vX.Y.Z..origin/main` (read) |
+
+  pot has no "accept": taking a fetched run's commits is git's (`git merge pot-ID`), which `pot review --fetch`
+  prints. Pull requests gain Land in this slice's second part.
+- **`grove --help` in sections:** daily (`grove`, `inbox`, `show`, `do`, `log`), look (`ls`, `status`, `forge`,
+  `rollout`, `here`, `open`), hide (`snooze`, `dismiss`, `unhide`) and other (`sync`, `config`). Names unchanged:
+  renames wait for more use. clap lists subcommands under one heading, so the sections are drawn into the help
+  template from each command's own `about`; a test checks that every command is in exactly one section.
 
 ## Decisions (Daniel, 2026-12-01)
 

@@ -5,6 +5,8 @@
 //! |---|---|
 //! | `j` `k`, arrows, `g` `G`, PgUp PgDn | move |
 //! | Enter | run: `read`/`local` at once; a confirm class opens a dialog where only `y` runs; on a housekeeping line, open or close it |
+//! | `.` | the item's menu: Enter's action and its alternatives (`grove do ITEM --alt KEY`); Enter or 1-9 chooses |
+//! | `i` | the details in the detail pane: ids, revs, digests and facts |
 //! | space, → / ← | open / close a repository's housekeeping line |
 //! | `c` | copy the steps as a shell line (OSC 52); the only action on another host's or a manual item |
 //! | `s`, `S` | snooze 1d; snooze for a duration you type |
@@ -52,6 +54,7 @@ pub fn handle(app: &mut App, key: KeyEvent) -> Option<Intent> {
                 None
             }
         }
+        Mode::Menu { item, cursor } => menu(app, *item, cursor, key),
         Mode::Help => None,
         Mode::Filter => {
             match key.code {
@@ -129,7 +132,15 @@ fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
         KeyCode::Left => {
             app.open(false);
         }
-        KeyCode::Char('c' | 's' | 'S' | 'd' | 'u') if on_line(app) => {}
+        KeyCode::Char('c' | 's' | 'S' | 'd' | 'u' | '.') if on_line(app) => {}
+        KeyCode::Char('.') => {
+            let item = app.current()?.clone();
+            app.mode = Mode::Menu {
+                item: Box::new(item),
+                cursor: 0,
+            };
+        }
+        KeyCode::Char('i') => app.details = !app.details,
         KeyCode::Char('c') => return copy(app),
         KeyCode::Char('s') => {
             let item = app.current()?;
@@ -200,12 +211,64 @@ fn on_line(app: &mut App) -> bool {
     true
 }
 
+/// A key in an item's menu: move, choose (Enter, or the entry's number), or close (anything else). Choosing does
+/// what Enter does with that entry: entry 0 is the item's `next`, the others its alternatives.
+fn menu(app: &mut App, item: crate::inbox::Item, cursor: usize, key: KeyEvent) -> Option<Intent> {
+    let entries = 1 + item.alternatives.len();
+    let chosen = match key.code {
+        KeyCode::Char('j') | KeyCode::Down => {
+            app.mode = Mode::Menu {
+                item: Box::new(item),
+                cursor: (cursor + 1).min(entries - 1),
+            };
+            return None;
+        }
+        KeyCode::Char('k') | KeyCode::Up => {
+            app.mode = Mode::Menu {
+                item: Box::new(item),
+                cursor: cursor.saturating_sub(1),
+            };
+            return None;
+        }
+        KeyCode::Enter => cursor,
+        KeyCode::Char(c @ '1'..='9') => {
+            let n = c as usize - '1' as usize;
+            if n >= entries {
+                app.mode = Mode::Menu {
+                    item: Box::new(item),
+                    cursor,
+                };
+                return None;
+            }
+            n
+        }
+        _ => return None,
+    };
+    let item = if chosen == 0 {
+        item
+    } else {
+        let key = item.alternatives[chosen - 1].key;
+        item.choose(key)?
+    };
+    act_on(app, item)
+}
+
 /// Enter: what `grove do` would do with this item at a terminal, from `act`: run at once, ask for a `y`, or say
 /// why not.
 fn enter(app: &mut App) -> Option<Intent> {
     let item = app.current()?.clone();
+    act_on(app, item)
+}
+
+/// What `grove do` would do with this item (or one of its alternatives) at a terminal.
+fn act_on(app: &mut App, item: crate::inbox::Item) -> Option<Intent> {
     if item.next.is_empty() {
-        app.message = Some(format!("{} {}: nothing to run", item.kind, item.short));
+        let more = if item.alternatives.is_empty() {
+            ""
+        } else {
+            " (. shows more)"
+        };
+        app.message = Some(format!("{} {}: nothing to run{more}", item.kind, item.short));
         return None;
     }
     let refused = act::may_run(&item, None).and_then(|()| act::confirm(&item, true, false));

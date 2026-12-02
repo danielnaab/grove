@@ -22,6 +22,7 @@ mod pins;
 mod plans;
 mod release;
 mod runs;
+pub mod words;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -62,10 +63,14 @@ pub struct Item {
     pub short: String,
     pub rev: String,
     pub kind: &'static str,
+    /// What running its `next` does, for people: `Push`, `Grant`, `Review run` (§13).
+    pub verb: &'static str,
     pub group: &'static str,
     /// `needs_you` or `housekeeping`.
     pub tier: &'static str,
     pub title: String,
+    /// What happened and what you would do, in a plain sentence or two (§13).
+    pub sentence: String,
     /// The repository's identity (`host/owner/name` from its forge remote, else `HOST:PATH`), when the item is
     /// about one.
     pub repo: Option<String>,
@@ -79,6 +84,10 @@ pub struct Item {
     pub runs_here: bool,
     pub why_not: Option<String>,
     pub next: Vec<Step>,
+    /// Other things to do with the item, from the commands of the tool that owns it (pot's for a run, git's for a
+    /// checkout): the dashboard's `.` menu, and `grove do ITEM --alt KEY`. Absent when there are none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<Alt>,
     /// What a signing step signs, shown before it runs (and what a landing signs: `tags`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signs: Option<Signs>,
@@ -92,7 +101,68 @@ pub struct Item {
     /// The repository's name, for the housekeeping lines.
     #[serde(skip)]
     pub repo_name: Option<String>,
+    /// The alternative this item stands for, when it is one (`Item::choose`): its `next` is that alternative's.
+    #[serde(skip)]
+    pub chosen: Option<&'static str>,
 }
+
+/// Another thing to do with an item: a key for `grove do ITEM --alt KEY`, a verb for people, and its steps, by the
+/// same rules as `next` (a producer assigns each step's class).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Alt {
+    /// `review`, `log`, `discard`: unique within the item.
+    pub key: &'static str,
+    pub verb: &'static str,
+    /// The highest of the steps' classes.
+    pub class: Class,
+    pub next: Vec<Step>,
+}
+
+impl Alt {
+    pub fn new(key: &'static str, verb: &'static str, next: Vec<Step>) -> Alt {
+        Alt {
+            key,
+            verb,
+            class: step::class_of(&next),
+            next,
+        }
+    }
+}
+
+impl Item {
+    /// The item as its alternative `key` would run it: that alternative's verb, steps and class, with nothing
+    /// signed (an alternative never signs a file). `grove do ITEM --alt KEY` and the dashboard's menu run this, so
+    /// the confirm policy, the header and the log are the same as for `next`. None when the item has no such key.
+    pub fn choose(&self, key: &str) -> Option<Item> {
+        let alt = self.alternatives.iter().find(|a| a.key == key)?;
+        let mut item = self.clone();
+        item.verb = alt.verb;
+        item.next.clone_from(&alt.next);
+        item.class = alt.class;
+        item.signs = None;
+        item.alternatives = Vec::new();
+        item.chosen = Some(alt.key);
+        if item.why_not.as_deref() == Some(MANUAL) && alt.class != Class::Manual {
+            item.why_not = None;
+        } else if item.why_not.is_none() && alt.class == Class::Manual {
+            item.why_not = Some(MANUAL.into());
+        }
+        item.runs_here = item.why_not.is_none();
+        Some(item)
+    }
+
+    /// The keys of its alternatives, for an error that names them.
+    pub fn alt_keys(&self) -> String {
+        self.alternatives
+            .iter()
+            .map(|a| a.key)
+            .collect::<Vec<_>>()
+            .join(", ")
+    }
+}
+
+/// Why a manual step does not run here.
+const MANUAL: &str = "a step is for a person to do";
 
 /// What a producer makes; `collect` adds the handles, class and where it may run.
 pub struct Draft {
@@ -109,6 +179,8 @@ pub struct Draft {
     /// The facts whose change makes the item new.
     pub rev: Value,
     pub next: Vec<Step>,
+    /// Other things to do with it (the dashboard's `.` menu).
+    pub also: Vec<Alt>,
     /// Why no step may run here, when the producer knows (a production repository).
     pub blocked: Option<String>,
     pub signs: Option<Signs>,
@@ -628,7 +700,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
             "it runs on {where_}; grove shows it and never runs it here"
         ))
     } else if class == Class::Manual {
-        Some("a step is for a person to do".to_string())
+        Some(MANUAL.to_string())
     } else {
         d.blocked
     };
@@ -637,8 +709,10 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         rev: digest(d.rev.to_string().as_bytes())[..12].to_string(),
         id,
         kind: d.kind,
+        verb: words::verb(d.kind),
         group: d.group,
         tier: tier_of(d.kind),
+        sentence: words::sentence(d.kind, &d.title, &d.facts),
         title: d.title,
         repo: d.repo,
         at: d.at,
@@ -648,11 +722,13 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         runs_here: why_not.is_none(),
         why_not,
         next: d.next,
+        alternatives: d.also,
         signs: d.signs,
         hidden: None,
         ends_when: d.ends_when,
         folded_into: None,
         repo_name: None,
+        chosen: None,
     }
 }
 
@@ -777,19 +853,65 @@ pub fn signs_lines(ctx: &Context, signs: &Signs) -> Vec<String> {
     lines
 }
 
-/// One item in full, as `grove show` prints it and the dashboard's detail pane shows it: about the item (id, repo,
-/// class and where it runs, steps, what is signed, hidden, when it ends, rev), then its facts with sources and ages.
-pub fn detail(ctx: &Context, item: &Item) -> String {
-    use std::fmt::Write;
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "{}  {}  {}",
-        item.kind,
-        item.short,
-        tilde_text(ctx, &item.title)
-    );
+/// One line of an item's lead (§13), for a view to style: the dashboard's detail pane draws the heading bold and the
+/// steps as a highlighted block; `grove show` prints them as text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Lead {
+    /// `Verb · title`.
+    Heading(String),
+    /// The plain sentence: what happened, and what you would do.
+    Text(String),
+    /// One step, as lines: `cd DIR` on its own line, then the argv (or a manual step's text).
+    Step(Vec<String>),
+    /// What is not the command: its class and where it runs, when it ends, the alternatives.
+    Note(String),
+    Blank,
+}
+
+/// The item's lead: the verb and title, the sentence, each step, then its class and where it runs, when it ends,
+/// and its alternatives. Ids, revs, digests and facts are `details`.
+pub fn lead(ctx: &Context, item: &Item) -> Vec<Lead> {
+    let mut lines = vec![
+        Lead::Heading(format!("{} · {}", item.verb, tilde_text(ctx, &item.title))),
+        Lead::Text(tilde_text(ctx, &item.sentence)),
+        Lead::Blank,
+    ];
+    if item.next.is_empty() {
+        lines.push(Lead::Note("nothing to run".into()));
+    }
+    for step in &item.next {
+        lines.push(Lead::Step(
+            step.lines(|p: &Path| ctx.tilde(p))
+                .into_iter()
+                .map(|l| tilde_text(ctx, &l))
+                .collect(),
+        ));
+    }
+    lines.push(Lead::Blank);
+    let class = match &item.why_not {
+        None if item.next.is_empty() => None,
+        None => Some(format!("{}, runs here ({})", item.class.name(), item.where_)),
+        Some(why) => Some(format!("{}, not here: {why}", item.class.name())),
+    };
+    if let Some(class) = class {
+        lines.push(Lead::Note(class));
+    }
+    if let Some(signs) = &item.signs {
+        lines.push(Lead::Note(format!("signs {}", ctx.tilde(&signs.file))));
+    }
+    if let Some(hidden) = &item.hidden {
+        lines.push(Lead::Note(format!("hidden: {}", hidden.display())));
+    }
+    lines.push(Lead::Note(format!("ends when {}", item.ends_when)));
+    lines
+}
+
+/// The internals behind the lead: kind, handle, id, repository, time, what is signed, rev, then the facts with
+/// their sources and ages.
+pub fn details(ctx: &Context, item: &Item) -> String {
     let mut about = output::Table::default();
+    about.row(["kind", item.kind]);
+    about.row(["short", &item.short]);
     about.row(["id", &tilde_text(ctx, &item.id)]);
     if let Some(repo) = &item.repo {
         about.row(["repo", &tilde_text(ctx, repo)]);
@@ -797,34 +919,16 @@ pub fn detail(ctx: &Context, item: &Item) -> String {
     if let Some(at) = &item.at {
         about.row(["at", at]);
     }
-    let class = match &item.why_not {
-        None if item.next.is_empty() => item.class.name().to_string(),
-        None => format!("{}, runs here ({})", item.class.name(), item.where_),
-        Some(why) => format!("{}, not here: {why}", item.class.name()),
-    };
-    about.row(["class", &class]);
-    if item.next.is_empty() {
-        about.row(["next", "nothing to run"]);
-    }
-    for (n, step) in item.next.iter().enumerate() {
-        let label = if item.next.len() == 1 {
-            "next".to_string()
-        } else {
-            format!("next {}", n + 1)
-        };
-        about.row([label, shown_step(ctx, step)]);
-    }
     if let Some(signs) = &item.signs {
         for (n, line) in signs_lines(ctx, signs).into_iter().enumerate() {
             about.row([if n == 0 { "signs" } else { "" }.to_string(), line]);
         }
     }
-    if let Some(hidden) = &item.hidden {
-        about.row(["hidden".to_string(), hidden.display()]);
+    if let Some(folded) = &item.folded_into {
+        about.row(["folded into", folded]);
     }
-    about.row(["ends when", item.ends_when]);
     about.row(["rev", &item.rev]);
-    out.push_str(&about.render("  "));
+    let mut out = about.render("  ");
     out.push_str("\nfacts\n");
     let mut facts = output::Table::default();
     for (name, fact) in &item.facts {
@@ -835,6 +939,65 @@ pub fn detail(ctx: &Context, item: &Item) -> String {
         facts.row([name.clone(), value, fact.provenance(ctx.now)]);
     }
     out.push_str(&facts.render("  "));
+    out
+}
+
+/// The alternatives, as `grove show` lists them: key, verb, class, and the steps on one line.
+pub fn alternatives_table(ctx: &Context, item: &Item) -> String {
+    let mut table = output::Table::default();
+    for alt in &item.alternatives {
+        let steps: Vec<String> = alt.next.iter().map(|s| shown_step(ctx, s)).collect();
+        table.row([
+            alt.key.to_string(),
+            alt.verb.to_string(),
+            alt.class.name().to_string(),
+            steps.join(" && "),
+        ]);
+    }
+    table.render("  ")
+}
+
+/// The lead as text: the heading, the sentence, the steps indented (numbered when there are several), the notes.
+pub fn lead_text(lines: &[Lead]) -> String {
+    use std::fmt::Write;
+    let steps = lines.iter().filter(|l| matches!(l, Lead::Step(_))).count();
+    let mut out = String::new();
+    let mut n = 0;
+    for line in lines {
+        match line {
+            Lead::Heading(text) | Lead::Text(text) | Lead::Note(text) => {
+                let _ = writeln!(out, "{text}");
+            }
+            Lead::Step(step) => {
+                n += 1;
+                for (i, text) in step.iter().enumerate() {
+                    let number = if steps < 2 {
+                        String::new()
+                    } else if i == 0 {
+                        format!("{n}  ")
+                    } else {
+                        "   ".into()
+                    };
+                    let _ = writeln!(out, "  {number}{text}");
+                }
+            }
+            Lead::Blank => out.push('\n'),
+        }
+    }
+    out
+}
+
+/// One item in full, as `grove show` prints it: the lead (verb and title, the sentence, the command, its class and
+/// where it runs), the alternatives with the `grove do` that runs each, then the details and the facts.
+pub fn detail(ctx: &Context, item: &Item) -> String {
+    use std::fmt::Write;
+    let mut out = lead_text(&lead(ctx, item));
+    if !item.alternatives.is_empty() {
+        let _ = write!(out, "\nalso (grove do {} --alt KEY)\n", item.short);
+        out.push_str(&alternatives_table(ctx, item));
+    }
+    out.push_str("\ndetails\n");
+    out.push_str(&details(ctx, item));
     out
 }
 
@@ -866,9 +1029,11 @@ mod tests {
             short: String::new(),
             rev: String::new(),
             kind: "git.dirty",
+            verb: "See changes",
             group: "repos",
             tier: HOUSEKEEPING,
             title: String::new(),
+            sentence: String::new(),
             repo: None,
             at: None,
             facts: BTreeMap::new(),
@@ -877,11 +1042,13 @@ mod tests {
             runs_here: true,
             why_not: None,
             next: Vec::new(),
+            alternatives: Vec::new(),
             signs: None,
             hidden: None,
             ends_when: "",
             folded_into: None,
             repo_name: None,
+            chosen: None,
         }
     }
 

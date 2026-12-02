@@ -80,8 +80,29 @@ impl Step {
     /// The step as one line for people. A step whose argv names its `cwd` after `-C` is the argv alone;
     /// otherwise `cd CWD && ARGV`. Words are quoted only when the shell would split or expand them.
     pub fn display(&self, tilde: impl Fn(&Path) -> String) -> String {
+        let (cd, words) = self.parts(tilde);
+        match cd {
+            Some(dir) => format!("cd {dir} && {}", words.join(" ")),
+            None => words.join(" "),
+        }
+    }
+
+    /// The step as lines for people: `cd CWD` on a line of its own (unless the argv names its `cwd` after `-C`),
+    /// then the argv; a manual step is its text. The detail pane and `grove show` print a command this way, so a
+    /// long path never pushes the command off the line.
+    pub fn lines(&self, tilde: impl Fn(&Path) -> String) -> Vec<String> {
+        let (cd, words) = self.parts(tilde);
+        cd.map(|dir| format!("cd {dir}"))
+            .into_iter()
+            .chain([words.join(" ")])
+            .collect()
+    }
+
+    /// The directory to `cd` to first (none when the argv names it after `-C`, or for a manual step), and the
+    /// argv's words, quoted for a shell, the `cwd` shown as `tilde` makes it.
+    pub fn parts(&self, tilde: impl Fn(&Path) -> String) -> (Option<String>, Vec<String>) {
         match self {
-            Step::Manual { manual } => manual.clone(),
+            Step::Manual { manual } => (None, vec![manual.clone()]),
             Step::Run { argv, cwd, .. } => {
                 let names_cwd = argv
                     .windows(2)
@@ -96,11 +117,8 @@ impl Step {
                         }
                     })
                     .collect();
-                if names_cwd {
-                    words.join(" ")
-                } else {
-                    format!("cd {} && {}", quote(&tilde(cwd)), words.join(" "))
-                }
+                let cd = (!names_cwd).then(|| quote(&tilde(cwd)));
+                (cd, words)
             }
         }
     }
@@ -145,6 +163,9 @@ mod tests {
         );
         assert_eq!(shown(&odd), r"cd ~/'my dir' && sh -c 'echo it'\''s'");
         assert_eq!(shown(&Step::manual("ask the lead")), "ask the lead");
+        let tilde = |p: &Path| p.display().to_string().replace("/home/u", "~");
+        assert_eq!(pot.lines(tilde), ["cd ~/src/beta", "pot review a1b2 --fetch"]);
+        assert_eq!(git.lines(tilde), ["git -C ~/src/beta push"]);
     }
 
     #[test]

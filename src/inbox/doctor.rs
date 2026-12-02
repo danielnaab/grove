@@ -88,6 +88,7 @@ fn drafts(ctx: &Context, name: &str, pot: &HostPot, host: Option<&String>) -> Ve
                 rev: json!({ "check": mark.check, "text": mark.text }),
                 facts,
                 next: vec![Step::manual(next)],
+                also: Vec::new(),
                 blocked: None,
                 signs: None,
                 ends_when: "pot doctor no longer marks the row",

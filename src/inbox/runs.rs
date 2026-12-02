@@ -11,7 +11,7 @@ use std::path::Path;
 
 use serde_json::json;
 
-use super::{Draft, repo_identity};
+use super::{Alt, Draft, repo_identity};
 use crate::commands::Setup;
 use crate::context::Context;
 use crate::sources::{Run, Sources, State};
@@ -124,6 +124,29 @@ fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
             &path,
             Class::Read,
         )],
+        // pot's own commands for a run in review (pot.md, `pot review`, `pot runs`): its record and commits, its
+        // log, and dropping its clone. Taking the commits is git's, once fetched (`git merge pot-ID`).
+        also: vec![
+            Alt::new(
+                "show",
+                "Show run",
+                vec![Step::run(["pot", "review", &run.id], &path, Class::Read)],
+            ),
+            Alt::new(
+                "log",
+                "Run log",
+                vec![Step::run(["pot", "runs", &run.id], &path, Class::Read)],
+            ),
+            Alt::new(
+                "discard",
+                "Discard run",
+                vec![Step::run(
+                    ["pot", "review", &run.id, "--discard"],
+                    &path,
+                    Class::Local,
+                )],
+            ),
+        ],
         blocked: None,
         signs: None,
         ends_when: "the run is fetched or discarded",
@@ -168,6 +191,11 @@ fn stopped(
         rev: json!({ "wanted": stop.wanted }),
         facts,
         next: vec![grant_step(stop.fix.as_deref(), &run.id, &path)],
+        also: vec![Alt::new(
+            "log",
+            "Run log",
+            vec![Step::run(["pot", "runs", &run.id], &path, Class::Read)],
+        )],
         blocked: None,
         signs: None,
         ends_when: "a grant covers it, or a newer run of the workspace starts",

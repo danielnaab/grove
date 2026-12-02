@@ -1,21 +1,21 @@
 grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago · showing hidden
-┌ inbox ─────────────────────────────────────────────────────────────┐┌ plan.sign bd0f65 ──────────────────────────────────────────────────┐
-│release                                                             ││plan.sign  bd0f65  plan 2026-12-01-tool-0.3.0: unsigned, expires    │
-│▸ plan     plan 2026-12-01-tool-0.3.0: unsigned, expires 209…   sign││2099-01-01                                                          │
-│runs                                                                ││  id         plan:2026-12-01-tool-0.3.0                             │
-│  run      beta: pot run a1b2 in review, 2 commits (1 unsign…   read││  class      sign, runs here (testhost)                             │
-│hosts                                                               ││  next 1     cd ~/records/landing/2026-12 && ssh-keygen -Y sign -f  │
-│  host     mac: ~/.workstation activated 1a2b3c, … elsewhere    host││~/keys/person.pub -n landing-plan 2026-12-01-tool-0.3.0.md          │
-│housekeeping                                                        ││  next 2     cd ~/records/landing/2026-12 && asst land --plan       │
-│  + alpha  1 unpushed                                               ││2026-12-01-tool-0.3.0.md --dry-run --sign-tags --json               │
-│  + gamma  1 dirty                                                  ││  signs      ~/records/landing/2026-12/2026-12-01-tool-0.3.0.md     │
-│                                                                    ││             sha256                                                 │
-│                                                                    ││d7264978d7264978d7264978d7264978d7264978d7264978d7264978d7264978,   │
-│                                                                    ││the plan at HEAD                                                    │
-│                                                                    ││             namespace landing-plan, key ~/keys/person.pub          │
-│                                                                    ││             merge tool#5 main -> 6847c9b35aff                      │
-│                                                                    ││  ends when  the fixture changes                                    │
-│                                                                    ││  rev        0123456789ab                                           │
+┌ inbox ─────────────────────────────────────────────────────────────┐┌ Sign plan bd0f65 ──────────────────────────────────────────────────┐
+│release                                                             ││Sign plan · plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01│
+│▸ Sign plan   plan 2026-12-01-tool-0.3.0: unsigned, expires …   sign││A landing plan is not signed yet. Read its entries, then sign it.   │
+│runs                                                                ││                                                                    │
+│  Review run  beta: pot run a1b2 in review, 2 commits (1 uns…   read││  1  cd ~/records/landing/2026-12                                   │
+│hosts                                                               ││     ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan \      │
+│  Switch      mac: ~/.workstation activated 1a2b3… elsewhere    host││       2026-12-01-tool-0.3.0.md                                     │
+│housekeeping                                                        ││  2  cd ~/records/landing/2026-12                                   │
+│  + alpha  1 unpushed                                               ││     asst land --plan 2026-12-01-tool-0.3.0.md --dry-run \          │
+│  + gamma  1 dirty                                                  ││       --sign-tags --json                                           │
+│                                                                    ││                                                                    │
+│                                                                    ││sign, runs here (testhost)                                          │
+│                                                                    ││signs ~/records/landing/2026-12/2026-12-01-tool-0.3.0.md            │
+│                                                                    ││ends when the fixture changes                                       │
+│                                                                    ││                                                                    │
+│                                                                    ││i: details (ids, revs, facts)                                       │
+│                                                                    ││                                                                    │
 └────────────────────────────────────────────────────────────────────┘└────────────────────────────────────────────────────────────────────┘
 ┌ history (grove log) ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │WHEN                  ITEM    CLASS  CONFIRMED  EXIT  STEP                                                                                │
@@ -27,4 +27,4 @@ grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │                                                                                                                                          │
 │                                                                                                                                          │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
-⏎ run  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit
+⏎ run  . more  i details  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh

@@ -790,17 +790,22 @@ fn an_agents_pull_request_lands_as_a_fast_forward_pinned_to_its_head() {
     assert_ne!(remote_main(&fw), sha);
 
     // At a terminal (script(1) gives grove one), a y lands it: the remote's main is the head shown.
-    let Some(script) = ["/usr/bin/script", "/bin/script"]
-        .into_iter()
-        .map(std::path::PathBuf::from)
+    // Skipped where script(1) is missing or cannot open a pty (the Nix build's sandbox).
+    let script = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join("script"))
         .find(|p| p.is_file())
-        .or_else(|| {
-            std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-                .map(|d| d.join("script"))
-                .find(|p| p.is_file())
-        })
-    else {
-        eprintln!("no script(1): the landing itself is not run");
+        .filter(|script| {
+            std::process::Command::new(script)
+                .args(["-qec", "true", "/dev/null"])
+                .env("SHELL", common::which("sh"))
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        });
+    let Some(script) = script else {
+        eprintln!("skipped: no working script(1), so the landing itself is not run");
         return;
     };
     let mut child = std::process::Command::new(script)
@@ -811,6 +816,7 @@ fn an_agents_pull_request_lands_as_a_fast_forward_pinned_to_its_head() {
         ])
         .env_clear()
         .envs(fw.world.env())
+        .env("SHELL", common::which("sh"))
         .current_dir(&fw.world.home)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -821,7 +827,14 @@ fn an_agents_pull_request_lands_as_a_fast_forward_pinned_to_its_head() {
         use std::io::Write;
         let mut stdin = child.stdin.take().unwrap();
         std::thread::sleep(Duration::from_millis(1500));
-        stdin.write_all(b"y\n").unwrap();
+        if stdin.write_all(b"y\n").is_err() {
+            let out = child.wait_with_output().unwrap();
+            eprintln!(
+                "skipped: script(1) ended early: {}",
+                String::from_utf8_lossy(&out.stdout)
+            );
+            return;
+        }
         std::thread::sleep(Duration::from_millis(3000));
     }
     let out = child.wait_with_output().unwrap();

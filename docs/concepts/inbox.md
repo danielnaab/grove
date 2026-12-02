@@ -526,7 +526,8 @@ steps as tuteur prints them. grove never calls a forge's write API.
   (never a token: there is none), so the dashboard's cached reads show it too. It ends when the command prints a
   token.
 - **The release version** counts from the latest signed release (the one the title names), never the highest
-  version tag: tuteur's history holds graft's `v2.x` tags under its own `v0.4.1`, and grove proposed `2.22.0`.
+  version tag, and only the newest (first) `CHANGELOG.md` section can name it: tuteur's history holds graft's
+  `v2.x` tags, and its changelog graft's sections, below its own `v0.4.1`, and grove proposed `2.22.0`.
 
 
 ## Decisions (Daniel, 2026-12-01)

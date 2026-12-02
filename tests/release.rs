@@ -86,6 +86,26 @@ fn old_unsigned_tags_above_the_latest_release_do_not_set_the_version() {
     assert_eq!(kit_item["facts"]["version"]["value"]["version"], "1.1.2");
 }
 
+/// tuteur's CHANGELOG.md keeps graft's sections (v2.22.0, never tagged in tuteur) below its own: only the newest
+/// section, the first in the file, can name the version (found on platform-vm, 2026-12-02: grove proposed 2.22.0).
+#[test]
+fn an_old_changelog_section_below_the_newest_does_not_set_the_version() {
+    let world = World::estate();
+    let seed = world.root.join("seed-kit");
+    world.git(&world.root, &["clone", "-q", "remotes/kit.git", "seed-kit"]);
+    std::fs::write(
+        seed.join("CHANGELOG.md"),
+        "# Changelog\n\n## v1.1.0 - 2026-11-30\n\n- kit\n\n## v2.22.0 - 2026-11-21\n\n- from the tool before it\n",
+    )
+    .unwrap();
+    world.git(&seed, &["add", "CHANGELOG.md"]);
+    world.git(&seed, &["commit", "-q", "-m", "kit: changelog"]);
+    world.git(&seed, &["push", "-q", "origin", "main"]);
+    world.git(&world.src("kit"), &["fetch", "-q", "origin"]);
+    let kit = item(&world).unwrap();
+    assert_eq!(kit["facts"]["version"]["value"]["version"], "1.1.1");
+}
+
 #[test]
 fn a_changelog_section_names_the_version() {
     let world = World::estate();

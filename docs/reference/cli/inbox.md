@@ -39,10 +39,10 @@ A `release.unreleased` item's facts are the release conventions (a `CHANGELOG.md
 `vX.Y.Z` tags, pot's `release.json`) and tuteur's check of the latest release: `latest`, `verified` (release/1),
 `unreleased` (commits and `origin/main`), `conventions` (whether `CHANGELOG.md` at the latest tag has its section,
 `vX.Y.Z` tags that are not signed, the version file `release.json` names), `prepared` (remote `agent/release-X.Y.Z`
-branches above the latest release: one at or below it is a left-over, and `agent/release-verify` is no version) and `version`: the newest `CHANGELOG.md` section at `origin/main` above the latest release, else the patch after the
-latest release; a version already tagged is passed over (tags never move). It counts from the latest **signed**
+branches above the latest release: one at or below it is a left-over, and `agent/release-verify` is no version) and `version`: the newest (first) `CHANGELOG.md` section at `origin/main` when it is above the latest release, else the
+patch after the latest release; a version already tagged is passed over (tags never move). It counts from the latest **signed**
 release, the one the title names ("since v1.1.0"), never from the highest version tag: tuteur's history holds
-graft's `v2.x` tags under its own `v0.4`, and an unsigned `v1.2.0` is no release. An open landing plan
+graft's `v2.x` tags and changelog sections below its own `v0.4`, and an unsigned `v1.2.0` is no release. An open landing plan
 that names the repository ends the item: the plan's items carry it from there.
 
 Every item has:

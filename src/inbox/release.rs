@@ -11,8 +11,8 @@
 //!   not signed (not releases), and the version file `release.json` names at `origin/main`.
 //! - `prepared`: remote `agent/release-X.Y.Z` branches above the latest release (one at or below it is a left-over;
 //!   `agent/release-verify`, whose name is no version, is other work).
-//! - `version`: what `{version}` is: the newest `CHANGELOG.md` section at `origin/main` above the latest release
-//!   and not already tagged, else the next patch after the latest release that is not already tagged (tags never
+//! - `version`: what `{version}` is: the newest (first) `CHANGELOG.md` section at `origin/main`, when it is above
+//!   the latest release and not already tagged, else the next patch after the latest release that is not already tagged (tags never
 //!   move). Never the highest version tag: tuteur's history holds graft's v2.x tags under its own v0.4.
 //!
 //! The next step is `release.prepare` from grove.toml (Decision 3), class `push`, in the checkout. Without it, or
@@ -261,10 +261,12 @@ fn conventions(path: &std::path::Path, tag: &str, main: &str) -> Result<Conventi
     let (version, version_from) = changelog_main
         .as_deref()
         .and_then(|text| {
+            // The newest section is the first in the file; older ones below it (graft's, in tuteur's file) never
+            // name the next version.
             changelog_versions(text)
                 .into_iter()
+                .next()
                 .filter(|v| *v > latest_version && !taken.contains(v))
-                .max()
         })
         .map_or_else(
             || {

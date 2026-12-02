@@ -125,6 +125,35 @@ pub fn question(ctx: &Context, item: &Item) -> String {
     question
 }
 
+/// Re-derive the inbox and check that `shown` may run as the person saw it: still in the inbox, with the same rev,
+/// steps and signed file, and nothing forbids it here (inside a pot run, another host's, manual, production). The
+/// dashboard calls it after its key, and after the `y` of a confirm class; `grove do --rev` is the CLI's form. The
+/// forges are read from the cache, as the dashboard showed them.
+pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal> {
+    if std::env::var_os("POT_POLICY").is_some() {
+        return Err((
+            "grove is inside a pot run (POT_POLICY is set): grove runs nothing there".into(),
+            Some("run grove on the host, outside pot".into()),
+        ));
+    }
+    let inbox = crate::inbox::derive(ctx, crate::inbox::ForgeMode::Cached)
+        .map_err(|e| (e.message, e.try_.or(e.fix)))?;
+    let Some(item) = inbox.items.into_iter().find(|i| i.id == shown.id) else {
+        return Err((
+            format!("{} is no longer in the inbox (it may have ended)", shown.short),
+            Some("grove inbox".into()),
+        ));
+    };
+    may_run(&item, Some(&shown.rev))?;
+    if item.next != shown.next || item.signs != shown.signs {
+        return Err((
+            "its steps changed since they were shown".into(),
+            Some(format!("grove show {}", item.short)),
+        ));
+    }
+    Ok(item)
+}
+
 /// Which front end started an action, for the log's `via`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Via {

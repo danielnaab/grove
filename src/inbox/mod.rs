@@ -36,7 +36,6 @@ use crate::context::Context;
 use crate::error::{Error, Result};
 use crate::fact::Fact;
 use crate::output;
-use crate::sources::State;
 use crate::step::{self, Class, Step};
 
 /// Groups, in the order the inbox shows them.
@@ -208,6 +207,53 @@ pub struct Inbox {
 }
 
 impl Inbox {
+    /// An inbox of these items, counted, as `collect` makes it (for the dashboard's tests).
+    pub fn new(ctx: &Context, items: Vec<Item>, sources: Sources, forge_at: Option<SystemTime>) -> Inbox {
+        Inbox {
+            host: ctx.host.clone(),
+            observed_at: crate::observe::Time(ctx.now),
+            hidden: HiddenCount::of(&items),
+            summary: Summary::of(&ctx.host, &items),
+            items,
+            sources,
+            forge_at,
+        }
+    }
+
+    /// `? SOURCE: why` for each source that could not be read, as `grove inbox` prints them under its list. No
+    /// `release.plans` and no `[forges]` are choices, not unknowns; no pot is said once, by `runs`.
+    pub fn source_notes(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        for (what, state) in [
+            ("git", &self.sources.git),
+            ("runs", &self.sources.pot),
+            ("pins", &self.sources.tuteur),
+            ("hosts", &self.sources.hosts),
+            ("doctor", &self.sources.doctor),
+            ("landing", &self.sources.landing),
+            ("forge", &self.sources.forge),
+        ] {
+            let chosen = match (what, state) {
+                ("landing", State::Absent(_)) => true,
+                ("forge", State::Absent(d)) => d.starts_with("no [forges]"),
+                _ => false,
+            };
+            if chosen {
+                continue;
+            }
+            if what == "doctor"
+                && matches!(self.sources.pot, State::Absent(_))
+                && matches!(state, State::Absent(_))
+            {
+                continue;
+            }
+            if let State::Absent(detail) | State::Failed(detail) = state {
+                notes.push(format!("? {what}: {detail}"));
+            }
+        }
+        notes
+    }
+
     /// Keep only the items `keep` accepts (an address's), and count them again. Handles stay as derived from
     /// the whole inbox.
     pub fn retain(&mut self, keep: impl Fn(&Item) -> bool) {
@@ -260,6 +306,22 @@ impl Inbox {
             .try_("grove inbox")),
         }
     }
+}
+
+pub use crate::forge::read::Mode as ForgeMode;
+pub use crate::sources::State;
+
+/// Load the setup (grove.toml at HEAD, the repositories) and derive the inbox, reading the forges as `forge` says.
+pub fn derive(ctx: &Context, forge: ForgeMode) -> Result<Inbox> {
+    let setup = Setup::load(ctx)?;
+    collect_with(ctx, &setup, forge)
+}
+
+/// Refresh the forges' cache now (`ForgeMode::Refresh`) or when stale (`ForgeMode::Auto`), for the dashboard's
+/// background thread: the forge source's state.
+pub fn refresh_forges(ctx: &Context, mode: ForgeMode) -> Result<State> {
+    let setup = Setup::load(ctx)?;
+    Ok(forge::refresh(ctx, &setup, mode))
 }
 
 /// Derive the inbox from this host's facts: git, pot's runs, pins, hosts, landing plans and releases, and the

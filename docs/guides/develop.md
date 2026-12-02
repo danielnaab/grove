@@ -12,7 +12,8 @@ sources:
 nix develop          # cargo, rustc, clippy, rustfmt, cargo-deny
 cargo test           # transcripts and integration tests
 cargo test --no-default-features   # the CLI alone, without the dashboard (ratatui, crossterm)
-nix flake check      # the gate: build, clippy (pedantic, deny warnings), fmt, cargo-deny, tests
+nix flake check      # the gate: build, clippy (pedantic, deny warnings), fmt, cargo-deny, tests; the same
+                     # clippy and tests again with --no-default-features (the CLI alone)
 ```
 
 ## Behavior first

@@ -82,6 +82,24 @@
             };
 
             grove-test = craneLib.cargoTest (commonArgs // { inherit cargoArtifacts; });
+
+            # The CLI alone, without the dashboard's `tui` feature (ratatui, crossterm): it must build, pass clippy
+            # and pass every transcript on its own.
+            grove-cli-clippy = craneLib.cargoClippy (
+              commonArgs
+              // {
+                inherit cargoArtifacts;
+                cargoExtraArgs = "--locked --no-default-features";
+                cargoClippyExtraArgs = "--all-targets -- --deny warnings";
+              }
+            );
+            grove-cli-test = craneLib.cargoTest (
+              commonArgs
+              // {
+                inherit cargoArtifacts;
+                cargoExtraArgs = "--locked --no-default-features";
+              }
+            );
           };
 
           devShell = craneLib.devShell {

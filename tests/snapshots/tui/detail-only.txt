@@ -1,0 +1,24 @@
+grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago · detail only (z)
+┌ Sign plan bd0f65 ────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│Sign plan · plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01                                                  │
+│A landing plan is not signed yet. Read its entries, then sign it.                                                     │
+│                                                                                                                      │
+│  1  cd ~/records/landing/2026-12                                                                                     │
+│     ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan 2026-12-01-tool-0.3.0.md                                 │
+│  2  cd ~/records/landing/2026-12                                                                                     │
+│     asst land --plan 2026-12-01-tool-0.3.0.md --dry-run --sign-tags --json                                           │
+│                                                                                                                      │
+│sign, runs here (testhost)                                                                                            │
+│signs ~/records/landing/2026-12/2026-12-01-tool-0.3.0.md                                                              │
+│ends when the fixture changes                                                                                         │
+│                                                                                                                      │
+│i: details (ids, revs, facts)                                                                                         │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+└──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
+Sign plan · plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01
+⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R r

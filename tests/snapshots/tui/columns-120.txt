@@ -1,0 +1,34 @@
+grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
+┌ inbox ───────────────────────────────────────────────────────────────┐┌ Open PR 67d974 ──────────────────────────────┐
+│release                                                               ││Open PR · homelab #25: docs(monarch): plan a  │
+│  Sign     plan 2026-12-01-tool-0.3.0: unsigned, expires 2099…    sign││read-only importer for the ledger and wire it │
+│runs                                                                  ││into the nightly job (yours, CI success)      │
+│  Review   beta              a1b2    in review, 2 commits (1 …    read││Pull request #25 is yours; CI is success. Open│
+│hosts                                                                 ││it to review.                                 │
+│  Switch                     mac     ~/.workstatio…  elsewhere    host││                                              │
+│forge                                                                 ││  cd ~/src/homelab                            │
+│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a re…    read││  grove open . --pr 25                        │
+│  Open   ◆ knowledge-base-…  #112  • Add a lint for dangling …    read││                                              │
+│  Open   ? grove             #7    ✗ Review the column layout     read││read, runs here (testhost)                    │
+│  Open     beta              main  ✗ failed: build, test          read││ends when the fixture changes                 │
+│housekeeping                                                          ││                                              │
+│  + alpha  1 unpushed                                                 ││i: details (ids, revs, facts)                 │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+└──────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────┘
+history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
+Open PR · homelab #25: docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours,…
+⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R r

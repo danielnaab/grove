@@ -22,6 +22,7 @@ mod land;
 mod pins;
 mod plans;
 mod release;
+pub mod row;
 mod runs;
 pub mod words;
 

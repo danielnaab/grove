@@ -3,15 +3,21 @@
 //!
 //! ```text
 //! grove · HOST · N need you · M housekeeping (H hidden) · read 3s ago · forge 4m ago
-//! ┌ inbox ───────────────────────────┐┌ KIND SHORT ─────────────────────────┐
-//! │ GROUP                            ││ what `grove show` prints            │
-//! │ ▸ kind  title          …  class  ││                                     │
-//! │ housekeeping                     ││                                     │
-//! │ + repo  2 behind · 1 dirty       ││                                     │
-//! └──────────────────────────────────┘└─────────────────────────────────────┘
+//! ┌ inbox ─────────────────────────────────────┐┌ VERB SHORT ───────────────┐
+//! │ GROUP                                      ││ what `grove show` prints  │
+//! │ ▸ Word  ● repo  #ref  ✓ title …     class  ││                           │
+//! │ housekeeping                               ││                           │
+//! │ + repo  2 behind · 1 dirty                 ││                           │
+//! └────────────────────────────────────────────┘└───────────────────────────┘
 //! history: the newest actions from the log, on one line (`h`: a pane, as `grove log`)
+//! the selected row's full title, uncut
 //! keys, or what just happened
 //! ```
+//!
+//! The list's rows are columns (§16): the verb's short form, whose a pull request is, the repository, the
+//! reference, the CI mark, the title (cut with `…`) and the class tag. `z` shares the main area 60/40, 75/25 or
+//! gives it all to the detail pane; below `NARROW` columns the detail pane goes under the list, and a narrow list
+//! drops the class tag, then the whose column, then the reference, to keep `MIN_TITLE` characters of the title.
 //!
 //! Colors by role (§15): the theme's paints (`[theme]`, by default the terminal's 16 ANSI colors). With color off
 //! (`NO_COLOR`) the plain look draws only bold, reverse and dim, and the text is the same, so it reads in any
@@ -26,14 +32,15 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
-use super::app::{App, Mode, Row};
+use super::app::{App, Mode, Row, Split};
 use crate::context::Context;
+use crate::inbox::row::{self as cells, Cells, Who};
 use crate::inbox::{self, HOUSEKEEPING, Housekeeping, Item, NEEDS_YOU, State};
 use crate::log::Action;
 use crate::step::Class;
 use crate::theme::{self, Paint, Theme};
 
-const KEYS: &str = "⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit";
+const KEYS: &str = "⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  z layout  r refresh  ? help  q quit";
 
 const HELP: &[&str] = &[
     "j k ↑ ↓ g G   move",
@@ -54,8 +61,15 @@ const HELP: &[&str] = &[
     "/             filter by text; ⏎ keeps it, Esc clears it",
     "R             only the release group",
     "h             the history as a pane (grove log)",
+    "z             layout: list 60/40, list 75/25, the detail pane alone",
+    "              (below 120 columns the detail pane is under the list)",
     "r             refresh now, the forges too (else every 10s, forges every 5m)",
     "q, Ctrl-C     quit",
+    "",
+    "",
+    "rows          Word  whose  repo  ref  CI  title  class; whose is ● yours,",
+    "              ◆ an agent's, ? asks your review; CI is ✓ ✗ • (pending) or ·.",
+    "              The line above the keys has the selected row's full title.",
     "",
     "mouse         click selects (a line opens or closes); double click is ⏎;",
     "              the wheel scrolls the pane under it; a key bar key is that",
@@ -174,29 +188,59 @@ fn color(color: theme::Color) -> Color {
 /// Where each part of the screen is, for drawing and for the mouse.
 pub struct Areas {
     pub title: Rect,
+    /// Empty when the detail pane has the main area alone (`z`).
     pub list: Rect,
     pub detail: Rect,
     pub history: Rect,
+    /// The selected row's full title.
+    pub status: Rect,
     pub footer: Rect,
 }
+
+/// Below this many columns the detail pane goes under the list, not beside it.
+pub const NARROW: u16 = 120;
+
+/// The fewest characters of a title a row keeps before it drops columns (§16).
+pub const MIN_TITLE: usize = 20;
 
 impl Areas {
     pub fn of(app: &App, screen: Rect) -> Areas {
         let history_rows = if app.history_open { 10 } else { 1 };
-        let [title, main, history, footer] = Layout::vertical([
+        let [title, main, history, status, footer] = Layout::vertical([
             Constraint::Length(1),
             Constraint::Min(3),
             Constraint::Length(history_rows),
             Constraint::Length(1),
+            Constraint::Length(1),
         ])
         .areas(screen);
-        let [list, detail] =
-            Layout::horizontal([Constraint::Percentage(50), Constraint::Percentage(50)]).areas(main);
+        let (list, detail) = if app.split == Split::Detail {
+            (
+                Rect {
+                    width: 0,
+                    height: 0,
+                    ..main
+                },
+                main,
+            )
+        } else {
+            let share = [
+                Constraint::Percentage(app.split.list_percent()),
+                Constraint::Fill(1),
+            ];
+            let [list, detail] = if screen.width < NARROW {
+                Layout::vertical(share).areas(main)
+            } else {
+                Layout::horizontal(share).areas(main)
+            };
+            (list, detail)
+        };
         Areas {
             title,
             list,
             detail,
             history,
+            status,
             footer,
         }
     }
@@ -207,9 +251,15 @@ pub fn draw(frame: &mut Frame, app: &App, now: SystemTime) {
     let look = Look::of(app);
     let areas = Areas::of(app, frame.area());
     frame.render_widget(Paragraph::new(title_line(app, &look, now)), areas.title);
-    draw_list(frame, app, &look, areas.list);
+    if !areas.list.is_empty() {
+        draw_list(frame, app, &look, areas.list);
+    }
     draw_detail(frame, app, &look, areas.detail);
     draw_history(frame, app, &look, areas.history);
+    frame.render_widget(
+        Paragraph::new(status_line(app, &look, areas.status.width)),
+        areas.status,
+    );
     frame.render_widget(Paragraph::new(footer_line(app, &look)), areas.footer);
     match &app.mode {
         Mode::Confirm(item) => draw_confirm(frame, app, &look, item),
@@ -267,6 +317,9 @@ fn title_parts(app: &App, now: SystemTime) -> Vec<(String, bool)> {
     parts.push((app.read_age(now), true));
     if let Some(forge) = forge_age(app, now) {
         parts.push((forge, true));
+    }
+    if app.split != Split::Balanced {
+        parts.push((format!("{} (z)", app.split.name()), false));
     }
     if app.show_hidden {
         parts.push(("showing hidden".into(), false));
@@ -349,15 +402,15 @@ fn list_lines(
     };
     let ctx = &snapshot.ctx;
     let rows = app.rows();
-    // The verb column is as wide as the longest verb listed.
-    let verbs = rows
+    let listed: Vec<(&Item, Cells, bool)> = rows
         .iter()
         .filter_map(|r| match r {
-            Row::Item { item, .. } => Some(item.verb.chars().count()),
+            Row::Item { item, under } => Some((*item, cells::cells(ctx, item), under.is_some())),
             Row::Group { .. } => None,
         })
-        .max()
-        .unwrap_or(0);
+        .collect();
+    let columns = Columns::of(&listed, width);
+    let mut listed = listed.into_iter();
     let current = app.current_row().map(|r| r.key());
     let mut selected = None;
     let mut group = None;
@@ -382,10 +435,12 @@ fn list_lines(
                     chosen,
                     marked: app.marked.contains(&item.id),
                     under: under.is_some(),
-                    verbs,
                     width,
                 };
-                let line = item_row(ctx, look, item, &shape);
+                let cells = listed
+                    .next()
+                    .map_or_else(|| cells::cells(ctx, item), |(_, c, _)| c);
+                let line = item_row(ctx, look, item, &cells, &columns, &shape);
                 if chosen {
                     line.style(look.selection)
                 } else if item.hidden.is_some() {
@@ -430,26 +485,79 @@ fn list_lines(
     (lines, keys, selected)
 }
 
-/// How an item's row is laid out.
+/// How an item's row is placed.
 struct Shape {
     chosen: bool,
     marked: bool,
     under: bool,
-    verbs: usize,
     width: usize,
 }
 
-/// `▸ Verb         title …            elsewhere  class`, fitted to `width`; indented under a housekeeping line. The
-/// verb says what Enter does; the class stays as a short tag at the right edge, in its class's color, and a pull
-/// request's CI state in its role's.
-fn item_row(ctx: &Context, look: &Look, item: &Item, shape: &Shape) -> Line<'static> {
-    let pointer = match (shape.chosen, shape.marked) {
-        (true, true) => "▸*",
-        (true, false) => "▸ ",
-        (false, true) => " *",
-        (false, false) => "  ",
-    };
-    let indent = if shape.under { "    " } else { "" };
+/// The widest a repository's name is shown, and a reference; longer ones are cut with `…`.
+const REPO: usize = 16;
+const REFERENCE: usize = 14;
+
+/// The list's columns, as wide as their widest cell (up to `REPO` and `REFERENCE`), and which are shown: a column
+/// no row fills is left out, and a narrow pane drops the class tag, then the whose column, then the reference (then
+/// cuts the repository to 8) to keep `MIN_TITLE` characters for the title.
+struct Columns {
+    word: usize,
+    who: bool,
+    repo: usize,
+    reference: usize,
+    ci: bool,
+    /// The class tag at the right edge (6 wide); 0 when dropped. A row's `elsewhere` and `hidden` take from its
+    /// own title.
+    right: usize,
+}
+
+impl Columns {
+    fn of(rows: &[(&Item, Cells, bool)], width: usize) -> Columns {
+        let widest = |f: &dyn Fn(&Cells) -> usize| rows.iter().map(|(_, c, _)| f(c)).max().unwrap_or(0);
+        let mut columns = Columns {
+            word: widest(&|c| c.word.chars().count()),
+            who: rows.iter().any(|(_, c, _)| c.who.is_some()),
+            repo: widest(&|c| c.repo.chars().count()).min(REPO),
+            reference: widest(&|c| c.reference.chars().count()).min(REFERENCE),
+            ci: rows.iter().any(|(_, c, _)| c.ci.is_some()),
+            right: 6,
+        };
+        let indent = if rows.iter().any(|(_, _, under)| *under) {
+            4
+        } else {
+            0
+        };
+        while columns.fixed(indent) + MIN_TITLE > width {
+            if columns.right > 0 {
+                columns.right = 0;
+            } else if columns.who {
+                columns.who = false;
+            } else if columns.reference > 0 {
+                columns.reference = 0;
+            } else if columns.repo > 8 {
+                columns.repo = 8;
+            } else {
+                break;
+            }
+        }
+        columns
+    }
+
+    /// The width of everything but the title, for a row indented `indent`.
+    fn fixed(&self, indent: usize) -> usize {
+        let some = |w: usize, gap: usize| if w > 0 { w + gap } else { 0 };
+        2 + indent
+            + self.word
+            + if self.who { 3 } else { 2 }
+            + some(self.repo, 2)
+            + some(self.reference, 2)
+            + if self.ci { 2 } else { 0 }
+            + some(self.right, 2)
+    }
+}
+
+/// The right edge of an item's row: `elsewhere`, `hidden`, and the class as a short tag.
+fn right_text(ctx: &Context, item: &Item) -> String {
     let mut right = String::new();
     if item.where_ != ctx.host {
         right.push_str("elsewhere  ");
@@ -457,38 +565,134 @@ fn item_row(ctx: &Context, look: &Look, item: &Item, shape: &Shape) -> Line<'sta
     if item.hidden.is_some() {
         right.push_str("hidden  ");
     }
-    let class = item.class.name();
-    let _ = write!(right, "{class:>6}");
-    let head = format!("{pointer}{indent}{:<verbs$}  ", item.verb, verbs = shape.verbs);
-    let mark = inbox::ci_mark(item);
-    let left = format!("{head}{}", inbox::list_title(ctx, item));
-    let text = fit(&left, &right, shape.width);
-    // The fitted text ends with the class name (unless the pane is too narrow for it).
-    let (body, tag) = match text.strip_suffix(class) {
-        Some(body) => (body.to_string(), class),
-        None => (text.clone(), ""),
+    let _ = write!(right, "{:>6}", item.class.name());
+    right
+}
+
+/// `text` in `width` characters: cut with `…` when longer, padded with spaces when shorter.
+fn cell(text: &str, width: usize) -> String {
+    let cut = cut(text, width);
+    let pad = width.saturating_sub(cut.chars().count());
+    format!("{cut}{}", " ".repeat(pad))
+}
+
+/// `text`, cut with `…` to at most `width` characters.
+fn cut(text: &str, width: usize) -> String {
+    if text.chars().count() <= width {
+        return text.to_string();
+    }
+    if width == 0 {
+        return String::new();
+    }
+    let mut cut: String = text.chars().take(width - 1).collect();
+    cut.push('…');
+    cut
+}
+
+/// `▸ Open    ◆ alpha  #4  ✓ an agent's change …  push`: the columns (§16), indented under a housekeeping line (a
+/// row with no repository, reference or CI mark has its title start in the repository's column);
+/// the title takes what is left and is cut with `…`; the class tag at the right edge in its class's color; the
+/// whose mark in the accent, the reference dim, the CI mark in its role.
+fn item_row(
+    ctx: &Context,
+    look: &Look,
+    item: &Item,
+    cells: &Cells,
+    columns: &Columns,
+    shape: &Shape,
+) -> Line<'static> {
+    let pointer = match (shape.chosen, shape.marked) {
+        (true, true) => "▸*",
+        (true, false) => "▸ ",
+        (false, true) => " *",
+        (false, false) => "  ",
     };
-    // The CI mark, in its role, right after the verb column (when the pane is wide enough to show it).
-    let mut spans = Vec::new();
-    let body = match mark.map(|m| (m, format!("{head}{}", m.glyph()))) {
-        Some((mark, marked)) if body.starts_with(&marked) => {
-            spans.push(Span::raw(head.clone()));
-            let style = match mark {
-                inbox::CiMark::Success => look.ok,
-                inbox::CiMark::Failure => look.failure,
-                inbox::CiMark::Pending => look.warning,
-                inbox::CiMark::Unknown => look.dim,
-            };
-            spans.push(Span::styled(mark.glyph(), style));
-            body[marked.len()..].to_string()
+    let indent = if shape.under { "    " } else { "" };
+    let mut spans = vec![Span::raw(format!(
+        "{pointer}{indent}{} ",
+        cell(cells.word, columns.word)
+    ))];
+    if columns.who {
+        spans.push(Span::styled(cells.who.map_or(" ", Who::glyph), look.accent));
+    }
+    spans.push(Span::raw(" "));
+    // A row about no repository and no reference (a plan, say) has its title span both columns.
+    let spans_both = cells.repo.is_empty() && cells.reference.is_empty() && cells.ci.is_none();
+    if columns.repo > 0 && !spans_both {
+        spans.push(Span::raw(format!("{}  ", cell(&cells.repo, columns.repo))));
+    }
+    if columns.reference > 0 && !spans_both {
+        spans.push(Span::styled(cell(&cells.reference, columns.reference), look.dim));
+        spans.push(Span::raw("  "));
+    }
+    if columns.ci && !spans_both {
+        match cells.ci {
+            Some(mark) => spans.push(Span::styled(mark.glyph(), ci_style(look, mark))),
+            None => spans.push(Span::raw(" ")),
         }
-        _ => body,
+        spans.push(Span::raw(" "));
+    }
+    let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
+    let right = if columns.right > 0 {
+        right_text(ctx, item)
+    } else {
+        String::new()
     };
-    spans.extend(highlight(&body, &ci_marks(look)));
-    if !tag.is_empty() {
-        spans.push(Span::styled(tag.to_string(), look.class(item.class)));
+    let gap = if right.is_empty() { 0 } else { 2 };
+    let room = shape.width.saturating_sub(used + gap + right.chars().count());
+    let title = cut(&cells.title, room);
+    let pad = shape
+        .width
+        .saturating_sub(used + title.chars().count() + right.chars().count());
+    spans.extend(highlight(&title, &ci_marks(look)));
+    spans.push(Span::raw(" ".repeat(pad)));
+    if !right.is_empty() {
+        let class = item.class.name();
+        let flags = &right[..right.len() - class.len()];
+        spans.push(Span::raw(flags.to_string()));
+        spans.push(Span::styled(class.to_string(), look.class(item.class)));
     }
     Line::from(spans)
+}
+
+/// A CI mark's role.
+fn ci_style(look: &Look, mark: inbox::CiMark) -> Style {
+    match mark {
+        inbox::CiMark::Success => look.ok,
+        inbox::CiMark::Failure => look.failure,
+        inbox::CiMark::Pending => look.warning,
+        inbox::CiMark::Unknown => look.dim,
+    }
+}
+
+/// The line above the key bar: the selected row's full title, uncut by the list's columns (cut only by the screen):
+/// `Open PR · homelab #25: docs(monarch): … (yours, CI success)`, or a housekeeping line's repository and summary.
+fn status_line(app: &App, look: &Look, width: u16) -> Line<'static> {
+    let width = usize::from(width);
+    match (app.current_row(), app.ctx()) {
+        (Some(Row::Item { item, .. }), Some(ctx)) => {
+            let verb = format!("{} · ", item.verb);
+            let rest = cut(
+                &inbox::tilde_text(ctx, &item.title),
+                width.saturating_sub(verb.chars().count()),
+            );
+            let mut spans = vec![Span::styled(verb, bold())];
+            spans.extend(highlight(&rest, &ci_marks(look)));
+            Line::from(spans)
+        }
+        (Some(Row::Group { line, .. }), Some(ctx)) => {
+            let mut text = format!(
+                "housekeeping · {}  {}",
+                inbox::tilde_text(ctx, &line.name),
+                line.summary
+            );
+            if let Some(repo) = &line.repo {
+                let _ = write!(text, "  ({})", inbox::tilde_text(ctx, repo));
+            }
+            Line::styled(cut(&text, width), look.dim)
+        }
+        _ => Line::default(),
+    }
 }
 
 /// The CI states a title can say, and their roles.

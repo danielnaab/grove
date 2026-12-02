@@ -1,30 +1,30 @@
 grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
-┌ inbox ─────────────────────────────────────────────────────────────┐┌ Review run 40c7fd ─────────────────────────────────────────────────┐
-│release                                                             ││Review run · beta: pot run a1b2 in review, 2 commits (1 unsigned)   │
-│  Sign plan   plan 2026-12-01-tool-0.3.0: unsigned, expires …   sign││pot run a1b2 ended with 2 commits waiting for review. Fetch them    │
-│runs                                                                ││into your checkout to look at them (pot review).                    │
-│▸ Review run  beta: pot run a1b2 in review, 2 commits (1 uns…   read││                                                                    │
-│hosts                                                               ││  cd ~/src/beta                                                     │
-│  Switch      mac: ~/.workstation activated 1a2b3… elsewhere    host││  pot review a1b2 --fetch                                           │
-│housekeeping                                                        ││                                                                    │
-│  + alpha  1 unpushed                                               ││read, runs here (testhost)                                          │
-│                                                                    ││ends when the fixture changes                                       │
-│                                                                    ││also (.): Show run · Run log · Discard run                          │
-│                                                                    ││                                                                    │
-│                                                                    ││details (i hides them)                                              │
-│                                                                    ││  kind   run.review                                                 │
-│                                                                    ││  short  40c7fd                                                     │
-│                                                                    ││  id     run:testhost:a1b2:2026-11-20T09:00:00                      │
-│                                                                    ││  rev    0123456789ab                                               │
-│                                                                    ││                                                                    │
-│                                                                    ││facts                                                               │
-│                                                                    ││  commits  total 2, unsigned 1                                      │
-│                                                                    ││fixture, now                                                        │
-│                                                                    ││  run      a1b2                                                     │
-│                                                                    ││fixture, now                                                        │
-│                                                                    ││  state    beta: pot run a1b2 in review, 2 commits (1 unsigned)     │
-│                                                                    ││fixture, now                                                        │
-│                                                                    ││                                                                    │
-└────────────────────────────────────────────────────────────────────┘└────────────────────────────────────────────────────────────────────┘
+┌ inbox ───────────────────────────────────────────────────────────────────────────┐┌ Review run 40c7fd ───────────────────────────────────┐
+│release                                                                           ││Review run · beta: pot run a1b2 in review, 2 commits  │
+│  Sign    plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01            sign││(1 unsigned)                                          │
+│runs                                                                              ││pot run a1b2 ended with 2 commits waiting for review. │
+│▸ Review  beta  a1b2  in review, 2 commits (1 unsigned)                       read││Fetch them into your checkout to look at them (pot    │
+│hosts                                                                             ││review).                                              │
+│  Switch        mac   ~/.workstation activated 1a2b3c, HEAD 4d…  elsewhere    host││                                                      │
+│housekeeping                                                                      ││  cd ~/src/beta                                       │
+│  + alpha  1 unpushed                                                             ││  pot review a1b2 --fetch                             │
+│                                                                                  ││                                                      │
+│                                                                                  ││read, runs here (testhost)                            │
+│                                                                                  ││ends when the fixture changes                         │
+│                                                                                  ││also (.): Show run · Run log · Discard run            │
+│                                                                                  ││                                                      │
+│                                                                                  ││details (i hides them)                                │
+│                                                                                  ││  kind   run.review                                   │
+│                                                                                  ││  short  40c7fd                                       │
+│                                                                                  ││  id     run:testhost:a1b2:2026-11-20T09:00:00        │
+│                                                                                  ││  rev    0123456789ab                                 │
+│                                                                                  ││                                                      │
+│                                                                                  ││facts                                                 │
+│                                                                                  ││  commits  total 2, unsigned 1                        │
+│                                                                                  ││          fixture, now                                │
+│                                                                                  ││  run      a1b2                                       │
+│                                                                                  ││          fixture, now                                │
+└──────────────────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r
+Review run · beta: pot run a1b2 in review, 2 commits (1 unsigned)
+⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  z

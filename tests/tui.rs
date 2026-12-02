@@ -1149,12 +1149,12 @@ fn roles_take_the_terminals_ansi_colors_by_default() {
     );
 
     // The selected row: reversed, the marker kept; its class tag in its color.
-    let selected = cell(&buffer, "Sign plan   plan", "▸");
+    let selected = cell(&buffer, "Sign    plan 2026", "▸");
     assert!(selected.modifier.contains(Modifier::REVERSED));
-    assert_eq!(cell(&buffer, "Sign plan   plan", "sign│").fg, Color::Magenta);
-    assert_eq!(cell(&buffer, "Review run  beta", "read│").fg, Color::Blue);
+    assert_eq!(cell(&buffer, "Sign    plan 2026", "sign│").fg, Color::Magenta);
+    assert_eq!(cell(&buffer, "Review  beta", "read│").fg, Color::Blue);
     assert_eq!(theme_default_manual(), Color::Cyan);
-    assert_eq!(cell(&buffer, "Switch      mac", "host│").fg, Color::Yellow);
+    assert_eq!(cell(&buffer, "Switch        mac", "host│").fg, Color::Yellow);
     // Housekeeping lines are dim.
     assert!(cell(&buffer, "+ alpha", "alpha").modifier.contains(Modifier::DIM));
 
@@ -1192,13 +1192,13 @@ fn ci_states_are_colored() {
         actions: Vec::new(),
     }));
     let buffer = draw(&app, 160, 20);
-    assert_eq!(cell(&buffer, "Open CI", "CI failure").fg, Color::Red);
-    assert_eq!(cell(&buffer, "#5", "CI success").fg, Color::Green);
-    // A one-character mark before the title says CI even when the title is cut.
-    assert_eq!(cell(&buffer, "Open CI", "✗ beta").fg, Color::Red);
-    assert_eq!(cell(&buffer, "#5", "✓ alpha").fg, Color::Green);
+    // A one-character mark in its own column says CI even when the title is cut.
+    assert_eq!(cell(&buffer, "failed: build", "✗ failed").fg, Color::Red);
+    assert_eq!(cell(&buffer, "#5", "✓ an agent").fg, Color::Green);
+    // In the status line, the full title says it in words, in color.
+    assert_eq!(cell(&buffer, "Open PR · alpha #5", "CI success").fg, Color::Green);
     let narrow = draw(&app, 60, 20);
-    assert_eq!(cell(&narrow, "Open PR  ✓", "✓").fg, Color::Green);
+    assert_eq!(cell(&narrow, "#5", "✓").fg, Color::Green);
 }
 
 /// The CI mark of a pull request, by its CI state: ✓ success, ✗ failure, • pending, a dim · when none or unknown.
@@ -1240,15 +1240,15 @@ fn pull_requests_carry_a_ci_mark() {
         actions: Vec::new(),
     }));
     let buffer = draw(&app, 160, 20);
-    assert_eq!(cell(&buffer, "alpha #2", "✗ alpha").fg, Color::Red);
-    assert_eq!(cell(&buffer, "alpha #3", "• alpha").fg, Color::Yellow);
+    assert_eq!(cell(&buffer, "#2  ", "✗ an agent").fg, Color::Red);
+    assert_eq!(cell(&buffer, "#3  ", "• an agent").fg, Color::Yellow);
     assert!(
-        cell(&buffer, "alpha #4", "· alpha")
+        cell(&buffer, "#4  ", "· an agent")
             .modifier
             .contains(Modifier::DIM)
     );
     assert!(
-        cell(&buffer, "alpha #6", "· alpha")
+        cell(&buffer, "#6  ", "· an agent")
             .modifier
             .contains(Modifier::DIM)
     );
@@ -1272,10 +1272,10 @@ fn a_theme_paints_roles_with_hex_colors() {
         Color::Rgb(0x8e, 0xc0, 0x7c)
     );
     assert_eq!(
-        cell(&buffer, "Sign plan   plan", "sign│").fg,
+        cell(&buffer, "Sign    plan 2026", "sign│").fg,
         Color::Rgb(0xfe, 0x80, 0x19)
     );
-    let selected = cell(&buffer, "Sign plan   plan", "▸");
+    let selected = cell(&buffer, "Sign    plan 2026", "▸");
     assert_eq!(selected.bg, Color::Rgb(0x3c, 0x38, 0x36));
     assert!(!selected.modifier.contains(Modifier::REVERSED));
     assert_eq!(cell(&buffer, "history", "✓").fg, Color::LightGreen);
@@ -1303,7 +1303,7 @@ fn no_color_draws_no_color() {
         }
     }
     assert!(
-        cell(&buffer, "Sign plan   plan", "▸")
+        cell(&buffer, "Sign    plan 2026", "▸")
             .modifier
             .contains(Modifier::REVERSED)
     );
@@ -1359,7 +1359,7 @@ fn spot(app: &App, on_row: &str, text: &str) -> (u16, u16) {
 fn a_click_selects_a_row_or_opens_a_line() {
     let mut app = app();
     let t = std::time::Instant::now();
-    let at = spot(&app, "Review run", "beta");
+    let at = spot(&app, "Review  beta", "beta");
     assert!(click(&mut app, at, t).is_none());
     assert_eq!(app.current().unwrap().kind, "run.review");
 
@@ -1388,7 +1388,7 @@ fn a_click_selects_a_row_or_opens_a_line() {
 fn a_double_click_is_enter() {
     let mut app = app();
     let t = std::time::Instant::now();
-    let at = spot(&app, "Review run", "beta");
+    let at = spot(&app, "Review  beta", "beta");
     assert!(click(&mut app, at, t).is_none());
     let ran = click(&mut app, at, t + Duration::from_millis(200));
     assert!(
@@ -1411,7 +1411,7 @@ fn a_double_click_is_enter() {
     let mut app = self::app();
     app.expanded
         .insert("housekeeping:git.example.org/daniel/alpha".into());
-    let push = spot(&app, "Push ", "alpha main");
+    let push = spot(&app, "Push ", "2 commits not pushed");
     click(&mut app, push, t);
     assert!(click(&mut app, push, t + Duration::from_millis(200)).is_none());
     assert!(matches!(app.mode, Mode::Confirm(_)));
@@ -1437,7 +1437,7 @@ fn the_wheel_scrolls_the_pane_under_it() {
     use crossterm::event::MouseEventKind;
     let mut app = app();
     let t = std::time::Instant::now();
-    let list = spot(&app, "Review run", "beta");
+    let list = spot(&app, "Review  beta", "beta");
     grove::tui::mouse::handle(&mut app, mouse(MouseEventKind::ScrollDown, list), AREA, t);
     assert_eq!(app.current().unwrap().kind, "run.review");
     grove::tui::mouse::handle(&mut app, mouse(MouseEventKind::ScrollUp, list), AREA, t);
@@ -1467,7 +1467,7 @@ fn the_wheel_scrolls_the_pane_under_it() {
     }
     let end = render(&app, 200, 16);
     let bottom = end.lines().position(|l| l.contains("i: details")).expect(&end);
-    assert_eq!(bottom, 12, "{end}"); // the last row inside the pane
+    assert_eq!(bottom, 11, "{end}"); // the last row inside the pane
     // Another selection starts at the top.
     app.step(1);
     assert!(render(&app, 200, 16).contains("│Review run · beta"));
@@ -1531,5 +1531,294 @@ fn theme_default_manual() -> ratatui::style::Color {
         actions: Vec::new(),
     }));
     let buffer = draw(&app, 140, 20);
-    cell(&buffer, "Add token", "manual│").fg
+    cell(&buffer, "Token", "manual│").fg
+}
+
+// The list's columns, the layouts `z` cycles, and the status line (inbox note §16).
+
+/// A pull request as the forge adapter makes it: a title that repeats its facts, and the `pull` fact.
+fn forge_pull(repo: &str, number: u64, title: &str, who: &str, ci: &str) -> Item {
+    let path = PathBuf::from(format!("/home/u/src/{repo}"));
+    let why = match who {
+        "review" => "review requested",
+        "mine" => "yours",
+        _ => "an agent's",
+    };
+    let mut pr = with_facts(
+        item(
+            &format!("pr:git.example.org/daniel/{repo}#{number}"),
+            "forge.pr",
+            "forge",
+            &format!("{repo} #{number}: {title} ({why}, CI {ci})"),
+            vec![Step::run(
+                ["grove", "open", ".", "--pr", &number.to_string()],
+                &path,
+                Class::Read,
+            )],
+        ),
+        &[(
+            "pull",
+            json!({"number": number, "title": title, "mine": who == "mine", "agent": who == "agent",
+                   "review_requested": who == "review", "ci": {"state": ci}}),
+        )],
+    );
+    pr.repo = Some(format!("git.example.org/daniel/{repo}"));
+    pr
+}
+
+/// The fixture inbox with pull requests whose titles are long, and a red branch.
+fn columns_app() -> App {
+    let mut items = items();
+    items.push(forge_pull(
+        "homelab",
+        25,
+        "docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job",
+        "mine",
+        "success",
+    ));
+    items.push(forge_pull(
+        "knowledge-base-kit",
+        112,
+        "Add a lint for dangling wiki links",
+        "agent",
+        "pending",
+    ));
+    items.push(forge_pull(
+        "grove",
+        7,
+        "Review the column layout",
+        "review",
+        "failure",
+    ));
+    let mut red = with_facts(
+        item(
+            "forge:git.example.org/daniel/beta@main",
+            "forge.ci",
+            "forge",
+            "beta main: CI failure (build, test)",
+            vec![Step::run(
+                ["grove", "open", ".", "--ci"],
+                Path::new("/home/u/src/beta"),
+                Class::Read,
+            )],
+        ),
+        &[(
+            "ci",
+            json!({"branch": "main", "failing": [{"name": "build", "state": "failure"}, {"name": "test", "state": "failure"}]}),
+        )],
+    );
+    red.repo = Some("git.example.org/daniel/beta".into());
+    items.push(red);
+    let mut ctx = ctx();
+    ctx.now = now() - Duration::from_secs(3);
+    let inbox = Inbox::new(&ctx, items, sources(), Some(now() - Duration::from_secs(240)));
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        ctx,
+        inbox,
+        actions: actions(),
+    }));
+    app
+}
+
+/// Select the item whose title contains `text`.
+fn select_title(app: &mut App, text: &str) {
+    app.jump(false);
+    for _ in 0..30 {
+        if app.current().is_some_and(|i| i.title.contains(text)) {
+            return;
+        }
+        app.step(1);
+    }
+    panic!("no visible item titled {text}");
+}
+
+/// Each row is columns: the verb's short form, whose it is, the repository, the reference, the CI mark, the title
+/// without the facts the columns say (cut with `…`), the class tag. Narrower panes drop the tag, then the whose
+/// column, then the reference; below 120 columns the detail pane is under the list.
+#[test]
+fn rows_are_columns_at_170_120_and_80() {
+    let mut app = columns_app();
+    select_title(&mut app, "homelab #25");
+    snapshot("columns-170", &render(&app, 170, 34));
+    snapshot("columns-120", &render(&app, 120, 34));
+    snapshot("columns-80", &render(&app, 80, 34));
+
+    let ctx = ctx();
+    let item = app.current().unwrap();
+    assert_eq!(
+        grove::inbox::row::cells(&ctx, item),
+        grove::inbox::row::Cells {
+            word: "Open",
+            who: Some(grove::inbox::row::Who::Yours),
+            repo: "homelab".into(),
+            reference: "#25".into(),
+            ci: Some(grove::inbox::CiMark::Success),
+            title: "docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job"
+                .into(),
+        }
+    );
+    let wide = render(&app, 170, 34);
+    assert!(
+        wide.contains("│▸ Open   ● homelab           #25   ✓ docs(monarch)"),
+        "{wide}"
+    );
+    assert!(wide.contains("◆ knowledge-base-…  #112  • Add a lint"), "{wide}");
+    assert!(
+        wide.contains("? grove             #7    ✗ Review the column layout"),
+        "{wide}"
+    );
+    assert!(
+        wide.contains("Open     beta              main  ✗ failed: build, test"),
+        "{wide}"
+    );
+    // At 120 columns the list and the detail pane are side by side; below, the detail pane is under the list.
+    assert!(render(&app, 120, 34).contains("┐┌"));
+    let narrow = render(&app, 80, 34);
+    assert!(!narrow.contains("┐┌"), "side by side at 80:\n{narrow}");
+    assert!(
+        narrow.contains("│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a read-only …    read│"),
+        "{narrow}"
+    );
+    // Narrower still, the class tag goes first, then the whose column, then the reference, so the title keeps
+    // 20 characters.
+    let rows = |width: u16| {
+        render(&app, width, 34)
+            .lines()
+            .find(|l| l.contains("docs(monarch)"))
+            .unwrap()
+            .to_string()
+    };
+    assert_eq!(
+        rows(70),
+        "│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a …    read│"
+    );
+    assert_eq!(
+        rows(66),
+        "│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a read…│"
+    );
+    assert_eq!(
+        rows(58),
+        "│▸ Open    homelab           #25   ✓ docs(monarch): plan…│"
+    );
+    assert_eq!(rows(54), "│▸ Open    homelab           ✓ docs(monarch): plan a…│");
+    assert_eq!(rows(50), "│▸ Open    homelab   ✓ docs(monarch): plan a rea…│");
+}
+
+/// The line above the key bar has the selected row's full title, whatever the list cut.
+#[test]
+fn the_status_line_has_the_full_title() {
+    let mut app = columns_app();
+    select_title(&mut app, "homelab #25");
+    let screen = render(&app, 140, 30);
+    let status = screen.lines().nth(28).unwrap();
+    assert_eq!(
+        status,
+        "Open PR · homelab #25: docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours, CI success)"
+    );
+    // On a housekeeping line: its repository and summary.
+    app.jump(true);
+    let screen = render(&app, 140, 30);
+    assert_eq!(
+        screen.lines().nth(28).unwrap(),
+        "housekeeping · alpha  1 unpushed  (git.example.org/daniel/alpha)"
+    );
+}
+
+/// `z` cycles the layout: the list 60/40 (the default), 75/25, the detail pane alone, and back. The title says
+/// which when it is not the default.
+#[test]
+fn z_cycles_the_layout() {
+    use grove::tui::app::Split;
+    let mut app = columns_app();
+    let border = |screen: &str| {
+        screen
+            .lines()
+            .nth(1)
+            .unwrap()
+            .find("┐┌")
+            .map(|b| screen.lines().nth(1).unwrap()[..b].chars().count())
+    };
+    assert_eq!(app.split, Split::Balanced);
+    assert_eq!(border(&render(&app, 200, 30)), Some(119));
+    press(&mut app, KeyCode::Char('z'));
+    assert_eq!(app.split, Split::Wide);
+    let wide = render(&app, 200, 30);
+    assert_eq!(border(&wide), Some(149));
+    assert!(
+        wide.lines().next().unwrap().contains("· list 75/25 (z)"),
+        "{wide}"
+    );
+    press(&mut app, KeyCode::Char('z'));
+    assert_eq!(app.split, Split::Detail);
+    let detail = render(&app, 200, 30);
+    assert!(!detail.contains("inbox"), "{detail}");
+    assert!(
+        detail.lines().next().unwrap().contains("· detail only (z)"),
+        "{detail}"
+    );
+    snapshot("detail-only", &render(&app, 120, 24));
+    // The keys still move the selection; the detail pane and the status line follow it.
+    app.jump(false);
+    press(&mut app, KeyCode::Char('j'));
+    let moved = render(&app, 200, 30);
+    assert!(moved.contains("┌ Review run"), "{moved}");
+    assert!(moved.contains("\nReview run · beta: pot run a1b2"), "{moved}");
+    press(&mut app, KeyCode::Char('z'));
+    assert_eq!(app.split, Split::Balanced);
+}
+
+/// A click on a row selects that row in every layout and at every width; with the detail pane alone a click on it
+/// selects nothing, and the key bar's `z` brings the list back.
+#[test]
+fn clicks_find_their_rows_in_every_layout() {
+    use crossterm::event::{MouseButton, MouseEventKind};
+    use grove::tui::app::Split;
+    let t = std::time::Instant::now();
+    for width in [200, 120, 100, 80] {
+        for split in [Split::Balanced, Split::Wide] {
+            let mut app = columns_app();
+            app.split = split;
+            let screen = ratatui::layout::Rect { width, ..AREA };
+            for (text, title) in [
+                ("knowledge", "knowledge-base-kit #112"),
+                ("Review the", "grove #7"),
+                ("+ alpha", ""),
+                ("beta  ", "beta: pot run"),
+            ] {
+                let at = find(&draw(&app, width, AREA.height), text, text.trim());
+                grove::tui::mouse::handle(
+                    &mut app,
+                    mouse(MouseEventKind::Down(MouseButton::Left), at),
+                    screen,
+                    t,
+                );
+                if title.is_empty() {
+                    assert!(
+                        app.current_row()
+                            .is_some_and(|r| r.key().starts_with("housekeeping:")),
+                        "{width} {split:?}: {text}"
+                    );
+                    app.expanded.clear();
+                } else {
+                    assert!(
+                        app.current().is_some_and(|i| i.title.contains(title)),
+                        "{width} {split:?}: {text} selected {:?}",
+                        app.current().map(|i| &i.title)
+                    );
+                }
+                app.last_click = None;
+            }
+        }
+    }
+    // The detail pane alone: a click on it selects nothing; the wheel scrolls it; the key bar works.
+    let mut app = columns_app();
+    app.split = Split::Detail;
+    let before = app.current_row().map(|r| r.key());
+    let at = find(&draw(&app, 200, 30), "A landing plan", "A landing plan");
+    click(&mut app, at, t);
+    assert_eq!(app.current_row().map(|r| r.key()), before);
+    let z = spot(&app, "⏎ run", "z layout");
+    click(&mut app, z, t + Duration::from_secs(1));
+    assert_eq!(app.split, Split::Balanced);
 }

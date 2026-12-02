@@ -2,7 +2,31 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
-## Unreleased
+## 0.6.0
+
+G2.1 UX pass, slice 2: verbs, a plain detail pane, item menus, Land (design: `docs/concepts/inbox.md` §13, §14).
+
+- Every item has a **verb** (Push, Fast-forward, Review run, Grant, Land, Open PR, Prepare release, …) in place of
+  its kind in the dashboard and `grove inbox`; the class stays as a tag. `--json` adds `verb` and `sentence`.
+- The **detail pane** and `grove show` lead with the verb, one plain sentence and the command (`cd DIR` on its own
+  line, long commands broken between words); ids, revs, digests and facts sit behind `i` (dashboard) or under
+  `details` (`grove show`).
+- **Item menus:** `.` lists the owning tool's other commands for the item (a pot run: `pot review`, `pot runs`,
+  `pot review --discard`; a pin: `tuteur status`; a branch: `git log`); `grove do ITEM --alt KEY` from the CLI.
+- **Land** on a pull request that is yours or an agent's: `git fetch`, then `git push REMOTE SHA:refs/heads/BASE`
+  (class `push`, a fresh `y`), pinned to the head grove read; the forge marks the PR merged when its commit reaches
+  the base. It is Enter's action only when CI is green at that head, it is a fast-forward and it touches no
+  authority path (from the local diff); otherwise it is in the `.` menu, and a head that is not a fast-forward gets
+  none. `m` marks several pull requests to land after one `y`. grove still calls no forge write API.
+- **Land and tag** on an `agent/release-X.Y.Z` pull request: after Land, `tuteur release check` (tuteur ≥ 0.4.2)
+  and the steps it publishes (`release-check/1`): `git tag -s`, `git tag -v`, `git push` of the tag, `tuteur
+  release verify`. The tag is signed with the person key when a security key (`sk-ssh-ed25519`) is in the ssh
+  agent, else git's signing key, and the confirm dialog says which.
+- **`forge.credential`**: a forge whose credential command is missing or fails gets a needs-you item with the token
+  page, its scopes and a save command that never echoes the token; it ends when the credential works.
+- `grove --help` lists the commands in sections: daily, look, hide, other.
+- Fixed: `release.unreleased` counts the next version from the latest signed release and only the newest
+  `CHANGELOG.md` section names it (tuteur's item proposed 2.22.0 from graft-era tags and an old section).
 
 G2.1 UX pass, slice 1: the inbox has two tiers (design: `docs/concepts/inbox.md` §12).
 

@@ -58,7 +58,7 @@ Options:
   -V, --version  Print version
 
 $ grove --version
-grove 0.3.0
+grove 0.4.0
 
 ```
 

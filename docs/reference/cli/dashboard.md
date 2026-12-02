@@ -71,8 +71,10 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
 
 - **Color**, by role and sparingly, in the terminal's own 16 ANSI colors unless grove.toml's
   [`[theme]`](../config.md#theme) says otherwise: the title's `grove` and the group headings in the accent (cyan);
-  each class tag in its class's color (read and local blue, push and host yellow, sign and merge magenta); a pull
-  request's `CI failure` red, `CI success` green, `CI pending` yellow; ✓ green and ✗ red in the history;
+  each class tag in its class's color (read and local blue, push and host yellow, sign and merge magenta, manual
+  cyan); a CI mark before each pull request's title, so CI shows even when the title is cut: ✓ green, ✗ red, •
+  yellow (pending), a dim · without CI (a red branch's `forge.ci` row has ✗ too); in titles, `CI failure` red, `CI
+  success` green, `CI pending` yellow; ✓ green and ✗ red in the history;
   housekeeping lines, hidden items, ages and hints dim; the selected row reversed. With `NO_COLOR` (any non-empty
   value) or `TERM=dumb` there is no color at all: the same text, with bold headings, dim hints and the selected
   row reversed and marked `▸`.

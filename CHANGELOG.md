@@ -20,6 +20,10 @@ G2.1 UX pass, slice 3: color and the mouse (design: `docs/concepts/inbox.md` §1
   typed `y` answers it), a click on a housekeeping line opens or closes it, the wheel moves the list's selection or
   scrolls the detail pane, and a click on a key in the key bar is that key. Option-drag (iTerm2) or Shift-drag
   still selects text. Mouse capture is released with the rest of the terminal on every way out.
+- Pull request rows show a **CI mark** before the title, so CI is visible when the title is cut: ✓ success, ✗
+  failure, • pending, · none or unknown (red-branch `forge.ci` rows: ✗); colored in the dashboard, plain in `grove
+  inbox`. JSON unchanged.
+- `class.manual` defaults to cyan (it was plain).
 - No new dependency (crossterm and ratatui cover color and the mouse).
 
 ## 0.6.0

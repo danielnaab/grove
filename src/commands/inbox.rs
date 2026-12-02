@@ -155,7 +155,7 @@ fn item_row(ctx: &Context, item: &Item) -> [String; 4] {
     [
         item.short.clone(),
         item.verb.to_string(),
-        inbox::tilde_text(ctx, &item.title),
+        inbox::list_title(ctx, item),
         item.class.name().to_string(),
     ]
 }

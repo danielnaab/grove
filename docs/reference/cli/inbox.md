@@ -35,6 +35,9 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `forge.ci` | forge facts | default branch whose CI is red | `grove open . --ci` in the checkout (read) |
 | `forge.credential` | the forge's credential command | forge whose credential command is not configured, not on `PATH`, or fails | how to make a read token and save it without echoing it (manual) |
 
+In the list, a `forge.pr` title starts with its CI as one character: `✓` success, `✗` failure, `•` pending, `·` none
+or unknown; a `forge.ci` title starts with `✗`.
+
 A `release.unreleased` item's facts are the release conventions (a `CHANGELOG.md` section per tag, signed
 `vX.Y.Z` tags, pot's `release.json`) and tuteur's check of the latest release: `latest`, `verified` (release/1),
 `unreleased` (commits and `origin/main`), `conventions` (whether `CHANGELOG.md` at the latest tag has its section,

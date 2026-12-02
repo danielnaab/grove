@@ -49,6 +49,59 @@ pub const NEEDS_YOU: &str = "needs_you";
 /// line per repository.
 pub const HOUSEKEEPING: &str = "housekeeping";
 
+/// A pull request's or a branch's CI, as one character before the title (`docs/concepts/inbox.md` §15), so it shows
+/// even when the title is cut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CiMark {
+    Success,
+    Failure,
+    Pending,
+    /// No CI, or grove could not read it.
+    Unknown,
+}
+
+impl CiMark {
+    pub fn glyph(self) -> &'static str {
+        match self {
+            CiMark::Success => "✓",
+            CiMark::Failure => "✗",
+            CiMark::Pending => "•",
+            CiMark::Unknown => "·",
+        }
+    }
+}
+
+/// The CI mark of a `forge.pr` (from its `pull` fact's CI state) or a `forge.ci` (red, always); none for other kinds.
+pub fn ci_mark(item: &Item) -> Option<CiMark> {
+    match item.kind {
+        "forge.ci" => Some(CiMark::Failure),
+        "forge.pr" => {
+            let state = item
+                .facts
+                .get("pull")
+                .and_then(|f| f.value.as_ref().ok())
+                .and_then(|v| v.pointer("/ci/state"))
+                .and_then(serde_json::Value::as_str);
+            Some(match state {
+                Some("success") => CiMark::Success,
+                Some("failure") => CiMark::Failure,
+                Some("pending") => CiMark::Pending,
+                _ => CiMark::Unknown,
+            })
+        }
+        _ => None,
+    }
+}
+
+/// The title as lists show it: `~` for the home directory, after the CI mark when the item has one.
+pub fn list_title(ctx: &Context, item: &Item) -> String {
+    let title = tilde_text(ctx, &item.title);
+    match ci_mark(item) {
+        Some(mark) => format!("{} {title}", mark.glyph()),
+        None => title,
+    }
+}
+
 /// An item kind's tier (`docs/concepts/inbox.md` §12).
 pub fn tier_of(kind: &str) -> &'static str {
     if kind.starts_with("git.") || kind == "pin.behind" {

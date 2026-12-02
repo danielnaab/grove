@@ -65,7 +65,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("class.sign", "magenta"),
     ("class.merge", "magenta bold"),
     ("class.host", "yellow"),
-    ("class.manual", "plain"),
+    ("class.manual", "cyan"),
 ];
 
 /// A color: one of the terminal's 16, its default, or an exact one.

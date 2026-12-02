@@ -36,8 +36,8 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 A `release.unreleased` item's facts are the release conventions (a `CHANGELOG.md` section per tag, signed
 `vX.Y.Z` tags, pot's `release.json`) and tuteur's check of the latest release: `latest`, `verified` (release/1),
 `unreleased` (commits and `origin/main`), `conventions` (whether `CHANGELOG.md` at the latest tag has its section,
-`vX.Y.Z` tags that are not signed, the version file `release.json` names), `prepared` (remote `agent/release-*`
-branches) and `version`: the newest `CHANGELOG.md` section at `origin/main` above every version tag, else the patch
+`vX.Y.Z` tags that are not signed, the version file `release.json` names), `prepared` (remote `agent/release-X.Y.Z`
+branches above the latest release: one at or below it is a left-over, and `agent/release-verify` is no version) and `version`: the newest `CHANGELOG.md` section at `origin/main` above every version tag, else the patch
 after the highest version tag (tags never move, so an unsigned `v1.2.0` makes it `1.2.1`). An open landing plan
 that names the repository ends the item: the plan's items carry it from there.
 

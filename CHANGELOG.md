@@ -21,7 +21,8 @@ G2.1 UX pass, slice 1: the inbox has two tiers (design: `docs/concepts/inbox.md`
 - pot runs in a scratch workspace (under `/tmp`, `/var/tmp` or `$TMPDIR`, outside the home directory, and no
   checkout grove knows) are hidden by default (`"how": "scratch"`); `grove inbox --all` shows them.
 - Fixed: `release.unreleased` no longer names a prepared `origin/agent/release-X.Y.Z` branch whose version is at or
-  below the latest signed release (a left-over from a release already tagged); it offers the prepare step again.
+  below the latest signed release (a left-over from a release already tagged), nor an `agent/release-*` branch
+  whose name is no version (`agent/release-verify`: work on release tooling); it offers the prepare step again.
 - Exit codes are unchanged: 10 when any item is visible, in either tier.
 - A closed stdout (`grove … | head -1`) ends output quietly, with the command's own exit code; grove panicked before.
 - A forge redirect (GitHub's 301 for a renamed or transferred repository) is `moved (301): …` on that repository

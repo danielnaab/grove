@@ -9,7 +9,8 @@
 //! - `unreleased`: commits on `origin/main` (as of the last fetch) after it.
 //! - `conventions`: whether `CHANGELOG.md` at the latest tag has its `## vX.Y.Z` section, `vX.Y.Z` tags that are
 //!   not signed (not releases), and the version file `release.json` names at `origin/main`.
-//! - `prepared`: remote `agent/release-X.Y.Z` branches above the latest release (one at or below it is a left-over).
+//! - `prepared`: remote `agent/release-X.Y.Z` branches above the latest release (one at or below it is a left-over;
+//!   `agent/release-verify`, whose name is no version, is other work).
 //! - `version`: what `{version}` is: the newest `CHANGELOG.md` section at `origin/main` above every version tag,
 //!   else the patch after the highest version tag (signed or not: tags never move).
 //!
@@ -158,7 +159,7 @@ fn unreleased(
 
 /// Remote `agent/release-X.Y.Z` branches still to land: a branch whose version is at or below the latest release
 /// was released (or passed over) and is a left-over, not a release in preparation. A branch whose name is not a
-/// version is kept: grove cannot tell, so it says so.
+/// version (`agent/release-verify`, work on the release tooling) is not a prepared release either.
 fn prepared(path: &std::path::Path, latest: &str) -> Result<Vec<String>> {
     let latest = pins::version(latest).unwrap_or_default();
     Ok(git::refs(path, "refs/remotes/origin/agent/release-*")?
@@ -167,7 +168,7 @@ fn prepared(path: &std::path::Path, latest: &str) -> Result<Vec<String>> {
             branch
                 .rsplit_once("release-")
                 .and_then(|(_, v)| pins::version(&format!("v{}", v.trim_start_matches('v'))))
-                .is_none_or(|v| v > latest)
+                .is_some_and(|v| v > latest)
         })
         .collect())
 }

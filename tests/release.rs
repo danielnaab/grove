@@ -150,7 +150,8 @@ fn a_prepared_branch_at_or_below_the_latest_release_is_ignored() {
     let world = World::estate();
     let kit = world.src("kit");
     let head = world.git(&kit, &["rev-parse", "origin/main"]);
-    for branch in ["release-1.1.0", "release-1.0.0"] {
+    // agent/release-verify is work on release tooling, not a prepared release.
+    for branch in ["release-1.1.0", "release-1.0.0", "release-verify"] {
         world.git(
             &kit,
             &[

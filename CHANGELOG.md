@@ -2,7 +2,7 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
-## Unreleased
+## 0.7.1
 
 - The selected row is one solid bar: with the default reversed selection, its colored parts (CI mark, owner marker,
   class tag; and the menu's class tags) drop their colors there instead of showing as colored blocks inside the bar.

@@ -2,6 +2,26 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+G2 v1, slice 5: the dashboard (design: `docs/concepts/inbox.md` §8 and §9).
+
+- `grove` with no command, at a terminal, opens the dashboard: the inbox (grouped, class in the last column,
+  `elsewhere` for another host's items), the selected item as `grove show` prints it, and the newest actions from
+  the log (`h`: a pane, as `grove log`). Enter runs an item as `grove do` at a terminal would: `read` and `local`
+  on the key; `push`, `sign`, `merge` and `host` in a dialog that repeats host, class, steps and what is signed,
+  where only `y` runs. It re-derives the item first and runs it only if its rev, steps and signed file are what
+  was shown. Actions are logged with `"via": "tui"`; inside a pot run nothing runs. `c` copies the steps (OSC 52),
+  `s`/`S`/`d`/`u` snooze, dismiss and unhide, `a` shows hidden items, `/` filters, `R` shows the release group,
+  `r` refreshes now. Local facts refresh every 10 s and forge facts every 5 minutes, on background threads; the
+  title shows their ages. The terminal is restored on every way out, panics included, and on SIGTERM, SIGHUP and
+  SIGINT, after which grove dies of the signal (exit 128 + N).
+- Without a terminal (stdin or stdout), or with `--json`, `grove` with no command is `grove inbox`: the same output,
+  exit codes and JSON. A build without `tui` acts as `grove inbox` at a terminal too. `grove --help` says so.
+- grove is now a library and a binary in one package; the dashboard and the commands call the same functions.
+- New dependencies, behind the default `tui` feature: ratatui (without its default widgets, macros and layout
+  cache), crossterm, and signal-hook (already in the tree through crossterm). `cargo build --no-default-features` builds the CLI alone.
+
 ## 0.4.0
 
 G2 v1, slice 1: the inbox, read only (design: `docs/concepts/inbox.md`, grove#4).

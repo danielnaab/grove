@@ -118,6 +118,29 @@ pub struct Action {
     pub end: Option<Outcome>,
 }
 
+impl Action {
+    /// Its exit for people: `0`, `1`, `signal 9`, `did not start`, `no end (killed?)`.
+    pub fn outcome(&self) -> String {
+        match &self.end {
+            None => "no end (killed?)".to_string(),
+            Some(end) => match (end.exit, end.signal, &end.error) {
+                (_, _, Some(_)) => "did not start".to_string(),
+                (Some(code), _, _) => code.to_string(),
+                (None, Some(signal), _) => format!("signal {signal}"),
+                (None, None, None) => "?".to_string(),
+            },
+        }
+    }
+
+    /// The step it ran, to show as `grove do` showed it.
+    pub fn step(&self) -> crate::step::Step {
+        match &self.cwd {
+            Some(cwd) => crate::step::Step::run(self.argv.clone(), Path::new(cwd), crate::step::Class::Read),
+            None => crate::step::Step::manual(self.argv.join(" ")),
+        }
+    }
+}
+
 #[derive(Debug, Serialize)]
 pub struct Outcome {
     pub exit: Option<i64>,

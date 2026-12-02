@@ -1,0 +1,785 @@
+//! The dashboard (`docs/concepts/inbox.md` §8, §9, §10): what it draws, what each key does, that it shows the
+//! CLI's items, and that it uses only the library's front-end modules.
+//!
+//! - **Render snapshots:** ratatui's `TestBackend` draws the screen for a fixed inbox at a fixed time, and the
+//!   buffer's text is compared with `tests/snapshots/tui/NAME.txt`. `GROVE_SNAPSHOTS=overwrite cargo test` rewrites
+//!   them; review that diff like a transcript's.
+//! - **Keys:** a table of key -> state change or intent, on the app alone.
+//! - **Parity:** in the estate, the dashboard's items and detail are `grove inbox`'s and `grove show`'s. The
+//!   dashboard's side runs in a child process of this test binary, with the estate's environment, so the library
+//!   reads the fixture world and never the real one.
+#![cfg(feature = "tui")]
+
+mod common;
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
+
+use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+use grove::context::Context;
+use grove::fact::Fact;
+use grove::inbox::{Inbox, Item, Signs, Sources, State};
+use grove::log::{Action, Confirmed, Outcome};
+use grove::step::{Class, Step};
+use grove::tui::app::{App, Intent, Mode, Snapshot};
+use grove::tui::keys;
+use ratatui::Terminal;
+use ratatui::backend::TestBackend;
+use serde_json::json;
+
+/// 2026-12-01T16:00:00Z.
+fn now() -> SystemTime {
+    SystemTime::UNIX_EPOCH + Duration::from_secs(1_796_140_800)
+}
+
+fn ctx() -> Context {
+    Context {
+        home: "/home/u".into(),
+        host: "testhost".into(),
+        now: now(),
+        json: false,
+    }
+}
+
+fn item(id: &str, kind: &'static str, group: &'static str, title: &str, next: Vec<Step>) -> Item {
+    let class = grove::step::class_of(&next);
+    let short = grove::inbox::digest(id.as_bytes())[..6].to_string();
+    let mut facts = BTreeMap::new();
+    facts.insert("state".to_string(), Fact::known(json!(title), "fixture", now()));
+    Item {
+        id: id.into(),
+        short,
+        rev: "0123456789ab".into(),
+        kind,
+        group,
+        title: title.into(),
+        repo: None,
+        at: None,
+        facts,
+        class,
+        where_: "testhost".into(),
+        runs_here: true,
+        why_not: None,
+        next,
+        signs: None,
+        hidden: None,
+        ends_when: "the fixture changes",
+    }
+}
+
+/// One item of each kind of action: sign (with what it signs), read, push, nothing to run (hidden), and another
+/// host's.
+fn items() -> Vec<Item> {
+    let landing = Path::new("/home/u/records/landing/2026-12");
+    let mut plan = item(
+        "plan:2026-12-01-tool-0.3.0",
+        "plan.sign",
+        "release",
+        "plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01",
+        vec![
+            Step::run(
+                [
+                    "ssh-keygen",
+                    "-Y",
+                    "sign",
+                    "-f",
+                    "/home/u/keys/person.pub",
+                    "-n",
+                    "landing-plan",
+                    "2026-12-01-tool-0.3.0.md",
+                ],
+                landing,
+                Class::Sign,
+            ),
+            Step::run(
+                [
+                    "asst",
+                    "land",
+                    "--plan",
+                    "2026-12-01-tool-0.3.0.md",
+                    "--dry-run",
+                    "--sign-tags",
+                    "--json",
+                ],
+                landing,
+                Class::Read,
+            ),
+        ],
+    );
+    plan.signs = Some(Signs {
+        file: landing.join("2026-12-01-tool-0.3.0.md"),
+        sha256: "d7264978".repeat(8),
+        matches_head: true,
+        namespace: "landing-plan",
+        key: Some("/home/u/keys/person.pub".into()),
+        entries: vec!["merge tool#5 main -> 6847c9b35aff".into()],
+        tags: Vec::new(),
+    });
+    let run = item(
+        "run:testhost:a1b2:2026-11-20T09:00:00",
+        "run.review",
+        "runs",
+        "beta: pot run a1b2 in review, 2 commits (1 unsigned)",
+        vec![Step::run(
+            ["pot", "review", "a1b2", "--fetch"],
+            Path::new("/home/u/src/beta"),
+            Class::Read,
+        )],
+    );
+    let push = item(
+        "git.unpushed:testhost:/home/u/src/alpha:main",
+        "git.unpushed",
+        "repos",
+        "alpha main: 2 commits not pushed",
+        vec![Step::run(
+            ["git", "-C", "/home/u/src/alpha", "push"],
+            Path::new("/home/u/src/alpha"),
+            Class::Push,
+        )],
+    );
+    let mut dirty = item(
+        "git.dirty:testhost:/home/u/src/gamma",
+        "git.dirty",
+        "repos",
+        "gamma: 3 files changed",
+        Vec::new(),
+    );
+    dirty.hidden = Some(grove::hide::dismiss("0123456789ab", now()));
+    let mut host = item(
+        "host:mac:/home/u/.workstation",
+        "host.step",
+        "hosts",
+        "mac: ~/.workstation activated 1a2b3c, HEAD 4d5e6f",
+        vec![Step::run(
+            ["sh", "-c", "home-manager switch"],
+            Path::new("/home/u/.workstation"),
+            Class::Host,
+        )],
+    );
+    host.where_ = "mac".into();
+    host.runs_here = false;
+    host.why_not = Some("it runs on mac; grove shows it and never runs it here".into());
+    vec![plan, run, push, dirty, host]
+}
+
+fn sources() -> Sources {
+    Sources {
+        git: State::Ok,
+        tuteur: State::Ok,
+        pot: State::Ok,
+        hosts: State::Ok,
+        doctor: State::Ok,
+        landing: State::Ok,
+        forge: State::Ok,
+    }
+}
+
+fn actions() -> Vec<Action> {
+    let action =
+        |at: &str, short: &str, class: &str, confirmed: &str, argv: &[&str], cwd: &str, exit: i64| Action {
+            action: format!("{}-1-1", at.replace(['-', ':'], "")),
+            item: "run:testhost:a1b2:2026-11-20T09:00:00".into(),
+            short: short.into(),
+            rev: Some("0123456789ab".into()),
+            at: at.into(),
+            who: Some("u".into()),
+            via: Some("tui".into()),
+            host: Some("testhost".into()),
+            class: Some(class.into()),
+            confirmed: Some(confirmed.into()),
+            step: Some(1),
+            of: Some(1),
+            argv: argv.iter().map(ToString::to_string).collect(),
+            cwd: Some(cwd.into()),
+            signs: None,
+            end: Some(Outcome {
+                exit: Some(exit),
+                signal: None,
+                ms: Some(7000),
+                error: None,
+                ended_at: at.into(),
+            }),
+        };
+    vec![
+        action(
+            "2026-12-01T15:40:00Z",
+            "40c7fd",
+            "read",
+            "key",
+            &["pot", "review", "a1b2", "--fetch"],
+            "/home/u/src/beta",
+            0,
+        ),
+        action(
+            "2026-12-01T15:12:00Z",
+            "9c2d11",
+            "push",
+            "answer",
+            &["git", "-C", "/home/u/src/alpha", "push"],
+            "/home/u/src/alpha",
+            1,
+        ),
+    ]
+}
+
+/// An app showing the fixture inbox, read 3 seconds before `now`, forges 4 minutes before.
+fn app() -> App {
+    let mut ctx = ctx();
+    ctx.now = now() - Duration::from_secs(3);
+    let inbox = Inbox::new(&ctx, items(), sources(), Some(now() - Duration::from_secs(240)));
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        ctx,
+        inbox,
+        actions: actions(),
+    }));
+    app
+}
+
+/// The screen as text, one line per row, without trailing spaces.
+fn render(app: &App, width: u16, height: u16) -> String {
+    let mut terminal = Terminal::new(TestBackend::new(width, height)).expect("a test terminal");
+    terminal
+        .draw(|frame| grove::tui::view::draw(frame, app, now()))
+        .expect("draws");
+    let buffer = terminal.backend().buffer();
+    let mut text = String::new();
+    for y in 0..buffer.area.height {
+        let mut line = String::new();
+        for x in 0..buffer.area.width {
+            line.push_str(buffer[(x, y)].symbol());
+        }
+        text.push_str(line.trim_end());
+        text.push('\n');
+    }
+    text
+}
+
+/// Compare with `tests/snapshots/tui/NAME.txt`, or write it under `GROVE_SNAPSHOTS=overwrite`.
+fn snapshot(name: &str, text: &str) {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("tests/snapshots/tui/{name}.txt"));
+    if std::env::var("GROVE_SNAPSHOTS").as_deref() == Ok("overwrite") {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, text).unwrap();
+        return;
+    }
+    let expected = std::fs::read_to_string(&path).unwrap_or_else(|_| {
+        panic!(
+            "no snapshot {}; write it with GROVE_SNAPSHOTS=overwrite cargo test --test tui, then review it:\n{text}",
+            path.display()
+        )
+    });
+    assert!(
+        expected == text,
+        "{name} differs from {}\n--- expected\n{expected}\n--- drawn\n{text}",
+        path.display()
+    );
+}
+
+fn key(code: KeyCode) -> KeyEvent {
+    KeyEvent::new(code, KeyModifiers::NONE)
+}
+
+fn press(app: &mut App, code: KeyCode) -> Option<Intent> {
+    keys::handle(app, key(code))
+}
+
+fn select(app: &mut App, kind: &str) {
+    app.jump(false);
+    for _ in 0..10 {
+        if app.current().is_some_and(|i| i.kind == kind) {
+            return;
+        }
+        app.step(1);
+    }
+    panic!("no visible {kind} item");
+}
+
+#[test]
+fn draws_the_inbox_detail_and_history_line() {
+    snapshot("inbox", &render(&app(), 140, 30));
+}
+
+#[test]
+fn draws_a_sign_confirm_dialog_with_what_it_signs() {
+    let mut app = app();
+    select(&mut app, "plan.sign");
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    snapshot("confirm-sign", &render(&app, 140, 30));
+}
+
+#[test]
+fn draws_the_history_pane_and_hidden_items() {
+    let mut app = app();
+    press(&mut app, KeyCode::Char('h'));
+    press(&mut app, KeyCode::Char('a'));
+    snapshot("history", &render(&app, 140, 30));
+}
+
+#[test]
+fn draws_before_the_first_read_and_with_nothing_to_do() {
+    let app = App::new("testhost");
+    snapshot("reading", &render(&app, 80, 12));
+
+    let mut ctx = ctx();
+    ctx.now = now();
+    let mut empty = App::new("testhost");
+    let mut sources = sources();
+    sources.pot = State::Failed("pot runs --json exited 2".into());
+    empty.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx, Vec::new(), sources, None),
+        ctx,
+        actions: Vec::new(),
+    }));
+    snapshot("empty", &render(&empty, 100, 12));
+}
+
+/// Enter does what `grove do` does at a terminal, by class (`act::policy`): read and local run on the key; push,
+/// sign, merge and host open the dialog, where only `y` runs.
+#[test]
+fn enter_follows_the_confirm_policy_by_class() {
+    for (class, asks) in [
+        (Class::Read, false),
+        (Class::Local, false),
+        (Class::Push, true),
+        (Class::Sign, true),
+        (Class::Merge, true),
+        (Class::Host, true),
+    ] {
+        let one = item(
+            "git.behind:testhost:/home/u/src/x:main",
+            "git.behind",
+            "repos",
+            "x",
+            vec![Step::run(["true"], Path::new("/home/u/src/x"), class)],
+        );
+        let mut app = App::new("testhost");
+        app.apply(Ok(Snapshot {
+            inbox: Inbox::new(&ctx(), vec![one], sources(), None),
+            ctx: ctx(),
+            actions: Vec::new(),
+        }));
+        let intent = press(&mut app, KeyCode::Enter);
+        if asks {
+            assert!(intent.is_none(), "{class:?} ran without a y");
+            assert!(matches!(app.mode, Mode::Confirm(_)), "{class:?}");
+            let ran = press(&mut app, KeyCode::Char('y'));
+            assert!(
+                matches!(
+                    ran,
+                    Some(Intent::Run {
+                        confirmed: Confirmed::Answer,
+                        ..
+                    })
+                ),
+                "{class:?}: {ran:?}"
+            );
+        } else {
+            assert!(
+                matches!(
+                    intent,
+                    Some(Intent::Run {
+                        confirmed: Confirmed::Key,
+                        ..
+                    })
+                ),
+                "{class:?}: {intent:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn only_a_fresh_y_runs_a_confirm_class() {
+    for declined in [
+        KeyCode::Char('n'),
+        KeyCode::Char('Y'),
+        KeyCode::Enter,
+        KeyCode::Esc,
+        KeyCode::Char('q'),
+    ] {
+        let mut app = app();
+        select(&mut app, "git.unpushed");
+        assert!(press(&mut app, KeyCode::Enter).is_none());
+        assert!(press(&mut app, declined).is_none(), "{declined:?} ran it");
+        assert!(matches!(app.mode, Mode::List));
+        assert!(app.message.as_deref().unwrap().starts_with("not run: declined"));
+        // The dialog is gone: a y now is just a key.
+        assert!(press(&mut app, KeyCode::Char('y')).is_none());
+    }
+    // Ctrl-C in the dialog quits; it never runs.
+    let mut app = app();
+    select(&mut app, "git.unpushed");
+    press(&mut app, KeyCode::Enter);
+    let quit = keys::handle(&mut app, KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+    assert!(matches!(quit, Some(Intent::Quit)));
+}
+
+/// The key table (inbox note §8), on the app's state alone.
+#[test]
+fn keys() {
+    let mut app = app();
+    assert_eq!(app.current().unwrap().kind, "plan.sign");
+    press(&mut app, KeyCode::Char('j'));
+    assert_eq!(app.current().unwrap().kind, "run.review");
+    press(&mut app, KeyCode::Down);
+    assert_eq!(app.current().unwrap().kind, "git.unpushed");
+    press(&mut app, KeyCode::Char('k'));
+    press(&mut app, KeyCode::Up);
+    press(&mut app, KeyCode::Up);
+    assert_eq!(app.current().unwrap().kind, "plan.sign");
+    press(&mut app, KeyCode::Char('G'));
+    assert_eq!(app.current().unwrap().kind, "host.step");
+    press(&mut app, KeyCode::Char('g'));
+    assert_eq!(app.current().unwrap().kind, "plan.sign");
+
+    // Another host's item: Enter refuses with act's reason; c copies its steps.
+    select(&mut app, "host.step");
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("not run: it runs on mac; grove shows it and never runs it here (c copies its steps)")
+    );
+    match press(&mut app, KeyCode::Char('c')) {
+        Some(Intent::Copy(line)) => assert_eq!(line, "cd ~/.workstation && sh -c 'home-manager switch'"),
+        other => panic!("{other:?}"),
+    }
+
+    // s snoozes a day at the rev shown; S asks a duration; d dismisses.
+    select(&mut app, "run.review");
+    let id = app.current().unwrap().id.clone();
+    match press(&mut app, KeyCode::Char('s')) {
+        Some(Intent::Snooze { id: i, rev, duration }) => {
+            assert_eq!(
+                (i.as_str(), rev.as_str(), duration),
+                (id.as_str(), "0123456789ab", keys::SNOOZE)
+            );
+        }
+        other => panic!("{other:?}"),
+    }
+    press(&mut app, KeyCode::Char('S'));
+    press(&mut app, KeyCode::Char('2'));
+    press(&mut app, KeyCode::Char('h'));
+    assert!(matches!(&app.mode, Mode::Duration(t) if t == "2h"));
+    match press(&mut app, KeyCode::Enter) {
+        Some(Intent::Snooze { duration, .. }) => assert_eq!(duration, Duration::from_secs(7200)),
+        other => panic!("{other:?}"),
+    }
+    press(&mut app, KeyCode::Char('S'));
+    press(&mut app, KeyCode::Char('3'));
+    press(&mut app, KeyCode::Char('m'));
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    assert_eq!(
+        app.message.as_deref(),
+        Some("a duration is Nh, Nd or Nw (such as 1d), not 3m")
+    );
+    assert!(matches!(press(&mut app, KeyCode::Char('d')), Some(Intent::Dismiss { id: i, .. }) if i == id));
+
+    // u on an item that is not hidden says so; a shows hidden items, and u unhides one.
+    assert!(press(&mut app, KeyCode::Char('u')).is_none());
+    assert!(app.message.as_deref().unwrap().ends_with("is not hidden"));
+    assert!(!app.visible().iter().any(|i| i.kind == "git.dirty"));
+    press(&mut app, KeyCode::Char('a'));
+    select(&mut app, "git.dirty");
+    assert!(matches!(
+        press(&mut app, KeyCode::Char('u')),
+        Some(Intent::Unhide { .. })
+    ));
+    // Nothing to run, nothing to copy.
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    assert!(app.message.as_deref().unwrap().ends_with("nothing to run"));
+    assert!(press(&mut app, KeyCode::Char('c')).is_none());
+    press(&mut app, KeyCode::Char('a'));
+
+    // / filters by text; Esc clears it. R shows the release group alone.
+    press(&mut app, KeyCode::Char('/'));
+    for c in "alpha".chars() {
+        press(&mut app, KeyCode::Char(c));
+    }
+    press(&mut app, KeyCode::Enter);
+    let kinds: Vec<&str> = app.visible().iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, ["git.unpushed"]);
+    assert_eq!(app.current().unwrap().kind, "git.unpushed");
+    press(&mut app, KeyCode::Esc);
+    assert_eq!(app.visible().len(), 4);
+    press(&mut app, KeyCode::Char('R'));
+    let kinds: Vec<&str> = app.visible().iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, ["plan.sign"]);
+    press(&mut app, KeyCode::Char('R'));
+
+    // h, ?, r, q.
+    press(&mut app, KeyCode::Char('h'));
+    assert!(app.history_open);
+    press(&mut app, KeyCode::Char('?'));
+    assert!(matches!(app.mode, Mode::Help));
+    assert!(
+        press(&mut app, KeyCode::Char('q')).is_none(),
+        "q closes help, it does not quit"
+    );
+    assert!(matches!(app.mode, Mode::List));
+    assert!(matches!(
+        press(&mut app, KeyCode::Char('r')),
+        Some(Intent::Refresh)
+    ));
+    assert!(matches!(press(&mut app, KeyCode::Char('q')), Some(Intent::Quit)));
+}
+
+/// The selection follows its item across refreshes, and falls back to the same row when the item ends.
+#[test]
+fn the_selection_survives_a_refresh() {
+    let mut app = app();
+    select(&mut app, "git.unpushed");
+    let refreshed = |drop_kind: &str| {
+        let ctx = ctx();
+        let items = items().into_iter().filter(|i| i.kind != drop_kind).collect();
+        Ok(Snapshot {
+            inbox: Inbox::new(&ctx, items, sources(), None),
+            ctx,
+            actions: Vec::new(),
+        })
+    };
+    app.apply(refreshed("run.review"));
+    assert_eq!(app.current().unwrap().kind, "git.unpushed");
+    // The unpushed item ends (and the run is back): the selection stays on its row, the second.
+    app.apply(refreshed("git.unpushed"));
+    assert_eq!(app.current().unwrap().kind, "run.review");
+}
+
+/// Inside a pot run, items carry act's refusal, and Enter says it.
+#[test]
+fn inside_a_pot_run_enter_refuses() {
+    let mut items = items();
+    for i in &mut items {
+        if !i.next.is_empty() {
+            i.runs_here = false;
+            i.why_not = Some("grove is inside a pot run (POT_POLICY is set)".into());
+        }
+    }
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx(), items, sources(), None),
+        ctx: ctx(),
+        actions: Vec::new(),
+    }));
+    for kind in ["plan.sign", "run.review", "git.unpushed"] {
+        select(&mut app, kind);
+        assert!(press(&mut app, KeyCode::Enter).is_none(), "{kind}");
+        assert!(matches!(app.mode, Mode::List));
+        assert!(
+            app.message.as_deref().unwrap().contains("inside a pot run"),
+            "{kind}"
+        );
+    }
+}
+
+/// The dashboard decides nothing (inbox note §9): `src/tui/` uses only the library's front-end modules and plain
+/// types, never git, the sources, the forges or the config directly.
+#[test]
+fn the_dashboard_uses_only_front_end_modules() {
+    const ALLOWED: [&str; 9] = [
+        "inbox", "act", "hide", "log", "output", // inbox note §9 ("releases" does not exist yet)
+        "context", "error", "exit",
+        "step", // types: where it runs, errors, the exit code, a step's class
+    ];
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tui");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        let text = std::fs::read_to_string(&path).unwrap();
+        for (n, line) in text.lines().enumerate() {
+            for (at, _) in line.match_indices("crate::") {
+                let module: String = line[at + 7..]
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                assert!(
+                    ALLOWED.contains(&module.as_str()),
+                    "{}:{}: crate::{module} is not a front-end module: {line}",
+                    path.display(),
+                    n + 1
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 10, "no crate:: paths found under {}", dir.display());
+}
+
+/// In the estate, the dashboard lists exactly `grove inbox`'s items, in its order (`--all`'s with `a`), and its
+/// detail pane is `grove show`.
+#[test]
+fn the_dashboard_shows_the_clis_items() {
+    let world = common::World::estate();
+    // Hide one, so `a` has something to show.
+    let inbox = common::run(world.grove(&["inbox", "--json"])).json();
+    let first = inbox["items"][0]["short"].as_str().unwrap().to_string();
+    assert_eq!(common::run(world.grove(&["dismiss", &first])).code, 0);
+
+    let ids = |args: &[&str]| -> Vec<String> {
+        let doc = common::run(world.grove(args)).json();
+        doc["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|i| i["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let cli = ids(&["inbox", "--json"]);
+    let cli_all = ids(&["inbox", "--all", "--json"]);
+    assert!(cli.len() > 5 && cli_all.len() == cli.len() + 1, "{cli:?}");
+
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "dashboard_dump", "--nocapture", "--test-threads=1"])
+        .env_clear()
+        .envs(world.env())
+        .env("GROVE_TUI_DUMP", "1")
+        .current_dir(&world.home)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success(),
+        "{stdout}\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let field = |name: &str| -> Vec<String> {
+        stdout
+            .lines()
+            // The harness prints `test dashboard_dump ... ` before the first line, on the same line.
+            .filter_map(|l| l.split_once(&format!("DUMP {name} ")))
+            .map(|(_, rest)| rest.to_string())
+            .collect()
+    };
+    assert_eq!(field("visible"), cli);
+    assert_eq!(field("all"), cli_all);
+
+    // The detail pane is grove show, for every item.
+    let details: Vec<String> = field("detail");
+    assert_eq!(details.len(), cli_all.len());
+    for line in details {
+        let (short, json) = line.split_once(' ').unwrap();
+        let detail: String = serde_json::from_str(json).unwrap();
+        let show = common::run(world.grove(&["show", short]));
+        assert_eq!(show.code, 0, "{}", show.stderr);
+        assert_eq!(detail, show.stdout, "grove show {short}");
+    }
+}
+
+/// The dashboard's side of the parity test: run only as a child of it, in the estate's environment.
+#[test]
+fn dashboard_dump() {
+    if std::env::var_os("GROVE_TUI_DUMP").is_none() {
+        return;
+    }
+    let ctx = Context::from_env(false).unwrap();
+    let mut app = App::new(&ctx.host);
+    app.apply(grove::tui::snapshot(&ctx));
+    assert!(app.error.is_none(), "{:?}", app.error);
+    for item in app.visible() {
+        println!("DUMP visible {}", item.id);
+    }
+    keys::handle(&mut app, key(KeyCode::Char('a')));
+    let snapshot_ctx = app.ctx().unwrap().clone();
+    for item in app.visible() {
+        println!("DUMP all {}", item.id);
+        let detail = grove::inbox::detail(&snapshot_ctx, item);
+        println!(
+            "DUMP detail {} {}",
+            item.short,
+            serde_json::to_string(&detail).unwrap()
+        );
+    }
+}
+
+/// A program on the test's `PATH`, when there is one.
+fn on_path(program: &str) -> Option<PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join(program))
+        .find(|path| path.is_file())
+}
+
+/// SIGTERM and SIGHUP while the dashboard is open, in a real pty (`script(1)`): the terminal is given back (the
+/// normal screen, the cursor shown, raw mode off) and grove dies of the signal, so its shell sees 128 + N.
+#[test]
+fn a_signal_gives_the_terminal_back() {
+    let Some(script) = on_path("script") else {
+        eprintln!("skipped: script(1) is not on PATH");
+        return;
+    };
+    for (signal, status) in [("TERM", 143), ("HUP", 129)] {
+        let world = common::World::build();
+        for tool in ["sh", "stty"] {
+            std::os::unix::fs::symlink(common::which(tool), world.bin.join(tool)).unwrap();
+        }
+        let dir = world.root.join(format!("signal-{signal}"));
+        std::fs::create_dir(&dir).unwrap();
+        let file = |name: &str| dir.join(name).display().to_string();
+        // A pty starts 0x0, where nothing is drawn: give it a size. The inner shell writes its pid and becomes grove; the outer one records how grove ended and the tty's
+        // modes after it.
+        let inner = format!("echo $$ > {}; exec {}", file("pid"), env!("CARGO_BIN_EXE_grove"));
+        let outer = format!(
+            "stty rows 30 cols 120; sh -c '{inner}'; echo $? > {}; stty -a > {}",
+            file("status"),
+            file("stty")
+        );
+        let mut child = std::process::Command::new(&script)
+            .args(["-qfec", &outer, &file("typescript")])
+            .env_clear()
+            .envs(world.env())
+            .env("TERM", "xterm-256color")
+            .env("SHELL", common::which("sh"))
+            .current_dir(&world.home)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        let typescript = || std::fs::read(file("typescript")).unwrap_or_default();
+        let deadline = std::time::Instant::now() + Duration::from_secs(30);
+        let kill = |signal: &str| {
+            let pid = std::fs::read_to_string(file("pid")).unwrap_or_default();
+            std::process::Command::new(common::which("sh"))
+                .args(["-c", &format!("kill -s {signal} {}", pid.trim())])
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        while !String::from_utf8_lossy(&typescript()).contains("grove · testhost") {
+            if std::time::Instant::now() > deadline {
+                kill("KILL");
+                panic!("the dashboard never drew");
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert!(kill(signal));
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() > deadline {
+                kill("KILL");
+                panic!("grove did not exit on SIG{signal}");
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        drop(child.stdin.take());
+
+        let got = std::fs::read_to_string(file("status")).unwrap();
+        assert_eq!(got.trim(), status.to_string(), "SIG{signal}: grove's status");
+        let text = String::from_utf8_lossy(&typescript()).into_owned();
+        let entered = text.rfind("\x1b[?1049h").expect("entered the alternate screen");
+        let rest = &text[entered..];
+        let left = rest
+            .find("\x1b[?1049l")
+            .unwrap_or_else(|| panic!("SIG{signal}: never left the alternate screen"));
+        assert!(
+            rest[left..].contains("\x1b[?25h"),
+            "SIG{signal}: the cursor stays hidden"
+        );
+        let modes = std::fs::read_to_string(file("stty")).unwrap();
+        let modes: Vec<&str> = modes.split(|c: char| c.is_whitespace() || c == ';').collect();
+        for mode in ["icanon", "echo", "isig"] {
+            assert!(
+                modes.contains(&mode),
+                "SIG{signal}: {mode} is off after grove: {modes:?}"
+            );
+        }
+    }
+}

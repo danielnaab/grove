@@ -29,6 +29,7 @@ gamma      main     clean  ↓1           ?     ?     4s ago
 
 | command | what it does |
 |---|---|
+| `grove` | at a terminal, the dashboard: the inbox, the selected item in full, the history; Enter runs an item as `grove do` would (a confirm class asks for a fresh `y` in a dialog), `s`/`d`/`u` hide and unhide, `r` refreshes. Forges refresh every 5 minutes in the background. Without a terminal, or with `--json`, exactly `grove inbox` |
 | `grove ls [ADDRESS] [--path]` | every checkout, or those in a group: branch, tree, sync state, pins, runs |
 | `grove status [ADDRESS]` | one repository: everything grove knows, each fact with its source and age |
 | `grove sync [ADDRESS]` | fetch every remote in parallel. Never merges. Skips this host's production repositories |
@@ -52,7 +53,8 @@ An ADDRESS is a name (`beta`), `owner/name`, a path, `.`, or a group (`@tools`, 
 [docs/reference/cli/](docs/reference/cli/). pins and runs come from tuteur's `status/1` and pot's `runs/1`; `grove rollout` checks each provider's latest release with tuteur's `release/1`, and host reports carry pot's `doctor/1`
 contracts, tested against their golden fixtures in [tests/contracts/](tests/contracts/). G1 added `rollout` and
 `here`, with host reports; the design's other G1 asks (`tuteur release verify`, `pot doctor --json`) belong to
-those tools.
+those tools. G2 v1 adds the inbox, `show`, `do`, `snooze`/`dismiss`/`unhide`, `log`, `forge` and the dashboard (`grove`
+at a terminal; the `tui` feature, on by default: `--no-default-features` builds the CLI alone).
 
 ## Docs
 
@@ -61,6 +63,6 @@ those tools.
   [the inbox: items, identity and actions](docs/concepts/inbox.md) (G2 design),
   [forge reads: the read-only adapters](docs/concepts/forge.md) (G2 design)
 - Guides (how): [set up grove](docs/guides/setup.md), [develop and test grove](docs/guides/develop.md)
-- Reference (exact): [CLI transcripts](docs/reference/cli/), [grove.toml](docs/reference/config.md),
+- Reference (exact): [CLI transcripts](docs/reference/cli/), [the dashboard](docs/reference/cli/dashboard.md), [grove.toml](docs/reference/config.md),
   [JSON output and exit codes](docs/reference/json-and-exit-codes.md)
 - For agents working on grove: [AGENTS.md](AGENTS.md)

@@ -10,7 +10,7 @@ use std::io::IsTerminal;
 use serde::Serialize;
 
 use super::Setup;
-use crate::act::{self, Policy, Ran};
+use crate::act::{self, Policy, Ran, Refusal};
 use crate::context::Context;
 use crate::error::{Error, Result};
 use crate::exit::Exit;
@@ -64,7 +64,7 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
     // What each item needs before it may run: nothing (a policy), or a refusal and a command that helps.
     let checks: Vec<std::result::Result<Policy, Refusal>> = items
         .iter()
-        .map(|i| check(i, args.rev).and_then(|()| confirm(i, args, tty)))
+        .map(|i| act::may_run(i, args.rev).and_then(|()| confirm(i, args, tty)))
         .collect();
 
     if !ctx.json {
@@ -120,7 +120,7 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
     let mut counter = act::Counter::default();
     let mut ran = Vec::new();
     for (item, how) in items.iter().zip(&confirmed) {
-        ran.push(act::run(ctx, item, *how, &mut counter, ctx.json)?);
+        ran.push(act::run(ctx, item, *how, act::Via::Cli, &mut counter, ctx.json)?);
     }
 
     // Re-derive: did each item end?
@@ -183,35 +183,12 @@ fn print_body(ctx: &Context, results: Vec<Result_>) {
     }
 }
 
-type Refusal = (String, Option<String>);
-
-/// May this item run here: is it the state the person saw (`--rev`), and does nothing forbid it here?
-fn check(item: &Item, rev: Option<&str>) -> std::result::Result<(), Refusal> {
-    if let Some(rev) = rev.filter(|r| *r != item.rev) {
-        return Err((
-            format!("it changed since rev {rev}; it is now rev {}", item.rev),
-            Some(format!("grove show {}", item.short)),
-        ));
-    }
-    match &item.why_not {
-        Some(why) => Err((why.clone(), None)),
-        None => Ok(()),
-    }
-}
-
 /// How the item is confirmed. `--show` stops before this, so it never refuses.
 fn confirm(item: &Item, args: &Args, tty: bool) -> std::result::Result<Policy, Refusal> {
     if args.show {
         return Ok(Policy::Ask);
     }
-    match act::policy(item.class, tty, args.execute) {
-        Policy::NeedsYou(why) => {
-            let try_ = matches!(item.class, Class::Read | Class::Local)
-                .then(|| format!("grove do {} --execute", item.short));
-            Err((why, try_))
-        }
-        policy => Ok(policy),
-    }
+    act::confirm(item, tty, args.execute)
 }
 
 fn result(
@@ -236,36 +213,16 @@ fn result(
 
 /// The item, where it runs, its class, and each step: always printed before anything runs.
 fn print_header(ctx: &Context, item: &Item) {
-    println!(
-        "{}  {}  {}",
-        item.kind,
-        item.short,
-        inbox::tilde_text(ctx, &item.title)
-    );
-    println!("  on {}, class {}", item.where_, item.class.name());
-    for (n, step) in item.next.iter().enumerate() {
-        println!("  {}  {}", n + 1, inbox::shown_step(ctx, step));
-    }
-    if let Some(signs) = &item.signs {
-        for (n, line) in inbox::signs_lines(ctx, signs).iter().enumerate() {
-            println!("  {}  {line}", if n == 0 { "signs" } else { "     " });
-        }
+    for line in act::header(ctx, item) {
+        println!("{line}");
     }
 }
 
 /// The prompt for a confirm class: it repeats host, class and the steps, on stderr, and reads stdin.
 fn ask(ctx: &Context, item: &Item) -> bool {
-    let steps: Vec<String> = item.next.iter().map(|s| inbox::shown_step(ctx, s)).collect();
-    let mut question = format!(
-        "run {} on {}: {}",
-        item.class.name(),
-        item.where_,
-        steps.join("; ")
-    );
-    if let Some(signs) = &item.signs {
-        question.push_str(", signing ");
-        question.push_str(&inbox::signs_lines(ctx, signs).join("; "));
-    }
-    question.push('?');
-    act::ask(&question, &mut std::io::stdin().lock(), &mut std::io::stderr())
+    act::ask(
+        &act::question(ctx, item),
+        &mut std::io::stdin().lock(),
+        &mut std::io::stderr(),
+    )
 }

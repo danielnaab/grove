@@ -1,0 +1,220 @@
+//! Keys -> intents (`docs/concepts/inbox.md` §8). A key changes the app's state (selection, mode, filter) or
+//! returns an `Intent` for the event loop; what may run, and whether it needs a `y`, is `act`'s to say.
+//!
+//! | key | does |
+//! |---|---|
+//! | `j` `k`, arrows, `g` `G`, PgUp PgDn | move |
+//! | Enter | run: `read`/`local` at once; a confirm class opens a dialog where only `y` runs |
+//! | `c` | copy the steps as a shell line (OSC 52); the only action on another host's or a manual item |
+//! | `s`, `S` | snooze 1d; snooze for a duration you type |
+//! | `d`, `u` | dismiss; unhide |
+//! | `a` | show hidden items too |
+//! | `/` | filter by text (Enter keeps it, Esc clears it) |
+//! | `R` | only the release group |
+//! | `h` | the history as a pane |
+//! | `r` | refresh everything now, the forges too |
+//! | `?` | help |
+//! | `q`, Ctrl-C | quit |
+
+use std::time::Duration;
+
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+use super::app::{App, Intent, Mode};
+use crate::act::{self, Policy};
+use crate::log::Confirmed;
+use crate::step::Step;
+
+/// `s` snoozes for a day, as `grove snooze ITEM` does.
+pub const SNOOZE: Duration = Duration::from_secs(86_400);
+
+/// Handle one key.
+pub fn handle(app: &mut App, key: KeyEvent) -> Option<Intent> {
+    if key.kind == KeyEventKind::Release {
+        return None;
+    }
+    if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
+        return Some(Intent::Quit);
+    }
+    app.message = None;
+    match std::mem::replace(&mut app.mode, Mode::List) {
+        Mode::List => list(app, key),
+        Mode::Confirm(item) => {
+            // Only a fresh `y` runs; any other key declines.
+            if key.code == KeyCode::Char('y') && key.modifiers.difference(KeyModifiers::SHIFT).is_empty() {
+                Some(Intent::Run {
+                    item,
+                    confirmed: Confirmed::Answer,
+                })
+            } else {
+                app.message = Some(format!("not run: declined ({} {})", item.kind, item.short));
+                None
+            }
+        }
+        Mode::Help => None,
+        Mode::Filter => {
+            match key.code {
+                KeyCode::Enter => {}
+                KeyCode::Esc => app.filter.clear(),
+                KeyCode::Backspace => {
+                    app.filter.pop();
+                    app.mode = Mode::Filter;
+                }
+                KeyCode::Char(c) => {
+                    app.filter.push(c);
+                    app.mode = Mode::Filter;
+                }
+                _ => app.mode = Mode::Filter,
+            }
+            app.reselect();
+            None
+        }
+        Mode::Duration(mut text) => match key.code {
+            KeyCode::Enter => {
+                let item = app.current()?;
+                if let Some(duration) = crate::output::parse_duration(&text) {
+                    Some(Intent::Snooze {
+                        id: item.id.clone(),
+                        rev: item.rev.clone(),
+                        duration,
+                    })
+                } else {
+                    app.message = Some(format!("a duration is Nh, Nd or Nw (such as 1d), not {text}"));
+                    None
+                }
+            }
+            KeyCode::Esc => None,
+            KeyCode::Backspace => {
+                text.pop();
+                app.mode = Mode::Duration(text);
+                None
+            }
+            KeyCode::Char(c) => {
+                text.push(c);
+                app.mode = Mode::Duration(text);
+                None
+            }
+            _ => {
+                app.mode = Mode::Duration(text);
+                None
+            }
+        },
+    }
+}
+
+fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
+    match key.code {
+        KeyCode::Char('q') => return Some(Intent::Quit),
+        KeyCode::Char('j') | KeyCode::Down => app.step(1),
+        KeyCode::Char('k') | KeyCode::Up => app.step(-1),
+        KeyCode::PageDown => app.step(10),
+        KeyCode::PageUp => app.step(-10),
+        KeyCode::Char('g') | KeyCode::Home => app.jump(false),
+        KeyCode::Char('G') | KeyCode::End => app.jump(true),
+        KeyCode::Enter => return enter(app),
+        KeyCode::Char('c') => return copy(app),
+        KeyCode::Char('s') => {
+            let item = app.current()?;
+            return Some(Intent::Snooze {
+                id: item.id.clone(),
+                rev: item.rev.clone(),
+                duration: SNOOZE,
+            });
+        }
+        KeyCode::Char('S') => {
+            app.current()?;
+            app.mode = Mode::Duration(String::new());
+        }
+        KeyCode::Char('d') => {
+            let item = app.current()?;
+            return Some(Intent::Dismiss {
+                id: item.id.clone(),
+                rev: item.rev.clone(),
+            });
+        }
+        KeyCode::Char('u') => {
+            let item = app.current()?;
+            if item.hidden.is_none() {
+                app.message = Some(format!("{} {} is not hidden", item.kind, item.short));
+                return None;
+            }
+            return Some(Intent::Unhide { id: item.id.clone() });
+        }
+        KeyCode::Char('a') => {
+            app.show_hidden = !app.show_hidden;
+            app.reselect();
+        }
+        KeyCode::Char('/') => app.mode = Mode::Filter,
+        KeyCode::Esc => {
+            app.filter.clear();
+            app.reselect();
+        }
+        KeyCode::Char('R') => {
+            app.release_only = !app.release_only;
+            app.reselect();
+        }
+        KeyCode::Char('h') => app.history_open = !app.history_open,
+        KeyCode::Char('r') => return Some(Intent::Refresh),
+        KeyCode::Char('?') => app.mode = Mode::Help,
+        _ => {}
+    }
+    None
+}
+
+/// Enter: what `grove do` would do with this item at a terminal, from `act`: run at once, ask for a `y`, or say
+/// why not.
+fn enter(app: &mut App) -> Option<Intent> {
+    let item = app.current()?.clone();
+    if item.next.is_empty() {
+        app.message = Some(format!("{} {}: nothing to run", item.kind, item.short));
+        return None;
+    }
+    let refused = act::may_run(&item, None).and_then(|()| act::confirm(&item, true, false));
+    match refused {
+        Ok(Policy::Run(confirmed)) => Some(Intent::Run {
+            item: Box::new(item),
+            confirmed,
+        }),
+        Ok(Policy::Ask) => {
+            app.mode = Mode::Confirm(Box::new(item));
+            None
+        }
+        Ok(Policy::NeedsYou(why)) | Err((why, _)) => {
+            app.message = Some(format!("not run: {why} (c copies its steps)"));
+            None
+        }
+    }
+}
+
+/// `c`: the steps as one shell line.
+fn copy(app: &mut App) -> Option<Intent> {
+    let ctx = app.ctx()?;
+    let item = app.current()?;
+    if item.next.is_empty() {
+        app.message = Some(format!("{} {}: no steps to copy", item.kind, item.short));
+        return None;
+    }
+    Some(Intent::Copy(shell_line(ctx, &item.next)))
+}
+
+/// Steps as one line for a shell: each as `grove show` prints it, joined by `&&`, with a manual step as a comment
+/// at the end (it is for a person to do, not to paste).
+pub fn shell_line(ctx: &crate::context::Context, steps: &[Step]) -> String {
+    let mut runs = Vec::new();
+    let mut manual = Vec::new();
+    for step in steps {
+        match step {
+            Step::Run { .. } => runs.push(crate::inbox::shown_step(ctx, step)),
+            Step::Manual { manual: text } => manual.push(text.clone()),
+        }
+    }
+    let mut line = runs.join(" && ");
+    if !manual.is_empty() {
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str("# ");
+        line.push_str(&manual.join("; "));
+    }
+    line
+}

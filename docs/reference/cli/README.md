@@ -12,6 +12,8 @@ exact output. The pages are also grove's tests (see [develop and test grove](../
 run in the [fixture world](../../../tests/fixtures/README.md), on host `testhost`, where `tuteur` and `pot` are
 not installed. That is why pins and runs show as `?`.
 
+- [`grove`](dashboard.md): the dashboard, at a terminal (the inbox, an item in full, the history; every action
+  one of the commands below)
 - [`grove ls`](ls.md): list repositories
 - [`grove status`](status.md): one repository, fact by fact
 - [`grove sync`](sync.md): fetch everything, merge nothing
@@ -32,7 +34,7 @@ not installed. That is why pins and runs show as `?`.
 $ grove --help
 Keep your git checkouts in view. Read only.
 
-Usage: grove [OPTIONS] <COMMAND>
+Usage: grove [OPTIONS] [COMMAND]
 
 Commands:
   ls       List repositories: branch, tree, ahead/behind, pins, runs
@@ -57,6 +59,8 @@ Options:
   -h, --help     Print help
   -V, --version  Print version
 
+With no command: the dashboard at a terminal (a build with the tui feature, the default); otherwise, or with --json, grove inbox.
+
 $ grove --version
 grove 0.4.0
 
@@ -69,7 +73,7 @@ $ grove frobnicate
 ? 1
 error: unrecognized subcommand 'frobnicate'
 
-Usage: grove [OPTIONS] <COMMAND>
+Usage: grove [OPTIONS] [COMMAND]
 
 For more information, try '--help'.
 

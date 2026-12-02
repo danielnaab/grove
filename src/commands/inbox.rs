@@ -11,7 +11,6 @@ use crate::error::Result;
 use crate::exit::Exit;
 use crate::inbox::{self, GROUPS, Inbox, Item};
 use crate::output::{self, Table, plural};
-use crate::sources::State;
 
 pub fn run(ctx: &Context, address: Option<&str>, all: bool) -> Result<Exit> {
     let setup = Setup::load(ctx)?;
@@ -78,34 +77,8 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
         println!();
     }
     println!("{}", summary_line(inbox));
-    for (what, state) in [
-        ("git", &inbox.sources.git),
-        ("runs", &inbox.sources.pot),
-        ("pins", &inbox.sources.tuteur),
-        ("hosts", &inbox.sources.hosts),
-        ("doctor", &inbox.sources.doctor),
-        ("landing", &inbox.sources.landing),
-        ("forge", &inbox.sources.forge),
-    ] {
-        // No release.plans, or no [forges], is a choice, not something unknown.
-        let chosen = match (what, state) {
-            ("landing", State::Absent(_)) => true,
-            ("forge", State::Absent(d)) => d.starts_with("no [forges]"),
-            _ => false,
-        };
-        if chosen {
-            continue;
-        }
-        // No pot is said once, by `runs`.
-        if what == "doctor"
-            && matches!(inbox.sources.pot, State::Absent(_))
-            && matches!(state, State::Absent(_))
-        {
-            continue;
-        }
-        if let State::Absent(detail) | State::Failed(detail) = state {
-            println!("? {what}: {detail}");
-        }
+    for note in inbox.source_notes() {
+        println!("{note}");
     }
 }
 

@@ -1,0 +1,12 @@
+grove · testhost · reading…
+┌ inbox ───────────────────────────────┐┌ detail ──────────────────────────────┐
+│reading the estate…                   ││                                      │
+│                                      ││                                      │
+│                                      ││                                      │
+│                                      ││                                      │
+│                                      ││                                      │
+│                                      ││                                      │
+│                                      ││                                      │
+└──────────────────────────────────────┘└──────────────────────────────────────┘
+history nothing run yet (grove log)
+⏎ run  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter

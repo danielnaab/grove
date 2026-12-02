@@ -13,6 +13,7 @@
 //! only opens the page.
 
 use std::collections::BTreeMap;
+use std::time::SystemTime;
 
 use serde_json::json;
 
@@ -25,12 +26,33 @@ use crate::forge::read::{self, Mode, Report};
 use crate::sources::State;
 use crate::step::{Class, Step};
 
-pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
+/// The forge items, the forge source's state, and when the forges' facts were last refreshed (the oldest of them;
+/// none when a forge has no successful refresh).
+pub fn items(ctx: &Context, setup: &Setup, mode: Mode) -> (Vec<Draft>, State, Option<SystemTime>) {
     if setup.config.forges.is_empty() {
-        return (Vec::new(), State::Absent("no [forges] in grove.toml".into()));
+        return (
+            Vec::new(),
+            State::Absent("no [forges] in grove.toml".into()),
+            None,
+        );
     }
-    let report = read::read(ctx, setup, None, Mode::Auto);
-    (drafts(&report), report.state())
+    let report = read::read(ctx, setup, None, mode);
+    let refreshed = report
+        .forges
+        .iter()
+        .map(|f| f.refresh.get().map(|_| f.refresh.observed_at))
+        .collect::<Option<Vec<_>>>()
+        .and_then(|at| at.into_iter().min());
+    (drafts(&report), report.state(), refreshed)
+}
+
+/// Refresh the forges' cache (`Mode::Refresh` now, `Mode::Auto` when stale) and return the source's state. The
+/// dashboard calls it on a background thread; the inbox then reads the cache.
+pub fn refresh(ctx: &Context, setup: &Setup, mode: Mode) -> State {
+    if setup.config.forges.is_empty() {
+        return State::Absent("no [forges] in grove.toml".into());
+    }
+    read::read(ctx, setup, None, mode).state()
 }
 
 #[allow(clippy::too_many_lines)] // the two kinds' facts, side by side

@@ -1,57 +1,37 @@
-//! grove: keep your git checkouts in view. Read only.
+//! The `grove` binary: parse the command line, run a command from the library, print an error, exit.
 //!
-//! The layout follows the data flow of every command:
-//!
-//! ```text
-//! cli ──▶ config ──▶ discover ──▶ address ──▶ observe (git + sources + state) ──▶ commands ──▶ output
-//!          │                                      │
-//!          └── grove.toml at HEAD                 └── facts: value | unknown, source, observed_at
-//! ```
-//!
-//! Behavior is specified by the transcripts in `docs/reference/cli/`; read those before this code.
+//! Everything else lives in the library (`lib.rs`); behavior is specified by the transcripts in
+//! `docs/reference/cli/`.
 #![forbid(unsafe_code)]
 
-mod act;
-mod address;
 mod cli;
-mod commands;
-mod config;
-mod context;
-mod discover;
-mod error;
-mod estate;
-mod exit;
-mod fact;
-mod forge;
-mod git;
-mod hide;
-mod hosts;
-mod inbox;
-mod log;
-mod observe;
-mod output;
-mod parallel;
-mod pins;
-mod sources;
-mod state;
-mod step;
 
 use std::process::ExitCode;
 
 use clap::Parser;
 
 use cli::{Cli, Command, ConfigCommand};
-use context::Context;
-use error::Error;
-use exit::Exit;
+use grove::context::Context;
+use grove::error::{self, Error};
+use grove::exit::Exit;
+use grove::{commands, forge, output};
 
 fn main() -> ExitCode {
+    #[cfg(feature = "tui")]
+    if let Some(exit) = dashboard() {
+        return exit;
+    }
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(err) => return usage_error(&err),
     };
-    let name = cli.command.name();
-    let result = Context::from_env(cli.json).and_then(|ctx| run(&ctx, cli.command));
+    // No command (and no terminal, or --json): grove inbox (inbox note §7).
+    let command = cli.command.unwrap_or(Command::Inbox {
+        address: None,
+        all: false,
+    });
+    let name = command.name();
+    let result = Context::from_env(cli.json).and_then(|ctx| run(&ctx, command));
     match result {
         Ok(exit) => exit.into(),
         Err(error) => {
@@ -119,6 +99,24 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
             command: ConfigCommand::Check { file },
         } => commands::config_check::run(ctx, file.as_deref()),
     }
+}
+
+/// `grove` alone, with a terminal on stdin and stdout: the dashboard. Anything else (an argument, `--json`, no
+/// terminal) is the CLI, where `grove` alone is `grove inbox`.
+#[cfg(feature = "tui")]
+fn dashboard() -> Option<ExitCode> {
+    use std::io::IsTerminal;
+    if std::env::args_os().len() != 1 || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return None;
+    }
+    let result = Context::from_env(false).and_then(|ctx| grove::tui::run(&ctx));
+    Some(match result {
+        Ok(exit) => exit.into(),
+        Err(error) => {
+            output::print_error("tui", false, &error);
+            Exit::Error.into()
+        }
+    })
 }
 
 /// `--help` and `--version` exit 0. A usage error exits 1, not clap's 2, and is JSON under `--json`.

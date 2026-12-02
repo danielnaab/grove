@@ -1,0 +1,263 @@
+//! The dashboard: `grove` with no command at a terminal (`docs/concepts/inbox.md` §8). A thin view over the
+//! library: the inbox pane is `grove inbox --all`'s items, the detail pane is `grove show`, the history is
+//! `grove log`, Enter is `grove do` (through `act`'s policy, header and question), and `s`, `d`, `u` are `grove
+//! snooze`, `dismiss` and `unhide`. It decides nothing the CLI does not.
+//!
+//! - `app`: the snapshot, the selection and the mode. `keys`: key -> state change or `Intent`. `view`: a pure
+//!   render of the app. `term`: raw mode, the alternate screen, and restoring the terminal on every way out.
+//! - **Refresh:** a thread re-derives the inbox (forges from the cache alone) on start, after every action, on
+//!   `r` and every 10 s; another refreshes the forges' cache on start when it is stale, on `r` (now), and every
+//!   5 minutes (forge decision 5). Keys never wait for either: the screen draws the latest snapshot, with its age.
+//! - **Running:** the dashboard leaves the alternate screen, re-derives the item and runs it only if it is still
+//!   what was shown (`act::prepare`), prints what `grove do` prints, runs the steps with the terminal attached,
+//!   waits for a key and comes back to a fresh refresh. Inside a pot run nothing runs.
+
+pub mod app;
+pub mod keys;
+pub mod term;
+pub mod view;
+
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::time::{Duration, Instant, SystemTime};
+
+use crossterm::event::{self, Event};
+
+use crate::context::Context;
+use crate::error::{Error, Result};
+use crate::exit::Exit;
+use crate::inbox::{self, ForgeMode};
+use crate::log::Confirmed;
+use app::{App, Intent, Snapshot};
+
+/// How often local facts are re-read while the screen is open.
+pub const LOCAL_EVERY: Duration = Duration::from_secs(10);
+/// How often the forges are refreshed while the screen is open: their cache's TTL (forge decision 5).
+pub const FORGE_EVERY: Duration = Duration::from_secs(300);
+/// How long quitting waits for a forge refresh in flight, so its cache lock is released.
+const QUIT_WAIT: Duration = Duration::from_secs(3);
+
+/// What the background threads report.
+enum Done {
+    Local(Box<std::result::Result<Snapshot, String>>),
+    Forge,
+}
+
+/// Open the dashboard and run it until `q`.
+pub fn run(ctx: &Context) -> Result<Exit> {
+    let (done_tx, done) = mpsc::channel();
+    let local = spawn_local(ctx, done_tx.clone());
+    let forge = spawn_forge(ctx, done_tx);
+    let mut screen = term::Screen::enter()
+        .map_err(|e| Error::new(format!("cannot open the dashboard: {e}")).try_("grove inbox"))?;
+    let mut app = App::new(&ctx.host);
+    let _ = local.send(());
+    let _ = forge.send(ForgeMode::Auto); // refresh on start when stale
+    app.forge_refreshing = true;
+    let mut last_local = Instant::now();
+    let mut last_forge = Instant::now();
+    let mut counter = crate::act::Counter::default();
+
+    loop {
+        screen
+            .terminal
+            .draw(|frame| view::draw(frame, &app, SystemTime::now()))
+            .map_err(|e| Error::new(format!("cannot draw the dashboard: {e}")))?;
+
+        // What the threads finished.
+        loop {
+            match done.try_recv() {
+                Ok(Done::Local(result)) => {
+                    app.apply(*result);
+                    last_local = Instant::now();
+                }
+                Ok(Done::Forge) => {
+                    app.forge_refreshing = false;
+                    app.refreshing = true;
+                    let _ = local.send(());
+                }
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    return Err(Error::new("the dashboard's refresh threads stopped").try_("grove inbox"));
+                }
+            }
+        }
+        if !app.refreshing && last_local.elapsed() >= LOCAL_EVERY {
+            app.refreshing = true;
+            let _ = local.send(());
+        }
+        if !app.forge_refreshing && last_forge.elapsed() >= FORGE_EVERY {
+            app.forge_refreshing = true;
+            last_forge = Instant::now();
+            let _ = forge.send(ForgeMode::Auto);
+        }
+
+        if !event::poll(Duration::from_millis(250)).unwrap_or(false) {
+            continue;
+        }
+        let Ok(Event::Key(key)) = event::read() else {
+            continue; // a resize redraws on the next pass
+        };
+        let Some(intent) = keys::handle(&mut app, key) else {
+            continue;
+        };
+        match intent {
+            Intent::Quit => break,
+            Intent::Refresh => {
+                app.refreshing = true;
+                app.forge_refreshing = true;
+                last_forge = Instant::now();
+                let _ = forge.send(ForgeMode::Refresh);
+                let _ = local.send(());
+            }
+            Intent::Run { item, confirmed } => {
+                screen.suspend();
+                run_item(ctx, &item, confirmed, &mut counter);
+                term::wait_for_key();
+                screen
+                    .resume()
+                    .map_err(|e| Error::new(format!("cannot reopen the dashboard: {e}")))?;
+                app.refreshing = true;
+                let _ = local.send(());
+            }
+            Intent::Copy(line) => {
+                term::copy(&line);
+                app.message = Some(format!("copied: {line}"));
+            }
+            hiding => hide(&mut app, ctx, &local, hiding),
+        }
+    }
+
+    // Let a forge refresh in flight finish (briefly), so its cache lock is not left behind.
+    if app.forge_refreshing {
+        let until = Instant::now() + QUIT_WAIT;
+        while let Some(left) = until.checked_duration_since(Instant::now()) {
+            match done.recv_timeout(left) {
+                Ok(Done::Forge) | Err(RecvTimeoutError::Disconnected | RecvTimeoutError::Timeout) => break,
+                Ok(Done::Local(_)) => {}
+            }
+        }
+    }
+    drop(screen);
+    Ok(Exit::Ok)
+}
+
+/// `s`, `S`, `d`, `u`: `grove snooze`, `dismiss` and `unhide`, at the rev shown. Say what happened, and refresh.
+fn hide(app: &mut App, ctx: &Context, local: &Sender<()>, intent: Intent) {
+    let dir = ctx.state_dir();
+    let now = SystemTime::now();
+    let done = match intent {
+        Intent::Snooze { id, rev, duration } => {
+            let entry = crate::hide::snooze(&rev, now, duration);
+            crate::hide::set(&dir, &id, &entry).map(|()| entry.display())
+        }
+        Intent::Dismiss { id, rev } => {
+            let entry = crate::hide::dismiss(&rev, now);
+            crate::hide::set(&dir, &id, &entry).map(|()| entry.display())
+        }
+        Intent::Unhide { id } => crate::hide::remove(&dir, &id).map(|_| "unhidden".to_string()),
+        _ => return,
+    };
+    app.message = Some(match done {
+        Ok(what) => what,
+        Err(e) => format!("grove: {}", e.message),
+    });
+    app.refreshing = true;
+    let _ = local.send(());
+}
+
+/// The thread that re-derives the inbox and reads the log, one request at a time (requests made meanwhile are one).
+fn spawn_local(ctx: &Context, done: Sender<Done>) -> Sender<()> {
+    let (tx, rx) = mpsc::channel::<()>();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        while rx.recv().is_ok() {
+            while rx.try_recv().is_ok() {}
+            if done.send(Done::Local(Box::new(snapshot(&ctx)))).is_err() {
+                break;
+            }
+        }
+    });
+    tx
+}
+
+/// The thread that refreshes the forges' cache. `Refresh` wins over `Auto` among requests made meanwhile.
+fn spawn_forge(ctx: &Context, done: Sender<Done>) -> Sender<ForgeMode> {
+    let (tx, rx): (Sender<ForgeMode>, Receiver<ForgeMode>) = mpsc::channel();
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        while let Ok(mut mode) = rx.recv() {
+            while let Ok(more) = rx.try_recv() {
+                if more == ForgeMode::Refresh {
+                    mode = more;
+                }
+            }
+            let now = Context {
+                now: SystemTime::now(),
+                ..ctx.clone()
+            };
+            let _ = inbox::refresh_forges(&now, mode);
+            if done.send(Done::Forge).is_err() {
+                break;
+            }
+        }
+    });
+    tx
+}
+
+/// One snapshot, as of now: the inbox with hidden items (forges from the cache) and the action log.
+pub fn snapshot(base: &Context) -> std::result::Result<Snapshot, String> {
+    let ctx = Context {
+        now: SystemTime::now(),
+        ..base.clone()
+    };
+    let inbox = inbox::derive(&ctx, ForgeMode::Cached).map_err(|e| e.message)?;
+    let actions = crate::log::read(&ctx.state_dir())
+        .map(|(a, _)| a)
+        .unwrap_or_default();
+    Ok(Snapshot { ctx, inbox, actions })
+}
+
+/// Run an item as `grove do` would at a terminal, on the normal screen: re-derive it, check it is what was shown,
+/// print the header, run, and say how it ended.
+fn run_item(
+    base: &Context,
+    shown: &crate::inbox::Item,
+    confirmed: Confirmed,
+    counter: &mut crate::act::Counter,
+) {
+    let ctx = Context {
+        now: SystemTime::now(),
+        ..base.clone()
+    };
+    println!();
+    let item = match crate::act::prepare(&ctx, shown) {
+        Ok(item) => item,
+        Err((why, try_)) => {
+            for line in crate::act::header(&ctx, shown) {
+                println!("{line}");
+            }
+            println!("not run: {why}");
+            if let Some(try_) = try_ {
+                println!("  try: {try_}");
+            }
+            println!();
+            println!("press a key to return to grove");
+            return;
+        }
+    };
+    for line in crate::act::header(&ctx, &item) {
+        println!("{line}");
+    }
+    match crate::act::run(&ctx, &item, confirmed, crate::act::Via::Tui, counter, false) {
+        Ok(_) => match inbox::derive(&ctx, ForgeMode::Cached) {
+            Ok(after) if after.items.iter().all(|i| i.id != item.id) => {
+                println!("ended: {} {} is no longer in the inbox", item.kind, item.short);
+            }
+            Ok(_) => println!("still in the inbox: grove show {}", item.short),
+            Err(_) => println!("? the inbox could not be read again: grove inbox"),
+        },
+        Err(e) => eprintln!("{e}"),
+    }
+    println!();
+    println!("press a key to return to grove");
+}

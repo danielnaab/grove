@@ -138,6 +138,24 @@ impl Drop for Lock {
     }
 }
 
+/// Hide the item `id` with `entry` (`grove snooze`, `grove dismiss`, and the dashboard's `s`, `S` and `d`).
+pub fn set(dir: &Path, id: &str, entry: &Entry) -> Result<()> {
+    update(dir, |h| {
+        h.items.insert(id.to_string(), entry.clone());
+        true
+    })
+}
+
+/// Show the item `id` again (`grove unhide`, the dashboard's `u`); whether it was hidden.
+pub fn remove(dir: &Path, id: &str) -> Result<bool> {
+    let mut removed = false;
+    update(dir, |h| {
+        removed = h.items.remove(id).is_some();
+        removed
+    })?;
+    Ok(removed)
+}
+
 /// A snooze until `now + duration`.
 pub fn snooze(rev: &str, now: SystemTime, duration: Duration) -> Entry {
     Entry {

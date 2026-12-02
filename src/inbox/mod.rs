@@ -15,7 +15,7 @@
 //! entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
 
 mod doctor;
-mod forge;
+pub mod forge;
 mod git;
 mod hosts;
 mod pins;
@@ -36,7 +36,6 @@ use crate::context::Context;
 use crate::error::{Error, Result};
 use crate::fact::Fact;
 use crate::output;
-use crate::sources::State;
 use crate::step::{self, Class, Step};
 
 /// Groups, in the order the inbox shows them.
@@ -202,9 +201,59 @@ pub struct Inbox {
     pub hidden: HiddenCount,
     pub summary: Summary,
     pub sources: Sources,
+    /// When the forges' facts were last refreshed (the oldest of them), for the dashboard's title.
+    #[serde(skip)]
+    pub forge_at: Option<SystemTime>,
 }
 
 impl Inbox {
+    /// An inbox of these items, counted, as `collect` makes it (for the dashboard's tests).
+    pub fn new(ctx: &Context, items: Vec<Item>, sources: Sources, forge_at: Option<SystemTime>) -> Inbox {
+        Inbox {
+            host: ctx.host.clone(),
+            observed_at: crate::observe::Time(ctx.now),
+            hidden: HiddenCount::of(&items),
+            summary: Summary::of(&ctx.host, &items),
+            items,
+            sources,
+            forge_at,
+        }
+    }
+
+    /// `? SOURCE: why` for each source that could not be read, as `grove inbox` prints them under its list. No
+    /// `release.plans` and no `[forges]` are choices, not unknowns; no pot is said once, by `runs`.
+    pub fn source_notes(&self) -> Vec<String> {
+        let mut notes = Vec::new();
+        for (what, state) in [
+            ("git", &self.sources.git),
+            ("runs", &self.sources.pot),
+            ("pins", &self.sources.tuteur),
+            ("hosts", &self.sources.hosts),
+            ("doctor", &self.sources.doctor),
+            ("landing", &self.sources.landing),
+            ("forge", &self.sources.forge),
+        ] {
+            let chosen = match (what, state) {
+                ("landing", State::Absent(_)) => true,
+                ("forge", State::Absent(d)) => d.starts_with("no [forges]"),
+                _ => false,
+            };
+            if chosen {
+                continue;
+            }
+            if what == "doctor"
+                && matches!(self.sources.pot, State::Absent(_))
+                && matches!(state, State::Absent(_))
+            {
+                continue;
+            }
+            if let State::Absent(detail) | State::Failed(detail) = state {
+                notes.push(format!("? {what}: {detail}"));
+            }
+        }
+        notes
+    }
+
     /// Keep only the items `keep` accepts (an address's), and count them again. Handles stay as derived from
     /// the whole inbox.
     pub fn retain(&mut self, keep: impl Fn(&Item) -> bool) {
@@ -259,8 +308,31 @@ impl Inbox {
     }
 }
 
-/// Derive the inbox from this host's facts: git, pot's runs, and pins.
+pub use crate::forge::read::Mode as ForgeMode;
+pub use crate::sources::State;
+
+/// Load the setup (grove.toml at HEAD, the repositories) and derive the inbox, reading the forges as `forge` says.
+pub fn derive(ctx: &Context, forge: ForgeMode) -> Result<Inbox> {
+    let setup = Setup::load(ctx)?;
+    collect_with(ctx, &setup, forge)
+}
+
+/// Refresh the forges' cache now (`ForgeMode::Refresh`) or when stale (`ForgeMode::Auto`), for the dashboard's
+/// background thread: the forge source's state.
+pub fn refresh_forges(ctx: &Context, mode: ForgeMode) -> Result<State> {
+    let setup = Setup::load(ctx)?;
+    Ok(forge::refresh(ctx, &setup, mode))
+}
+
+/// Derive the inbox from this host's facts: git, pot's runs, pins, hosts, landing plans and releases, and the
+/// forges (refreshed when the cache is older than its TTL).
 pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
+    collect_with(ctx, setup, crate::forge::read::Mode::Auto)
+}
+
+/// `collect`, reading the forges as `forge` says: the dashboard reads the cache alone (`Mode::Cached`) and
+/// refreshes it on a thread of its own (`forge::refresh`).
+pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mode) -> Result<Inbox> {
     let (mut drafts, git) = git::items(ctx, setup);
     let sources = crate::sources::Sources::load();
     let (run_drafts, pot) = runs::items(ctx, setup, &sources);
@@ -275,7 +347,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     let (plans, landing) = plans::load(ctx, setup);
     drafts.extend(plans::items(ctx, &plans));
     drafts.extend(release::items(ctx, setup, &sources, &plans)?);
-    let (forge_drafts, forge) = forge::items(ctx, setup);
+    let (forge_drafts, forge, forge_at) = forge::items(ctx, setup, forge);
     drafts.extend(forge_drafts);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
@@ -302,6 +374,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
         items,
         summary,
         sources,
+        forge_at,
     })
 }
 
@@ -516,6 +589,67 @@ pub fn signs_lines(ctx: &Context, signs: &Signs) -> Vec<String> {
     lines
 }
 
+/// One item in full, as `grove show` prints it and the dashboard's detail pane shows it: about the item (id, repo,
+/// class and where it runs, steps, what is signed, hidden, when it ends, rev), then its facts with sources and ages.
+pub fn detail(ctx: &Context, item: &Item) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "{}  {}  {}",
+        item.kind,
+        item.short,
+        tilde_text(ctx, &item.title)
+    );
+    let mut about = output::Table::default();
+    about.row(["id", &tilde_text(ctx, &item.id)]);
+    if let Some(repo) = &item.repo {
+        about.row(["repo", &tilde_text(ctx, repo)]);
+    }
+    if let Some(at) = &item.at {
+        about.row(["at", at]);
+    }
+    let class = match &item.why_not {
+        None if item.next.is_empty() => item.class.name().to_string(),
+        None => format!("{}, runs here ({})", item.class.name(), item.where_),
+        Some(why) => format!("{}, not here: {why}", item.class.name()),
+    };
+    about.row(["class", &class]);
+    if item.next.is_empty() {
+        about.row(["next", "nothing to run"]);
+    }
+    for (n, step) in item.next.iter().enumerate() {
+        let label = if item.next.len() == 1 {
+            "next".to_string()
+        } else {
+            format!("next {}", n + 1)
+        };
+        about.row([label, shown_step(ctx, step)]);
+    }
+    if let Some(signs) = &item.signs {
+        for (n, line) in signs_lines(ctx, signs).into_iter().enumerate() {
+            about.row([if n == 0 { "signs" } else { "" }.to_string(), line]);
+        }
+    }
+    if let Some(hidden) = &item.hidden {
+        about.row(["hidden".to_string(), hidden.display()]);
+    }
+    about.row(["ends when", item.ends_when]);
+    about.row(["rev", &item.rev]);
+    out.push_str(&about.render("  "));
+    out.push_str("\nfacts\n");
+    let mut facts = output::Table::default();
+    for (name, fact) in &item.facts {
+        let value = match &fact.value {
+            Ok(v) => shown_value(ctx, v),
+            Err(_) => "?".into(),
+        };
+        facts.row([name.clone(), value, fact.provenance(ctx.now)]);
+    }
+    out.push_str(&facts.render("  "));
+    out
+}
+
 /// A step for people.
 pub fn shown_step(ctx: &Context, step: &Step) -> String {
     tilde_text(ctx, &step.display(|p: &Path| ctx.tilde(p)))
@@ -594,6 +728,7 @@ mod tests {
                 landing: State::Ok,
                 forge: State::Ok,
             },
+            forge_at: None,
         };
         assert_eq!(inbox.find("git.dirty:h:/y").unwrap().id, "git.dirty:h:/y");
         let short = inbox.items[0].short.clone();

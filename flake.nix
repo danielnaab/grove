@@ -41,10 +41,12 @@
             buildInputs = lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.openssl ];
             # Tests build throwaway git worlds and run grove against them.
             # rollout's estate signs tags and host reports with ssh-keygen.
+            # The dashboard's signal test runs it in a real pty with script(1), from util-linux.
             nativeCheckInputs = [
               pkgs.git
               pkgs.openssh
-            ];
+            ]
+            ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ pkgs.util-linux ];
           };
 
           cargoArtifacts = craneLib.buildDepsOnly commonArgs;
@@ -82,6 +84,24 @@
             };
 
             grove-test = craneLib.cargoTest (commonArgs // { inherit cargoArtifacts; });
+
+            # The CLI alone, without the dashboard's `tui` feature (ratatui, crossterm): it must build, pass clippy
+            # and pass every transcript on its own.
+            grove-cli-clippy = craneLib.cargoClippy (
+              commonArgs
+              // {
+                inherit cargoArtifacts;
+                cargoExtraArgs = "--locked --no-default-features";
+                cargoClippyExtraArgs = "--all-targets -- --deny warnings";
+              }
+            );
+            grove-cli-test = craneLib.cargoTest (
+              commonArgs
+              // {
+                inherit cargoArtifacts;
+                cargoExtraArgs = "--locked --no-default-features";
+              }
+            );
           };
 
           devShell = craneLib.devShell {

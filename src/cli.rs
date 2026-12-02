@@ -8,14 +8,21 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 #[derive(Debug, Parser)]
-#[command(name = "grove", version, about)]
+#[command(
+    name = "grove",
+    version,
+    about,
+    after_help = "With no command: the dashboard at a terminal (a build with the tui feature, the default); \
+                  otherwise, or with --json, grove inbox."
+)]
 pub struct Cli {
     /// Print JSON (schema grove/1)
     #[arg(long, global = true)]
     pub json: bool,
 
+    /// None: the dashboard at a terminal, else `grove inbox`.
     #[command(subcommand)]
-    pub command: Command,
+    pub command: Option<Command>,
 }
 
 #[derive(Debug, Subcommand)]

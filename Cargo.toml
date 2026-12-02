@@ -17,6 +17,18 @@ sha2 = "0.10"                                       # SHA-256 for inbox item ids
 # Blocking HTTP for forge reads (GET only), TLS by the platform: no async runtime, and nothing outside deny.toml's
 # licenses (forge note §13, decision 7).
 ureq = { version = "3.5", default-features = false, features = ["native-tls-no-default"] }
+# The dashboard (`grove` at a terminal), behind the default `tui` feature: a build without it is the CLI alone.
+# ratatui without its default widgets, macros or layout cache; crossterm for raw mode, the alternate screen and keys
+# (the version ratatui's crossterm backend uses, so there is one crossterm).
+ratatui = { version = "0.30", default-features = false, features = ["crossterm"], optional = true }
+crossterm = { version = "0.29", optional = true }
+# Restore the terminal on SIGTERM, SIGHUP and SIGINT, then die of the signal. Already in the tree through crossterm
+# (which uses it for SIGWINCH); std has no signal handling, and doing it by hand would need `unsafe`.
+signal-hook = { version = "0.3", optional = true }
+
+[features]
+default = ["tui"]
+tui = ["dep:ratatui", "dep:crossterm", "dep:signal-hook"]
 
 [dev-dependencies]
 trycmd = "0.15"                                     # Markdown CLI transcripts (docs/reference/cli)

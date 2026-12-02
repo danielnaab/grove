@@ -52,6 +52,19 @@ ok: release.toml (a draft: grove reads ~/.workstation/grove/grove.toml at HEAD)
 
 ```
 
+`[theme]` paints the dashboard's roles (see [the config reference](../config.md#theme)):
+
+```console
+$ grove config check --file theme.toml
+ok: theme.toml (a draft: grove reads ~/.workstation/grove/grove.toml at HEAD)
+  version           1                theme.toml:1
+  theme.failure     bright-red bold  theme.toml:4
+  theme.selection   on #3c3836       theme.toml:5
+  theme.class.push  #fabd2f          theme.toml:6
+  theme.class.sign  #fe8019 bold     theme.toml:7
+
+```
+
 ## Problems
 
 Unknown keys are errors, with their line:
@@ -73,6 +86,19 @@ grove: release-typo.toml has 2 problems
   release-typo.toml:4: release.prepare: unknown placeholder {repository} (grove fills {repo}, {path} and {version})
   release-typo.toml:5: unknown key release.plan (did you mean release.plans?)
   fix: $EDITOR release-typo.toml
+
+```
+
+So are a theme key that is not a role and a word that is not a color or a modifier:
+
+```console
+$ grove config check --file theme-typo.toml
+? 1
+grove: theme-typo.toml has 3 problems
+  theme-typo.toml:4: unknown key theme.failur (did you mean theme.failure?)
+  theme-typo.toml:5: theme.warning: unknown word "orange" (a color is default, black, red, green, yellow, blue, magenta, cyan, white, bright-NAME or #rrggbb; modifiers are bold, dim, italic, underline and reverse)
+  theme-typo.toml:6: unknown key theme.class.deploy
+  fix: $EDITOR theme-typo.toml
 
 ```
 

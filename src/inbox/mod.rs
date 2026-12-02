@@ -421,6 +421,9 @@ pub struct Inbox {
     /// When the forges' facts were last refreshed (the oldest of them), for the dashboard's title.
     #[serde(skip)]
     pub forge_at: Option<SystemTime>,
+    /// The dashboard's colors, from `[theme]` in the config this inbox was derived with.
+    #[serde(skip)]
+    pub theme: crate::theme::Theme,
 }
 
 impl Inbox {
@@ -435,6 +438,7 @@ impl Inbox {
             items,
             sources,
             forge_at,
+            theme: crate::theme::Theme::default(),
         };
         inbox.recount();
         inbox
@@ -628,6 +632,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
         housekeeping: Vec::new(),
         sources,
         forge_at,
+        theme: setup.config.theme.clone(),
     };
     inbox.recount();
     Ok(inbox)
@@ -1127,6 +1132,7 @@ mod tests {
                 forge: State::Ok,
             },
             forge_at: None,
+            theme: crate::theme::Theme::default(),
         };
         assert_eq!(inbox.find("git.dirty:h:/y").unwrap().id, "git.dirty:h:/y");
         let short = inbox.items[0].short.clone();

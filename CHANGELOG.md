@@ -2,7 +2,7 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
-## 0.4.0
+## Unreleased
 
 G2 v1, slice 5: the dashboard (design: `docs/concepts/inbox.md` §8 and §9).
 
@@ -22,7 +22,7 @@ G2 v1, slice 5: the dashboard (design: `docs/concepts/inbox.md` §8 and §9).
 - New dependencies, behind the default `tui` feature: ratatui (without its default widgets, macros and layout
   cache), crossterm, and signal-hook (already in the tree through crossterm). `cargo build --no-default-features` builds the CLI alone.
 
-## Unreleased
+## 0.4.0
 
 G2 v1, slice 1: the inbox, read only (design: `docs/concepts/inbox.md`, grove#4).
 

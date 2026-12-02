@@ -8,7 +8,13 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 #[derive(Debug, Parser)]
-#[command(name = "grove", version, about)]
+#[command(
+    name = "grove",
+    version,
+    about,
+    after_help = "With no command, at a terminal, grove opens the dashboard (a build with the tui feature, the \
+                  default). Without a terminal it prints this help and exits 1."
+)]
 pub struct Cli {
     /// Print JSON (schema grove/1)
     #[arg(long, global = true)]

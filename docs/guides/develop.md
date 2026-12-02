@@ -3,6 +3,7 @@ status: current
 sources:
   - stack decisions, Daniel (2026-11-20)
   - trycmd documentation, https://docs.rs/trycmd
+  - grove inbox model (docs/concepts/inbox.md), §9 and §10 (the dashboard is a thin view, and its tests)
 ---
 
 # Develop and test grove
@@ -10,6 +11,7 @@ sources:
 ```sh
 nix develop          # cargo, rustc, clippy, rustfmt, cargo-deny
 cargo test           # transcripts and integration tests
+cargo test --no-default-features   # the CLI alone, without the dashboard (ratatui, crossterm)
 nix flake check      # the gate: build, clippy (pedantic, deny warnings), fmt, cargo-deny, tests
 ```
 
@@ -31,6 +33,15 @@ matches any number of lines, and `[HOME]` is the fixture home. Other code blocks
 Setups too complex for a transcript are **integration tests** in `tests/*.rs`, against the same
 [fixture world](../../tests/fixtures/README.md) or a variant of it. Examples: running from inside a checkout,
 ambiguous names, worktrees outside the scan, and the guarantee that no repository changes.
+
+The **dashboard** (`grove` at a terminal, [its page](../reference/cli/dashboard.md)) is tested in
+[`tests/tui.rs`](../../tests/tui.rs), through the library: ratatui's `TestBackend` draws the screen for a fixed
+inbox, and the text is compared with [`tests/snapshots/tui/`](../../tests/snapshots/tui/), which play the part of
+transcripts (`GROVE_SNAPSHOTS=overwrite cargo test --test tui` rewrites them; review that diff the same way); a
+table of keys checks each key's state change or intent; and a parity test derives the estate's inbox in a child
+process of the test, in the fixture world's environment, and checks the dashboard lists `grove inbox`'s items and
+shows `grove show`'s text. The same test checks that `src/tui/` uses only the front-end modules (`inbox`, `act`,
+`hide`, `log`, `output`, and the plain types `context`, `error`, `exit`, `step`).
 
 ## Why trycmd, not scrut
 

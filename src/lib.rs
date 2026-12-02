@@ -45,3 +45,5 @@ pub mod pins;
 pub mod sources;
 pub mod state;
 pub mod step;
+#[cfg(feature = "tui")]
+pub mod tui;

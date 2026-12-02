@@ -1,0 +1,12 @@
+grove · testhost · 0 items · read 0s ago · forge ?
+┌ inbox ─────────────────────────────────────────┐┌ detail ────────────────────────────────────────┐
+│nothing needs you                               ││                                                │
+│                                                ││                                                │
+│? runs: pot runs --json exited 2                ││                                                │
+│                                                ││                                                │
+│                                                ││                                                │
+│                                                ││                                                │
+│                                                ││                                                │
+└────────────────────────────────────────────────┘└────────────────────────────────────────────────┘
+history nothing run yet (grove log)
+⏎ run  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history

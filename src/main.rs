@@ -17,6 +17,10 @@ use grove::exit::Exit;
 use grove::{commands, forge, output};
 
 fn main() -> ExitCode {
+    #[cfg(feature = "tui")]
+    if let Some(exit) = dashboard() {
+        return exit;
+    }
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(err) => return usage_error(&err),
@@ -90,6 +94,24 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
             command: ConfigCommand::Check { file },
         } => commands::config_check::run(ctx, file.as_deref()),
     }
+}
+
+/// `grove` alone, with a terminal on stdin and stdout: the dashboard. Anything else (an argument, `--json`, no
+/// terminal) is the CLI, where `grove` alone is a usage error that prints the help (exit 1).
+#[cfg(feature = "tui")]
+fn dashboard() -> Option<ExitCode> {
+    use std::io::IsTerminal;
+    if std::env::args_os().len() != 1 || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+        return None;
+    }
+    let result = Context::from_env(false).and_then(|ctx| grove::tui::run(&ctx));
+    Some(match result {
+        Ok(exit) => exit.into(),
+        Err(error) => {
+            output::print_error("tui", false, &error);
+            Exit::Error.into()
+        }
+    })
 }
 
 /// `--help` and `--version` exit 0. A usage error exits 1, not clap's 2, and is JSON under `--json`.

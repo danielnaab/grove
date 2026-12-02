@@ -12,6 +12,8 @@ exact output. The pages are also grove's tests (see [develop and test grove](../
 run in the [fixture world](../../../tests/fixtures/README.md), on host `testhost`, where `tuteur` and `pot` are
 not installed. That is why pins and runs show as `?`.
 
+- [`grove`](dashboard.md): the dashboard, at a terminal (the inbox, an item in full, the history; every action
+  one of the commands below)
 - [`grove ls`](ls.md): list repositories
 - [`grove status`](status.md): one repository, fact by fact
 - [`grove sync`](sync.md): fetch everything, merge nothing
@@ -56,6 +58,8 @@ Options:
       --json     Print JSON (schema grove/1)
   -h, --help     Print help
   -V, --version  Print version
+
+With no command, at a terminal, grove opens the dashboard (a build with the tui feature, the default). Without a terminal it prints this help and exits 1.
 
 $ grove --version
 grove 0.4.0

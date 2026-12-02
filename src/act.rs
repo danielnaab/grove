@@ -93,6 +93,9 @@ pub fn header(ctx: &Context, item: &Item) -> Vec<String> {
         ),
         format!("  on {}, class {}", item.where_, item.class.name()),
     ];
+    if let Some(key) = item.chosen {
+        lines.push(format!("  alternative {key}: {}", item.verb));
+    }
     for (n, step) in item.next.iter().enumerate() {
         lines.push(format!("  {}  {}", n + 1, crate::inbox::shown_step(ctx, step)));
     }
@@ -138,12 +141,20 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
     }
     let inbox = crate::inbox::derive(ctx, crate::inbox::ForgeMode::Cached)
         .map_err(|e| (e.message, e.try_.or(e.fix)))?;
-    let Some(item) = inbox.items.into_iter().find(|i| i.id == shown.id) else {
+    let Some(mut item) = inbox.items.into_iter().find(|i| i.id == shown.id) else {
         return Err((
             format!("{} is no longer in the inbox (it may have ended)", shown.short),
             Some("grove inbox".into()),
         ));
     };
+    if let Some(key) = shown.chosen {
+        item = item.choose(key).ok_or_else(|| {
+            (
+                format!("{} no longer offers {key}", shown.short),
+                Some(format!("grove show {}", shown.short)),
+            )
+        })?;
+    }
     may_run(&item, Some(&shown.rev))?;
     if item.next != shown.next || item.signs != shown.signs {
         return Err((

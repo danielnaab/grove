@@ -154,7 +154,7 @@ fn print_housekeeping(ctx: &Context, inbox: &Inbox) {
 fn item_row(ctx: &Context, item: &Item) -> [String; 4] {
     [
         item.short.clone(),
-        item.kind.to_string(),
+        item.verb.to_string(),
         inbox::tilde_text(ctx, &item.title),
         item.class.name().to_string(),
     ]

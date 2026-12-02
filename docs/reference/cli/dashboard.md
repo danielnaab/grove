@@ -5,6 +5,7 @@ sources:
   - grove forge model (docs/concepts/forge.md), decision 5 (the TUI refreshes forge facts every TTL while open)
   - tests/tui.rs (render snapshots in tests/snapshots/tui/, the key table, CLI parity in the estate)
   - "G2.1 UX pass, slice 1: two tiers, decided by Daniel 2026-12-01 (docs/concepts/inbox.md §12)"
+  - "G2.1 UX pass, slice 2: verbs, the detail pane's lead, item menus (Daniel, 2026-12-01/02; docs/concepts/inbox.md §13)"
 ---
 
 # grove (the dashboard)
@@ -16,19 +17,31 @@ action it takes is one of them.
 
 ```text
 grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
-┌ inbox ──────────────────────────────────────────┐┌ plan.sign bd0f65 ─────────────────────────────┐
-│release                                          ││plan.sign  bd0f65  plan 2026-12-01-tool-0.3.0: │
-│▸ plan     plan 2026-12-01-tool-0.3.0: uns…  sign││  id         plan:2026-12-01-tool-0.3.0        │
-│runs                                             ││  class      sign, runs here (testhost)        │
-│  run      beta: pot run a1b2 in review, 2…  read││  next 1     cd ~/records/landing/2026-12 && … │
-│hosts                                            ││  signs      ~/records/landing/2026-12/…       │
-│  host     mac: ~/.workstation … elsewhere   host││  ...                                          │
-│housekeeping                                     ││                                               │
-│  + alpha  1 unpushed                            ││facts                                          │
-└─────────────────────────────────────────────────┘└───────────────────────────────────────────────┘
+┌ inbox ─────────────────────────────────────────┐┌ Review run 40c7fd ────────────────────────────────┐
+│release                                         ││Review run · beta: pot run a1b2 in review, 2 commi…│
+│  Sign plan   plan 2026-12-01-tool-0.3.0: …  sign││pot run a1b2 ended with 2 commits waiting for      │
+│runs                                            ││review. Fetch them into your checkout to look at   │
+│▸ Review run  beta: pot run a1b2 in review…  read││them (pot review).                                 │
+│hosts                                           ││                                                   │
+│  Switch      mac: ~/.workstation … elsewhere host││  cd ~/src/beta                                    │
+│housekeeping                                    ││  pot review a1b2 --fetch                          │
+│  + alpha  1 unpushed                           ││                                                   │
+│                                                ││read, runs here (testhost)                         │
+│                                                ││ends when the run is fetched or discarded          │
+│                                                ││also (.): Show run · Run log · Discard run         │
+│                                                ││                                                   │
+│                                                ││i: details (ids, revs, facts)                      │
+└────────────────────────────────────────────────┘└───────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-⏎ run  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  …
+⏎ run  . more  i details  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  …
 ```
+
+Each row starts with the item's **verb**, what Enter does (`Review run`, `Push`, `Grant`), and ends with its
+class as a short tag. The **detail pane** leads with the verb and title, one plain sentence (what happened, what
+you would do), and the command in bold: `cd DIR` on a line of its own, and a long argv broken between words with
+` \` (never inside a quoted word), so it still reads as one command. Then the class, where it runs, when it ends,
+and the alternatives. `i` adds the details: kind, handle, id, what is signed with its SHA-256, `rev`, and the facts
+with their sources and ages (all of it is [`grove show`](show.md)).
 
 The list has the inbox's [two tiers](inbox.md#two-tiers): what needs you, item by item, then **housekeeping**, one
 line per repository (`+ alpha  1 unpushed`). Opening a line (`-`) lists its items under it, each one an item like
@@ -42,6 +55,8 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
 | `j` `k`, arrows, `g` `G`, PgUp PgDn | move | |
 | →, space; ← | open a housekeeping line; close it (from the line or one of its items) | `grove inbox --housekeeping` |
 | Enter | on a housekeeping line, open or close it; on an item, run the item's steps: `read` and `local` at once; `push`, `sign`, `merge` and `host` open a dialog that repeats host, class, steps and what is signed, where only `y` runs | `grove do ITEM --rev REV` |
+| `.` | the item's menu: Enter's action, then its alternatives from the commands of the tool that owns it (pot's `show`, `log`, `discard` for a run in review; `git log` of a branch's commits; `git status`; `tuteur status`). Enter or the entry's number chooses, and it runs as Enter would (by its class); Esc closes. No free-form command | `grove do ITEM --alt KEY` |
+| `i` | show or hide the details in the detail pane | `grove show ITEM` |
 | `c` | copy the steps as a shell line (OSC 52, so it works over ssh and in tmux); the only action on another host's or a manual item | |
 | `s`, `S` | snooze for a day; snooze for a duration you type (`Nh`, `Nd`, `Nw`) | `grove snooze ITEM [DUR]` |
 | `d`, `u` | dismiss; unhide | `grove dismiss ITEM`, `grove unhide ITEM` |

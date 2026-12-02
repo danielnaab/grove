@@ -8,7 +8,7 @@ mod cli;
 
 use std::process::ExitCode;
 
-use clap::Parser;
+use clap::FromArgMatches;
 
 use cli::{Cli, Command, ConfigCommand};
 use grove::context::Context;
@@ -21,7 +21,10 @@ fn main() -> ExitCode {
     if let Some(exit) = dashboard() {
         return exit;
     }
-    let cli = match Cli::try_parse() {
+    let parsed = cli::command()
+        .try_get_matches()
+        .and_then(|matches| Cli::from_arg_matches(&matches));
+    let cli = match parsed {
         Ok(cli) => cli,
         Err(err) => return usage_error(&err),
     };
@@ -77,6 +80,7 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
             rev,
             show,
             execute,
+            alt,
         } => commands::do_::run(
             ctx,
             &commands::do_::Args {
@@ -84,6 +88,7 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
                 rev: rev.as_deref(),
                 show,
                 execute,
+                alt: alt.as_deref(),
             },
         ),
         Command::Forge {

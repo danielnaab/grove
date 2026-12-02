@@ -24,6 +24,8 @@ pub struct Args<'a> {
     pub rev: Option<&'a str>,
     pub show: bool,
     pub execute: bool,
+    /// Run this alternative of each item instead of its `next` (`--alt KEY`).
+    pub alt: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -59,6 +61,15 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
     let setup = Setup::load(ctx)?;
     let inbox = inbox::collect(ctx, &setup)?;
     let items = resolve(&inbox, args.items)?;
+    let chosen = args.alt.map(|key| alternatives(&items, key)).transpose()?;
+    let items: Vec<&Item> = match &chosen {
+        None => items,
+        Some(chosen) => {
+            let chosen: Vec<&Item> = chosen.iter().collect();
+            check_alone(&chosen)?;
+            chosen
+        }
+    };
 
     let tty = std::io::stdin().is_terminal();
     // What each item needs before it may run: nothing (a policy), or a refusal and a command that helps.
@@ -156,6 +167,30 @@ fn resolve<'a>(inbox: &'a inbox::Inbox, handles: &[String]) -> Result<Vec<&'a It
             items.push(item);
         }
     }
+    check_alone(&items)?;
+    Ok(items)
+}
+
+/// Each item as its alternative `key` runs it (`--alt KEY`), or an error naming the alternatives it has.
+fn alternatives(items: &[&Item], key: &str) -> Result<Vec<Item>> {
+    items
+        .iter()
+        .map(|i| {
+            i.choose(key).ok_or_else(|| {
+                let offers = if i.alternatives.is_empty() {
+                    "it has no alternatives".to_string()
+                } else {
+                    format!("its alternatives: {}", i.alt_keys())
+                };
+                Error::new(format!("{} has no alternative {key} ({offers})", i.short))
+                    .try_(format!("grove show {}", i.short))
+            })
+        })
+        .collect()
+}
+
+/// A confirm-class item runs alone.
+fn check_alone(items: &[&Item]) -> Result<()> {
     if items.len() > 1
         && let Some(alone) = items.iter().find(|i| i.class > Class::Local)
     {
@@ -167,7 +202,7 @@ fn resolve<'a>(inbox: &'a inbox::Inbox, handles: &[String]) -> Result<Vec<&'a It
         ))
         .try_(format!("grove do {}", alone.short)));
     }
-    Ok(items)
+    Ok(())
 }
 
 /// The JSON document, under `--json`.

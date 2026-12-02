@@ -19,7 +19,7 @@ use std::time::{Duration, SystemTime};
 use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
 use grove::context::Context;
 use grove::fact::Fact;
-use grove::inbox::{Inbox, Item, Signs, Sources, State};
+use grove::inbox::{Alt, Inbox, Item, Signs, Sources, State};
 use grove::log::{Action, Confirmed, Outcome};
 use grove::step::{Class, Step};
 use grove::tui::app::{App, Intent, Mode, Snapshot};
@@ -52,9 +52,11 @@ fn item(id: &str, kind: &'static str, group: &'static str, title: &str, next: Ve
         short,
         rev: "0123456789ab".into(),
         kind,
+        verb: grove::inbox::words::verb(kind),
         group,
         tier: grove::inbox::tier_of(kind),
         title: title.into(),
+        sentence: grove::inbox::words::sentence(kind, title, &facts),
         repo: None,
         at: None,
         facts,
@@ -63,14 +65,27 @@ fn item(id: &str, kind: &'static str, group: &'static str, title: &str, next: Ve
         runs_here: true,
         why_not: None,
         next,
+        alternatives: Vec::new(),
         signs: None,
         hidden: None,
         ends_when: "the fixture changes",
         folded_into: None,
         repo_name: None,
+        chosen: None,
     }
 }
 
+/// The item with these facts too, its sentence said again from them.
+fn with_facts(mut item: Item, pairs: &[(&str, serde_json::Value)]) -> Item {
+    for (name, value) in pairs {
+        item.facts
+            .insert((*name).to_string(), Fact::known(value.clone(), "fixture", now()));
+    }
+    item.sentence = grove::inbox::words::sentence(item.kind, &item.title, &item.facts);
+    item
+}
+
+#[allow(clippy::too_many_lines)] // the fixture items, written out
 /// One item of each kind of action: sign (with what it signs), read, push, nothing to run (hidden), and another
 /// host's.
 fn items() -> Vec<Item> {
@@ -119,27 +134,58 @@ fn items() -> Vec<Item> {
         entries: vec!["merge tool#5 main -> 6847c9b35aff".into()],
         tags: Vec::new(),
     });
-    let run = item(
-        "run:testhost:a1b2:2026-11-20T09:00:00",
-        "run.review",
-        "runs",
-        "beta: pot run a1b2 in review, 2 commits (1 unsigned)",
-        vec![Step::run(
-            ["pot", "review", "a1b2", "--fetch"],
-            Path::new("/home/u/src/beta"),
-            Class::Read,
-        )],
+    let beta = Path::new("/home/u/src/beta");
+    let mut run = with_facts(
+        item(
+            "run:testhost:a1b2:2026-11-20T09:00:00",
+            "run.review",
+            "runs",
+            "beta: pot run a1b2 in review, 2 commits (1 unsigned)",
+            vec![Step::run(["pot", "review", "a1b2", "--fetch"], beta, Class::Read)],
+        ),
+        &[
+            ("run", json!("a1b2")),
+            ("commits", json!({"total": 2, "unsigned": 1})),
+        ],
     );
-    let mut push = item(
-        "git.unpushed:testhost:/home/u/src/alpha:main",
-        "git.unpushed",
-        "repos",
-        "alpha main: 2 commits not pushed",
-        vec![Step::run(
-            ["git", "-C", "/home/u/src/alpha", "push"],
-            Path::new("/home/u/src/alpha"),
-            Class::Push,
-        )],
+    run.alternatives = vec![
+        Alt::new(
+            "show",
+            "Show run",
+            vec![Step::run(["pot", "review", "a1b2"], beta, Class::Read)],
+        ),
+        Alt::new(
+            "log",
+            "Run log",
+            vec![Step::run(["pot", "runs", "a1b2"], beta, Class::Read)],
+        ),
+        Alt::new(
+            "discard",
+            "Discard run",
+            vec![Step::run(
+                ["pot", "review", "a1b2", "--discard"],
+                beta,
+                Class::Local,
+            )],
+        ),
+    ];
+    let mut push = with_facts(
+        item(
+            "git.unpushed:testhost:/home/u/src/alpha:main",
+            "git.unpushed",
+            "repos",
+            "alpha main: 2 commits not pushed",
+            vec![Step::run(
+                ["git", "-C", "/home/u/src/alpha", "push"],
+                Path::new("/home/u/src/alpha"),
+                Class::Push,
+            )],
+        ),
+        &[
+            ("branch", json!("main")),
+            ("upstream", json!("origin/main")),
+            ("ahead", json!(2)),
+        ],
     );
     push.repo = Some("git.example.org/daniel/alpha".into());
     push.repo_name = Some("alpha".into());
@@ -540,6 +586,108 @@ fn keys() {
         Some(Intent::Refresh)
     ));
     assert!(matches!(press(&mut app, KeyCode::Char('q')), Some(Intent::Quit)));
+}
+
+/// `.` opens the item's menu: Enter's action, then the alternatives from its tool's commands (inbox note §13).
+/// Choosing one does what Enter does with it: a local alternative runs on the key, as `grove do ITEM --alt KEY`.
+#[test]
+fn the_menu_offers_the_alternatives() {
+    let mut app = app();
+    select(&mut app, "run.review");
+    assert!(press(&mut app, KeyCode::Char('.')).is_none());
+    assert!(matches!(app.mode, Mode::Menu { cursor: 0, .. }));
+    snapshot("menu", &render(&app, 140, 30));
+
+    // Esc closes it; Enter on the first entry is Enter on the item.
+    press(&mut app, KeyCode::Esc);
+    assert!(matches!(app.mode, Mode::List));
+    press(&mut app, KeyCode::Char('.'));
+    match press(&mut app, KeyCode::Enter) {
+        Some(Intent::Run { item, confirmed }) => {
+            assert_eq!(item.chosen, None);
+            assert_eq!(
+                item.next[0].display(|p| p.display().to_string()),
+                "cd /home/u/src/beta && pot review a1b2 --fetch"
+            );
+            assert_eq!(confirmed, Confirmed::Key);
+        }
+        other => panic!("{other:?}"),
+    }
+
+    // A number chooses; j and k move. Discard is local: it runs on the key.
+    press(&mut app, KeyCode::Char('.'));
+    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('j'));
+    press(&mut app, KeyCode::Char('k'));
+    assert!(matches!(app.mode, Mode::Menu { cursor: 1, .. }));
+    match press(&mut app, KeyCode::Char('4')) {
+        Some(Intent::Run { item, confirmed }) => {
+            assert_eq!(item.chosen, Some("discard"));
+            assert_eq!(item.verb, "Discard run");
+            assert_eq!(item.class, Class::Local);
+            assert_eq!(
+                item.next[0].display(|p| p.display().to_string()),
+                "cd /home/u/src/beta && pot review a1b2 --discard"
+            );
+            assert_eq!(confirmed, Confirmed::Key);
+        }
+        other => panic!("{other:?}"),
+    }
+    // A number past the entries does nothing; the menu stays.
+    press(&mut app, KeyCode::Char('.'));
+    assert!(press(&mut app, KeyCode::Char('9')).is_none());
+    assert!(matches!(app.mode, Mode::Menu { .. }));
+}
+
+/// The detail pane leads with the verb, a plain sentence and the command; `i` adds the ids, revs and facts.
+#[test]
+fn i_shows_the_details() {
+    let mut app = app();
+    select(&mut app, "run.review");
+    press(&mut app, KeyCode::Char('i'));
+    assert!(app.details);
+    snapshot("details", &render(&app, 140, 30));
+    press(&mut app, KeyCode::Char('i'));
+    assert!(!app.details);
+}
+
+/// A long command breaks between words, with ` \`, never inside a path; `cd DIR` is a line of its own.
+#[test]
+fn a_long_command_breaks_between_words() {
+    let dir = Path::new("/home/u/src/worktrees/knowledge-base-kit/agent-release-notes-and-upgrade-guide");
+    let long = item(
+        "pin:testhost:/home/u/src/worktrees/knowledge-base-kit/agent-release-notes-and-upgrade-guide:pattern kbk",
+        "pin.behind",
+        "repos",
+        "knowledge-base-kit: pattern notebook-kit v3.1.0, latest v3.2.0",
+        vec![
+            Step::run(
+                [
+                    "tuteur",
+                    "upgrade",
+                    "-C",
+                    "/home/u/src/worktrees/knowledge-base-kit/agent-release-notes-and-upgrade-guide",
+                    "notebook-kit@v3.2.0",
+                ],
+                dir,
+                Class::Local,
+            ),
+            Step::run(
+                ["sh", "-c", "echo 'a quoted phrase that must stay whole' && true"],
+                Path::new("/home/u/src/a"),
+                Class::Local,
+            ),
+        ],
+    );
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx(), vec![long], sources(), None),
+        ctx: ctx(),
+        actions: Vec::new(),
+    }));
+    press(&mut app, KeyCode::Char('a'));
+    select(&mut app, "pin.behind");
+    snapshot("long-command", &render(&app, 120, 24));
 }
 
 /// Housekeeping lines (inbox note §12): one per repository, opened and closed by keys; item keys on a line say

@@ -8,7 +8,7 @@ sources:
 
 # grove do
 
-`grove do ITEM… [--rev REV] [--show] [--execute] [--json]` runs [inbox](inbox.md) items' `next` steps **on this
+`grove do ITEM… [--rev REV] [--show] [--execute] [--alt KEY] [--json]` runs [inbox](inbox.md) items' `next` steps **on this
 host, as you**: each step's argv, exactly as shown, in its `cwd`, with your environment and the terminal attached.
 It is the only grove command that changes anything. ITEM is a full id or a unique prefix of 4 or more hex digits
 of its `short`.
@@ -64,6 +64,25 @@ step 1 of 1: pot review a1b2 --fetch
 pot (fixture): fetched run a1b2
 step 1 of 1: exit 0
 still in the inbox: grove show 40c7fd
+
+```
+
+`--alt KEY` runs one of the item's alternatives instead of its `next`: the other things to do with it, from the
+commands of the tool that owns it, which [`grove show`](show.md) lists under `also` and the dashboard's `.` menu
+offers (a run in review: pot's `show`, `log` and `discard`). The alternative is confirmed by its own class, by the
+same rules, and logged as the item's action:
+
+```console
+$ grove do 40c7 --alt discard --show
+run.review  40c7fd  beta: pot run a1b2 in review, 2 commits (1 unsigned)
+  on testhost, class local
+  alternative discard: Discard run
+  1  cd ~/src/beta && pot review a1b2 --discard
+
+$ grove do 40c7 --alt accept
+? 1
+grove: 40c7fd has no alternative accept (its alternatives: show, log, discard)
+  try: grove show 40c7fd
 
 ```
 

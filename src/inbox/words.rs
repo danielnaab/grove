@@ -1,0 +1,233 @@
+//! What an item says to a person (`docs/concepts/inbox.md` §13): a verb for what its `next` does (`Push`, `Grant`,
+//! `Review run`), and one plain sentence of what happened and what you would do. The list shows the verb where it
+//! showed the kind; the detail pane and `grove show` lead with the sentence and the command. Both derive from the
+//! kind and the facts alone, so every view says the same, and `grove/1` carries them as `verb` and `sentence`.
+
+use std::collections::BTreeMap;
+
+use serde_json::Value;
+
+use crate::fact::Fact;
+
+/// The verb for an item of `kind`: what running its `next` does, in a word or two.
+pub fn verb(kind: &str) -> &'static str {
+    match kind {
+        "git.unpushed" => "Push",
+        "git.behind" => "Fast-forward",
+        "git.dirty" => "See changes",
+        "git.worktrees" => "Clean up",
+        "run.review" => "Review run",
+        "run.stopped" => "Grant",
+        "pin.behind" => "Upgrade pin",
+        "host.step" => "Switch",
+        "host.report" => "Report",
+        "pot.doctor" => "Fix",
+        "release.unreleased" => "Prepare release",
+        "plan.sign" => "Sign plan",
+        "plan.land" => "Land plan",
+        "forge.pr" => "Open PR",
+        "forge.ci" => "Open CI",
+        "forge.credential" => "Add token",
+        _ => "Look",
+    }
+}
+
+/// A fact's value, when grove could read it.
+fn fact<'a>(facts: &'a BTreeMap<String, Fact<Value>>, name: &str) -> Option<&'a Value> {
+    facts.get(name).and_then(|f| f.value.as_ref().ok())
+}
+
+fn text<'a>(facts: &'a BTreeMap<String, Fact<Value>>, name: &str) -> Option<&'a str> {
+    fact(facts, name).and_then(Value::as_str)
+}
+
+fn number(facts: &BTreeMap<String, Fact<Value>>, name: &str) -> u64 {
+    fact(facts, name).and_then(Value::as_u64).unwrap_or(0)
+}
+
+/// `1 commit`, `2 commits`.
+fn count(n: u64, what: &str) -> String {
+    crate::output::plural(usize::try_from(n).unwrap_or(usize::MAX), what)
+}
+
+/// What happened, and what you would do, in one or two plain sentences. Paths are as the facts hold them
+/// (absolute); views show them with `~`.
+#[allow(clippy::too_many_lines)] // one arm per kind, each a sentence
+pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) -> String {
+    let get = |name: &str| text(facts, name);
+    let short = |sha: &str| sha.chars().take(7).collect::<String>();
+    match kind {
+        "git.unpushed" => {
+            let branch = get("branch").unwrap_or("the branch");
+            match get("upstream") {
+                Some(up) => format!(
+                    "{} on {branch} {} not on {up} yet. Push {}.",
+                    count(number(facts, "ahead"), "commit"),
+                    if number(facts, "ahead") == 1 { "is" } else { "are" },
+                    if number(facts, "ahead") == 1 { "it" } else { "them" },
+                ),
+                None => format!("{branch} has no upstream yet. Push it, and set one."),
+            }
+        }
+        "git.behind" => format!(
+            "{} is clean and {} behind {}. Fast-forward it.",
+            get("branch").unwrap_or("The branch"),
+            count(number(facts, "behind"), "commit"),
+            get("upstream").unwrap_or("its upstream"),
+        ),
+        "git.dirty" => {
+            let n = fact(facts, "changed")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            format!(
+                "{} changed and not committed. Committing them is yours (or an agent's) to do; look first.",
+                if n == 1 {
+                    "1 file is".to_string()
+                } else {
+                    format!("{n} files are")
+                }
+            )
+        }
+        "git.worktrees" => {
+            let n = fact(facts, "worktrees")
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len);
+            format!(
+                "{} merged into {} and only behind it now. Remove {} when you have looked.",
+                if n == 1 {
+                    "1 worktree was".to_string()
+                } else {
+                    format!("{n} worktrees were")
+                },
+                get("default_branch").unwrap_or("the default branch"),
+                if n == 1 { "it" } else { "them" },
+            )
+        }
+        "run.review" => {
+            let run = get("run").unwrap_or("?");
+            let commits = fact(facts, "commits")
+                .and_then(|c| c["total"].as_u64())
+                .map_or_else(|| "its work".to_string(), |n| count(n, "commit"));
+            format!(
+                "pot run {run} ended with {commits} waiting for review. Fetch them into your checkout to look at them \
+                 (pot review)."
+            )
+        }
+        "run.stopped" => {
+            let run = get("run").unwrap_or("?");
+            let reason = get("reason").filter(|r| !r.is_empty()).unwrap_or("permission");
+            format!(
+                "pot run {run} stopped: it needs a {reason}. Grant it if you want it to run, then start it again."
+            )
+        }
+        "pin.behind" => {
+            let latest = fact(facts, "latest");
+            let provider = latest
+                .and_then(|l| l["provider"].as_str())
+                .unwrap_or("its provider");
+            let tag = latest
+                .and_then(|l| l["tag"].as_str())
+                .unwrap_or("a newer release");
+            let pin = fact(facts, "pin");
+            let at = pin
+                .and_then(|p| p["tag"].as_str().map(str::to_string))
+                .or_else(|| pin.and_then(|p| p["commit"].as_str()).map(short))
+                .unwrap_or_else(|| "an older commit".into());
+            format!("The pin of {provider} is at {at}; {provider} has released {tag}. Upgrade the pin.")
+        }
+        "host.step" => {
+            let activated = get("activated").map_or_else(|| "?".into(), short);
+            let head = get("head").map_or_else(|| "?".into(), short);
+            format!("The host activated {activated}, but HEAD is {head}. Switch, to activate HEAD.")
+        }
+        "host.report" => {
+            "This host's report is not verified, or is old. Make a fresh one on that host.".to_string()
+        }
+        "pot.doctor" => "pot doctor marks a check. Do what it says, then it clears.".to_string(),
+        "release.unreleased" => {
+            let commits = fact(facts, "unreleased")
+                .and_then(|u| u["commits"].as_u64())
+                .unwrap_or(0);
+            let latest = fact(facts, "latest")
+                .and_then(|l| l["tag"].as_str())
+                .unwrap_or("the latest release");
+            let version = fact(facts, "version").and_then(|v| v["version"].as_str());
+            match version {
+                Some(v) => format!(
+                    "{} on main since {latest}. Prepare release {v}.",
+                    count(commits, "commit")
+                ),
+                None => format!(
+                    "{} on main since {latest}. Prepare a release.",
+                    count(commits, "commit")
+                ),
+            }
+        }
+        "plan.sign" => "A landing plan is not signed yet. Read its entries, then sign it.".to_string(),
+        "plan.land" => "A landing plan is signed and has not landed. Land it.".to_string(),
+        "forge.pr" => {
+            let pull = fact(facts, "pull");
+            let n = pull.and_then(|p| p["number"].as_u64()).unwrap_or(0);
+            let ci = pull.and_then(|p| p["ci"]["state"].as_str()).unwrap_or("unknown");
+            let whose = match pull {
+                Some(p) if p["review_requested"] == Value::Bool(true) => "requests your review",
+                Some(p) if p["mine"] == Value::Bool(true) => "is yours",
+                Some(p) if p["agent"] == Value::Bool(true) => "is an agent's",
+                _ => "is open",
+            };
+            if pull.is_some_and(|p| p["checked_out"] == Value::Bool(false)) {
+                format!(
+                    "Pull request #{n} {whose}, in a repository with no checkout here. Open it in a browser."
+                )
+            } else {
+                format!("Pull request #{n} {whose}; CI is {ci}. Open it to review.")
+            }
+        }
+        "forge.ci" => {
+            let ci = fact(facts, "ci");
+            let branch = ci
+                .and_then(|c| c["branch"].as_str())
+                .unwrap_or("the default branch");
+            format!("CI failed on {branch}. Open the CI runs to see why.")
+        }
+        _ => format!("{title}."),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(pairs: &[(&str, Value)]) -> BTreeMap<String, Fact<Value>> {
+        pairs
+            .iter()
+            .map(|(k, v)| {
+                (
+                    (*k).to_string(),
+                    Fact::known(v.clone(), "test", std::time::SystemTime::UNIX_EPOCH),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn sentences() {
+        use serde_json::json;
+        let unpushed = facts(&[
+            ("branch", json!("main")),
+            ("upstream", json!("origin/main")),
+            ("ahead", json!(2)),
+        ]);
+        assert_eq!(
+            sentence("git.unpushed", "", &unpushed),
+            "2 commits on main are not on origin/main yet. Push them."
+        );
+        let none = facts(&[("branch", json!("feature")), ("upstream", Value::Null)]);
+        assert_eq!(
+            sentence("git.unpushed", "", &none),
+            "feature has no upstream yet. Push it, and set one."
+        );
+        assert_eq!(sentence("odd.kind", "a title", &facts(&[])), "a title.");
+        assert_eq!(verb("odd.kind"), "Look");
+    }
+}

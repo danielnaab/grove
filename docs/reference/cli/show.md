@@ -3,26 +3,44 @@ status: draft
 sources:
   - grove inbox model (docs/concepts/inbox.md, grove#4), §2 Handles, §3 and §7, decided by Daniel 2026-12-01
   - tests/fixtures/README.md, "The estate" (the world these transcripts run in)
+  - "G2.1 UX pass, slice 2: the detail pane leads with a sentence and the command, details behind a toggle (Daniel, 2026-12-01; docs/concepts/inbox.md §13)"
 ---
 
 # grove show
 
-`grove show ITEM [--json]` shows one [inbox](inbox.md) item in full: its facts with their sources and ages, its
-steps, its class and where it may run. ITEM is a full id or a unique prefix of 4 or more hex digits of its
-`short`. The inbox is derived afresh, so an item that has ended is not found.
+`grove show ITEM [--json]` shows one [inbox](inbox.md) item in full. It leads with what a person needs: the verb
+and title, one plain sentence (what happened, what you would do), the command, with `cd DIR` on a line of its own,
+then its class, where it runs and when it ends. Then the alternatives (`also`), each with its key for [`grove do
+ITEM --alt KEY`](do.md), and the details: kind, handle, id, repository, what is signed, `rev`, and the facts with
+their sources and ages. The dashboard's detail pane shows the same lead, with the details behind `i`. ITEM is a
+full id or a unique prefix of 4 or more hex digits of its `short`. The inbox is derived afresh, so an item that
+has ended is not found.
 
 These transcripts run in the [estate](../../../tests/fixtures/README.md#the-estate), on host `testhost`.
 
 ```console
 $ grove show 40c7
-run.review  40c7fd  beta: pot run a1b2 in review, 2 commits (1 unsigned)
-  id         run:testhost:a1b2:2026-11-20T09:00:00
-  repo       git.example.org/daniel/beta
-  at         2026-11-20T09:30:00
-  class      read, runs here (testhost)
-  next       cd ~/src/beta && pot review a1b2 --fetch
-  ends when  the run is fetched or discarded
-  rev        89815fcb827e
+Review run · beta: pot run a1b2 in review, 2 commits (1 unsigned)
+pot run a1b2 ended with 2 commits waiting for review. Fetch them into your checkout to look at them (pot review).
+
+  cd ~/src/beta
+  pot review a1b2 --fetch
+
+read, runs here (testhost)
+ends when the run is fetched or discarded
+
+also (grove do 40c7fd --alt KEY)
+  show     Show run     read   cd ~/src/beta && pot review a1b2
+  log      Run log      read   cd ~/src/beta && pot runs a1b2
+  discard  Discard run  local  cd ~/src/beta && pot review a1b2 --discard
+
+details
+  kind   run.review
+  short  40c7fd
+  id     run:testhost:a1b2:2026-11-20T09:00:00
+  repo   git.example.org/daniel/beta
+  at     2026-11-20T09:30:00
+  rev    89815fcb827e
 
 facts
   attention  1 unsigned           pot, now
@@ -49,9 +67,11 @@ $ grove show stop:testhost:repo:git.example.org/daniel/alpha --json
     "short": "541a0c",
     "rev": "be951eeae0ae",
     "kind": "run.stopped",
+    "verb": "Grant",
     "group": "runs",
     "tier": "needs_you",
     "title": "alpha: pot run e5f6 stopped for a grant",
+    "sentence": "pot run e5f6 stopped: it needs a grant. Grant it if you want it to run, then start it again.",
     "repo": "git.example.org/daniel/alpha",
     "at": "2026-11-19T08:00:00",
     "facts": {
@@ -115,6 +135,24 @@ $ grove show stop:testhost:repo:git.example.org/daniel/alpha --json
         "class": "sign"
       }
     ],
+    "alternatives": [
+      {
+        "key": "log",
+        "verb": "Run log",
+        "class": "read",
+        "next": [
+          {
+            "argv": [
+              "pot",
+              "runs",
+              "e5f6"
+            ],
+            "cwd": "[HOME]/src/alpha",
+            "class": "read"
+          }
+        ]
+      }
+    ],
     "hidden": null,
     "ends_when": "a grant covers it, or a newer run of the workspace starts"
   }
@@ -126,17 +164,26 @@ A landing plan that is signed and stopped at its tag: landing it signs the tag, 
 
 ```console
 $ grove show 7467
-plan.land  74675d  plan 2026-11-29-site-1.0.1: stopped, 1 of 2 entries landed
-  id         plan:2026-11-29-site-1.0.1
-  at         2026-11-29T15:00:00Z
-  class      merge, runs here (testhost)
-  next       cd ~/records/landing/2026-11 && asst land --plan 2026-11-29-site-1.0.1.md --sign-tags
-  signs      ~/records/landing/2026-11/2026-11-29-site-1.0.1.md
-             sha256 [..], the plan at HEAD
-             namespace git, key ~/keys/person.pub
-             tag v9.9.9 at aaaaaaaaaaaa
-  ends when  the lander's outcome says every entry landed
-  rev        [..]
+Land plan · plan 2026-11-29-site-1.0.1: stopped, 1 of 2 entries landed
+A landing plan is signed and has not landed. Land it.
+
+  cd ~/records/landing/2026-11
+  asst land --plan 2026-11-29-site-1.0.1.md --sign-tags
+
+merge, runs here (testhost)
+signs ~/records/landing/2026-11/2026-11-29-site-1.0.1.md
+ends when the lander's outcome says every entry landed
+
+details
+  kind   plan.land
+  short  74675d
+  id     plan:2026-11-29-site-1.0.1
+  at     2026-11-29T15:00:00Z
+  signs  ~/records/landing/2026-11/2026-11-29-site-1.0.1.md
+         sha256 [..], the plan at HEAD
+         namespace git, key ~/keys/person.pub
+         tag v9.9.9 at aaaaaaaaaaaa
+  rev    [..]
 
 facts
   created    2026-11-29T15:00:00Z                                                                                              landing plan, now

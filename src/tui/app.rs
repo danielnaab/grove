@@ -52,6 +52,11 @@ pub enum Mode {
     List,
     /// A confirm class's dialog for this item, as shown: only `y` runs it.
     Confirm(Box<Item>),
+    /// The item's menu (`.`): entry 0 is its `next`, then its alternatives; `cursor` is the entry selected.
+    Menu {
+        item: Box<Item>,
+        cursor: usize,
+    },
     /// Typing a filter (`/`).
     Filter,
     /// Typing a snooze duration (`S`).
@@ -80,6 +85,8 @@ pub struct App {
     pub release_only: bool,
     /// The history as a pane, not a line (`h`).
     pub history_open: bool,
+    /// The detail pane shows the details too: ids, revs, digests and facts (`i`).
+    pub details: bool,
     /// One line for the person, until the next key: what happened, or why not.
     pub message: Option<String>,
     pub refreshing: bool,
@@ -100,6 +107,7 @@ impl App {
             filter: String::new(),
             release_only: false,
             history_open: false,
+            details: false,
             message: None,
             refreshing: true,
             forge_refreshing: false,

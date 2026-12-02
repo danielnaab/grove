@@ -29,13 +29,16 @@ use crate::context::Context;
 use crate::inbox::{self, HOUSEKEEPING, Housekeeping, Item, NEEDS_YOU, State};
 use crate::log::Action;
 
-const KEYS: &str = "⏎ run  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit";
+const KEYS: &str = "⏎ run  . more  i details  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  r refresh  ? help  q quit";
 
 const HELP: &[&str] = &[
     "j k ↑ ↓ g G   move",
     "⏎             run: read and local at once; push, sign, merge and host",
     "              open a dialog that repeats host, class, steps and signs,",
     "              where only y runs (as grove do at a terminal)",
+    ".             more: the item's other actions, from its tool's commands",
+    "              (grove do ITEM --alt KEY); ⏎ or 1-9 chooses",
+    "i             details: ids, revs, digests and facts (grove show)",
     "→ ← space     open / close a repository's housekeeping line (⏎ too)",
     "c             copy the steps as a shell line (OSC 52); the only action",
     "              on another host's or a manual item",
@@ -70,6 +73,7 @@ pub fn draw(frame: &mut Frame, app: &App, now: SystemTime) {
     frame.render_widget(Paragraph::new(footer_line(app)), footer);
     match &app.mode {
         Mode::Confirm(item) => draw_confirm(frame, app, item),
+        Mode::Menu { item, cursor } => draw_menu(frame, app, item, *cursor),
         Mode::Help => draw_help(frame),
         _ => {}
     }
@@ -159,6 +163,15 @@ fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
     };
     let ctx = &snapshot.ctx;
     let rows = app.rows();
+    // The verb column is as wide as the longest verb listed.
+    let verbs = rows
+        .iter()
+        .filter_map(|r| match r {
+            Row::Item { item, .. } => Some(item.verb.chars().count()),
+            Row::Group { .. } => None,
+        })
+        .max()
+        .unwrap_or(0);
     let current = app.current_row().map(|r| r.key());
     let mut selected = None;
     let mut group = None;
@@ -184,7 +197,7 @@ fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
                 if item.hidden.is_some() {
                     style = style.add_modifier(Modifier::DIM);
                 }
-                item_row(ctx, item, chosen, under.is_some(), width)
+                item_row(ctx, item, chosen, under.is_some(), verbs, width)
             }
             Row::Group { line, open, .. } => group_row(ctx, line, *open, chosen, width),
         };
@@ -217,11 +230,11 @@ fn list_lines(app: &App, width: usize) -> (Vec<Line<'static>>, Option<usize>) {
     (lines, selected)
 }
 
-/// `▸ kind     title …            elsewhere  class`, fitted to `width`; indented under a housekeeping line.
-fn item_row(ctx: &Context, item: &Item, chosen: bool, under: bool, width: usize) -> String {
+/// `▸ Verb         title …            elsewhere  class`, fitted to `width`; indented under a housekeeping line. The
+/// verb says what Enter does; the class stays as a short tag at the right edge.
+fn item_row(ctx: &Context, item: &Item, chosen: bool, under: bool, verbs: usize, width: usize) -> String {
     let marker = if chosen { "▸" } else { " " };
     let indent = if under { "    " } else { "" };
-    let kind = kind_label(item);
     let mut right = String::new();
     if item.where_ != ctx.host {
         right.push_str("elsewhere  ");
@@ -231,7 +244,8 @@ fn item_row(ctx: &Context, item: &Item, chosen: bool, under: bool, width: usize)
     }
     let _ = write!(right, "{:>6}", item.class.name());
     let left = format!(
-        "{marker} {indent}{kind:<8} {}",
+        "{marker} {indent}{:<verbs$}  {}",
+        item.verb,
         inbox::tilde_text(ctx, &item.title)
     );
     fit(&left, &right, width)
@@ -247,12 +261,6 @@ fn group_row(ctx: &Context, line: &Housekeeping, open: bool, chosen: bool, width
         line.summary
     );
     fit(&left, "", width)
-}
-
-/// A short kind for the list: the id's first part, without `git.` (`dirty`, `run`, `stop`, `plan`, `pr`).
-fn kind_label(item: &Item) -> &str {
-    let first = item.id.split(':').next().unwrap_or(item.kind);
-    first.strip_prefix("git.").unwrap_or(first)
 }
 
 /// `left`, cut with `…` to leave room, then `right` flush with the right edge.
@@ -272,10 +280,11 @@ fn fit(left: &str, right: &str, width: usize) -> String {
 }
 
 fn draw_detail(frame: &mut Frame, app: &App, area: Rect) {
-    let (title, text) = match (app.current_row(), app.ctx()) {
+    let width = usize::from(area.width.saturating_sub(2));
+    let (title, lines) = match (app.current_row(), app.ctx()) {
         (Some(Row::Item { item, .. }), Some(ctx)) => (
-            format!(" {} {} ", item.kind, item.short),
-            inbox::detail(ctx, item),
+            format!(" {} {} ", item.verb, item.short),
+            item_detail(ctx, item, app.details, width),
         ),
         (
             Some(Row::Group {
@@ -284,16 +293,115 @@ fn draw_detail(frame: &mut Frame, app: &App, area: Rect) {
             Some(ctx),
         ) => (
             format!(" housekeeping {} ", line.name),
-            group_detail(ctx, &line, &items, open),
+            plain(&group_detail(ctx, &line, &items, open)),
         ),
-        _ => (" detail ".to_string(), String::new()),
+        _ => (" detail ".to_string(), Vec::new()),
     };
-    let lines: Vec<Line> = text.lines().map(|l| Line::from(l.to_string())).collect();
     let block = Block::bordered().title(title);
     frame.render_widget(
         Paragraph::new(lines).block(block).wrap(Wrap { trim: false }),
         area,
     );
+}
+
+fn plain(text: &str) -> Vec<Line<'static>> {
+    text.lines().map(|l| Line::from(l.to_string())).collect()
+}
+
+/// An item's detail (§13): the verb and title, the plain sentence, the command as one bold block (`cd DIR` on its
+/// own line, a long argv broken between words with ` \`), its class, where it runs and when it ends, dimmed; the
+/// alternatives (`.`); and with `i`, the details: ids, revs, digests and the facts.
+fn item_detail(ctx: &Context, item: &Item, details: bool, width: usize) -> Vec<Line<'static>> {
+    let lead = inbox::lead(ctx, item);
+    let steps = lead.iter().filter(|l| matches!(l, inbox::Lead::Step(_))).count();
+    let mut lines = Vec::new();
+    let mut n = 0;
+    for line in lead {
+        match line {
+            inbox::Lead::Heading(text) => lines.push(Line::styled(text, bold())),
+            inbox::Lead::Text(text) => lines.push(Line::from(text)),
+            inbox::Lead::Note(text) => lines.push(Line::styled(text, dim())),
+            inbox::Lead::Blank => lines.push(Line::from("")),
+            inbox::Lead::Step(step) => {
+                n += 1;
+                for (i, text) in step.iter().enumerate() {
+                    let number = if steps < 2 {
+                        "  ".to_string()
+                    } else if i == 0 {
+                        format!("  {n}  ")
+                    } else {
+                        "     ".into()
+                    };
+                    let parts = wrap_command(text, width.saturating_sub(number.len()));
+                    for (j, part) in parts.into_iter().enumerate() {
+                        let lead = if j == 0 {
+                            number.clone()
+                        } else {
+                            " ".repeat(number.len())
+                        };
+                        lines.push(Line::styled(format!("{lead}{part}"), bold()));
+                    }
+                }
+            }
+        }
+    }
+    if !item.alternatives.is_empty() {
+        let verbs: Vec<&str> = item.alternatives.iter().map(|a| a.verb).collect();
+        lines.push(Line::styled(format!("also (.): {}", verbs.join(" · ")), dim()));
+    }
+    lines.push(Line::from(""));
+    if details {
+        lines.push(Line::styled("details (i hides them)", bold()));
+        lines.extend(plain(&inbox::details(ctx, item)));
+    } else {
+        lines.push(Line::styled("i: details (ids, revs, facts)", dim()));
+    }
+    lines
+}
+
+/// A command line broken between words to fit `width`: each line but the last ends with ` \`, and the lines after
+/// the first are indented two spaces. A space inside single quotes is not a break, so the lines still paste as one
+/// command. A word longer than the width is left whole (the pane wraps it).
+fn wrap_command(text: &str, width: usize) -> Vec<String> {
+    if text.chars().count() <= width || width < 8 {
+        return vec![text.to_string()];
+    }
+    let mut words = Vec::new();
+    let mut word = String::new();
+    let mut quoted = false;
+    let mut escaped = false;
+    for c in text.chars() {
+        if escaped {
+            escaped = false;
+        } else if c == '\\' && !quoted {
+            escaped = true;
+        } else if c == '\'' {
+            quoted = !quoted;
+        }
+        if c == ' ' && !quoted && !escaped {
+            words.push(std::mem::take(&mut word));
+        } else {
+            word.push(c);
+        }
+    }
+    words.push(word);
+    let mut lines: Vec<String> = Vec::new();
+    let mut line = String::new();
+    for word in words {
+        let indent = if lines.is_empty() { "" } else { "  " };
+        let room = width.saturating_sub(2); // for ` \`
+        if !line.is_empty() && indent.len() + line.chars().count() + 1 + word.chars().count() > room {
+            lines.push(format!("{indent}{line} \\"));
+            line.clear();
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.push_str(&word);
+    }
+    let indent = if lines.is_empty() { "" } else { "  " };
+    lines.push(format!("{indent}{line}"));
+    lines
 }
 
 /// A housekeeping line in full: the repository, then its items as `grove inbox --housekeeping` lists them.
@@ -307,7 +415,7 @@ fn group_detail(ctx: &Context, line: &Housekeeping, items: &[&Item], open: bool)
     for item in items {
         table.row([
             item.short.clone(),
-            item.kind.to_string(),
+            item.verb.to_string(),
             inbox::tilde_text(ctx, &item.title),
             item.class.name().to_string(),
         ]);
@@ -398,6 +506,7 @@ fn footer_line(app: &App) -> Line<'static> {
             "snooze for (Nh, Nd or Nw): {text}▏  ⏎ snooze  Esc cancel"
         )),
         Mode::Confirm(_) => Line::from("y runs it; any other key cancels"),
+        Mode::Menu { .. } => Line::from("⏎ or 1-9 chooses  j k move  Esc closes"),
         Mode::Help => Line::from("any key closes help"),
         Mode::List => match &app.message {
             Some(message) => Line::styled(message.clone(), bold()),
@@ -422,6 +531,55 @@ fn draw_confirm(frame: &mut Frame, app: &App, item: &Item) {
     lines.push(Line::styled("y runs it; any other key cancels", bold()));
     let title = format!(" {}: needs a fresh y ", item.class.name());
     overlay(frame, title, lines, 100);
+}
+
+/// The item's menu (`.`): what Enter does, then its alternatives, each with its verb, class and command. Choosing
+/// one does what Enter does with it (`act`'s policy: at once, or a dialog where only `y` runs).
+fn draw_menu(frame: &mut Frame, app: &App, item: &Item, cursor: usize) {
+    let Some(ctx) = app.ctx() else {
+        return;
+    };
+    let mut entries = vec![(item.verb, item.class, item.next.clone())];
+    entries.extend(
+        item.alternatives
+            .iter()
+            .map(|a| (a.verb, a.class, a.next.clone())),
+    );
+    let verbs = entries.iter().map(|e| e.0.chars().count()).max().unwrap_or(0);
+    let mut lines = Vec::new();
+    for (n, (verb, class, next)) in entries.iter().enumerate() {
+        let marker = if n == cursor { "▸" } else { " " };
+        let command = next
+            .iter()
+            .map(|s| inbox::shown_step(ctx, s))
+            .collect::<Vec<_>>()
+            .join(" && ");
+        let command = if command.is_empty() {
+            "nothing to run".to_string()
+        } else {
+            command
+        };
+        let style = if n == cursor {
+            Style::default().add_modifier(Modifier::REVERSED)
+        } else {
+            Style::default()
+        };
+        lines.push(Line::styled(
+            format!(
+                "{marker} {} {verb:<verbs$}  {:>6}  {command}",
+                n + 1,
+                class.name()
+            ),
+            style,
+        ));
+    }
+    lines.push(Line::from(""));
+    lines.push(Line::styled(
+        "⏎ or a number chooses: read and local run at once; others ask for a y",
+        dim(),
+    ));
+    let title = format!(" {} {}: what to do ", item.kind, item.short);
+    overlay(frame, title, lines, 110);
 }
 
 fn draw_help(frame: &mut Frame) {
@@ -460,4 +618,8 @@ fn overlay(frame: &mut Frame, title: String, lines: Vec<Line>, max_width: u16) {
 
 fn bold() -> Style {
     Style::default().add_modifier(Modifier::BOLD)
+}
+
+fn dim() -> Style {
+    Style::default().add_modifier(Modifier::DIM)
 }

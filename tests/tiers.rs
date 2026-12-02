@@ -44,7 +44,7 @@ fn the_human_inbox_lists_what_needs_you_and_one_line_per_repository() {
     let world = World::estate();
     let out = run(world.grove(&["inbox"]));
     assert_eq!(out.code, 10);
-    assert!(!out.stdout.contains("git.unpushed"), "{}", out.stdout);
+    assert!(!out.stdout.contains(" Push "), "{}", out.stdout);
     assert!(out.stdout.contains("\nhousekeeping"), "{}", out.stdout);
     assert!(
         out.stdout.contains("  beta     1 unpushed · 1 dirty\n"),
@@ -55,13 +55,13 @@ fn the_human_inbox_lists_what_needs_you_and_one_line_per_repository() {
     // --housekeeping lists that tier in full, and nothing else.
     let out = run(world.grove(&["inbox", "--housekeeping"]));
     assert_eq!(out.code, 10);
-    assert!(out.stdout.contains("git.unpushed"), "{}", out.stdout);
+    assert!(out.stdout.contains(" Push "), "{}", out.stdout);
     assert!(
         out.stdout.contains("next: git -C ~/src/beta push"),
         "{}",
         out.stdout
     );
-    assert!(!out.stdout.contains("plan.sign"), "{}", out.stdout);
+    assert!(!out.stdout.contains("Sign plan"), "{}", out.stdout);
     let json = run(world.grove(&["inbox", "--housekeeping", "--json"])).json();
     assert!(items(&json).iter().all(|i| i["tier"] == "housekeeping"));
     assert_eq!(items(&json).len(), 6);

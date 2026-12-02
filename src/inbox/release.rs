@@ -22,7 +22,7 @@ use std::collections::BTreeMap;
 
 use serde_json::json;
 
-use super::{Draft, repo_identity, time};
+use super::{Alt, Draft, repo_identity, time};
 use crate::commands::Setup;
 use crate::context::Context;
 use crate::error::Result;
@@ -148,6 +148,7 @@ fn unreleased(
         rev: json!({ "head": main, "latest": latest.tag }),
         facts,
         next: vec![next],
+        also: vec![see_commits(path, &latest.tag, &branch)],
         blocked: setup
             .groups
             .is_production(provider.repo)
@@ -155,6 +156,26 @@ fn unreleased(
         signs: None,
         ends_when: "a landing plan for it exists, or its release tag lands",
     }))
+}
+
+/// The commits since the latest release, as an alternative: `git log --oneline vX.Y.Z..origin/main` (read).
+fn see_commits(path: &std::path::Path, tag: &str, branch: &str) -> Alt {
+    Alt::new(
+        "log",
+        "See commits",
+        vec![Step::run(
+            [
+                "git".to_string(),
+                "-C".into(),
+                path.display().to_string(),
+                "log".into(),
+                "--oneline".into(),
+                format!("{tag}..{branch}"),
+            ],
+            path,
+            Class::Read,
+        )],
+    )
 }
 
 /// Remote `agent/release-X.Y.Z` branches still to land: a branch whose version is at or below the latest release

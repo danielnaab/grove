@@ -5,16 +5,61 @@
 
 use std::path::PathBuf;
 
-use clap::{Parser, Subcommand};
+use clap::{CommandFactory, Parser, Subcommand};
+
+/// `grove --help` lists the commands in these sections, in this order. Every command is in exactly one (a test
+/// checks), so a new one cannot drop out of the help.
+pub const SECTIONS: [(&str, &[&str]); 4] = [
+    ("Daily", &["inbox", "show", "do", "log"]),
+    ("Look", &["ls", "status", "forge", "rollout", "here", "open"]),
+    ("Hide", &["snooze", "dismiss", "unhide"]),
+    ("Other", &["sync", "config", "help"]),
+];
+
+/// The command line, with `--help`'s commands grouped into `SECTIONS` (clap lists subcommands under one heading,
+/// so the sections are drawn from each command's own `about` into the root's help template).
+pub fn command() -> clap::Command {
+    use std::fmt::Write;
+    let mut command = Cli::command();
+    command.build();
+    let width = SECTIONS
+        .iter()
+        .flat_map(|(_, names)| names.iter().map(|n| n.len()))
+        .max()
+        .unwrap_or(0)
+        .max("grove".len());
+    let about = |name: &str| {
+        command
+            .find_subcommand(name)
+            .and_then(|c| c.get_about())
+            .map(ToString::to_string)
+            .unwrap_or_default()
+    };
+    let mut sections = String::new();
+    for (n, (heading, names)) in SECTIONS.iter().enumerate() {
+        if n > 0 {
+            sections.push('\n');
+        }
+        let _ = writeln!(sections, "{heading}:");
+        if n == 0 {
+            let _ = writeln!(
+                sections,
+                "  {:<width$}  The dashboard at a terminal; otherwise, or with --json, grove inbox",
+                "grove"
+            );
+        }
+        for name in *names {
+            let _ = writeln!(sections, "  {name:<width$}  {}", about(name));
+        }
+    }
+    let template = format!(
+        "{{about-with-newline}}\n{{usage-heading}} {{usage}}\n\n{sections}\nOptions:\n{{options}}{{after-help}}"
+    );
+    command.help_template(template)
+}
 
 #[derive(Debug, Parser)]
-#[command(
-    name = "grove",
-    version,
-    about,
-    after_help = "With no command: the dashboard at a terminal (a build with the tui feature, the default); \
-                  otherwise, or with --json, grove inbox."
-)]
+#[command(name = "grove", version, about)]
 pub struct Cli {
     /// Print JSON (schema grove/1)
     #[arg(long, global = true)]
@@ -83,7 +128,7 @@ pub enum Command {
         #[arg(long)]
         housekeeping: bool,
     },
-    /// One inbox item in full: facts with sources, steps, class, where it may run
+    /// One inbox item: what happened, the command, then its details and facts
     Show {
         /// An item's id, or a unique prefix (4 or more hex digits) of its handle
         item: String,
@@ -102,6 +147,9 @@ pub enum Command {
         /// Without a terminal, run read and local steps (other classes never run without one)
         #[arg(long)]
         execute: bool,
+        /// Run the item's alternative KEY instead of its next (grove show lists them)
+        #[arg(long, value_name = "KEY")]
+        alt: Option<String>,
     },
     /// Hide an item until a time (default 1d) or until it changes
     Snooze {
@@ -178,5 +226,21 @@ impl Command {
             Command::Forge { .. } => "forge",
             Command::Config { .. } => "config check",
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_command_is_in_one_help_section() {
+        let mut command = Cli::command();
+        command.build();
+        let mut listed: Vec<&str> = SECTIONS.iter().flat_map(|(_, n)| n.iter().copied()).collect();
+        listed.sort_unstable();
+        let mut names: Vec<&str> = command.get_subcommands().map(clap::Command::get_name).collect();
+        names.sort_unstable();
+        assert_eq!(listed, names);
     }
 }

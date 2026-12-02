@@ -9,4 +9,4 @@ grove · testhost · 0 need you · 0 housekeeping · read 0s ago · forge ?
 │                                                ││                                                │
 └────────────────────────────────────────────────┘└────────────────────────────────────────────────┘
 history nothing run yet (grove log)
-⏎ run  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release
+⏎ run  . more  i details  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  /

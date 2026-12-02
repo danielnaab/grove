@@ -5,6 +5,7 @@ sources:
   - tests/fixtures/README.md, "The estate" (the world these transcripts run in)
   - pot's contracts/runs-1.md (runs/1) and tuteur's contracts/status-1.md (status/1)
   - "G2.1 UX pass, slice 1: two tiers, decided by Daniel 2026-12-01 (docs/concepts/inbox.md §12)"
+  - "G2.1 UX pass, slice 2: verbs, sentences and alternatives, decided by Daniel 2026-12-01/02 (docs/concepts/inbox.md §13)"
 ---
 
 # grove inbox
@@ -57,6 +58,14 @@ Every item has:
   signs with the same key.
 - **`facts`**, each with its `source` and `observed_at`, and `next`: steps of `{argv, cwd, class}` (run without
   a shell) or `{manual}`.
+- **`verb`**, what running `next` does, for people (`Push`, `Fast-forward`, `Review run`, `Grant`, `Upgrade pin`,
+  `Prepare release`, `Sign plan`, `Land plan`, `Open PR`, `Open CI`, `Clean up`), and **`sentence`**: what
+  happened and what you would do, in plain words. The human list shows the verb where it showed the kind.
+- **`alternatives`**, when there are any: other things to do with the item, from the commands of the tool that
+  owns it, each `{key, verb, class, next}`: a run in review offers pot's `show` (`pot review ID`), `log` (`pot
+  runs ID`) and `discard` (`pot review ID --discard`, local); a stopped run its `log`; a branch ahead or behind
+  `log` (its commits); a dirty checkout `status` (`git status`); a tuteur pin `status` (`tuteur status`); an
+  unreleased provider `log`. [`grove do ITEM --alt KEY`](do.md) runs one.
 
 A config repository's pull and bump are not host items: its checkout already gives `git.behind` and
 `pin.behind` for the same facts. Another host's steps are shown with `where` naming that host and never run
@@ -105,36 +114,36 @@ path change with the fixture's temporary directory, so they show as `[..]` here.
 $ grove inbox
 ? 10
 release
-  a16105  plan.sign           plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01        sign
+  a16105  Sign plan        plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01        sign
     next: cd ~/records/landing/2026-11 && ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan 2026-11-30-tool-0.3.0.md
     next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-30-tool-0.3.0.md --dry-run --sign-tags --json
-  74675d  plan.land           plan 2026-11-29-site-1.0.1: stopped, 1 of 2 entries landed      merge
+  74675d  Land plan        plan 2026-11-29-site-1.0.1: stopped, 1 of 2 entries landed      merge
     next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-29-site-1.0.1.md --sign-tags
-  105d60  release.unreleased  kit: 1 unreleased commit since v1.1.0                           push
+  105d60  Prepare release  kit: 1 unreleased commit since v1.1.0                           push
     next: cd ~/src/kit && pot dispatch release-prepare -- git.example.org/daniel/kit 1.2.1
-  cdec8b  plan.land           plan 2026-11-01-alpha: expired 2026-11-02, not landed           manual
+  cdec8b  Land plan        plan 2026-11-01-alpha: expired 2026-11-02, not landed           manual
     next: ask the lead for a new plan from the remaining entries
     not here: a step is for a person to do
 
 runs
-  40c7fd  run.review          beta: pot run a1b2 in review, 2 commits (1 unsigned)            read
+  40c7fd  Review run       beta: pot run a1b2 in review, 2 commits (1 unsigned)            read
     next: cd ~/src/beta && pot review a1b2 --fetch
-  541a0c  run.stopped         alpha: pot run e5f6 stopped for a grant                         sign
+  541a0c  Grant            alpha: pot run e5f6 stopped for a grant                         sign
     next: cd ~/src/alpha && pot grant agent
 
 hosts
-  88bf10  pot.doctor          mac: pot doctor marks credential api.example                    manual
+  88bf10  Fix              mac: pot doctor marks credential api.example                    manual
     next: on mac: chmod 600 /Users/u/token
     not here: it runs on mac; grove shows it and never runs it here
-  [..]  host.step           mac: switch .workstation, activated [..], HEAD [..]  host
+  [..]  Switch           mac: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'sudo darwin-rebuild switch --flake ~/.workstation'
     not here: it runs on mac; grove shows it and never runs it here
-  [..]  host.step           testhost: switch .workstation, activated [..], HEAD [..]  host
+  [..]  Switch           testhost: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'home-manager switch --flake ~/.workstation'
-  b96fbe  host.report         mac: report from 2026-11-01, older than 2 days                  manual
+  b96fbe  Report           mac: report from 2026-11-01, older than 2 days                  manual
     next: on mac: grove here --report, signed and copied here (see the setup guide)
     not here: it runs on mac; grove shows it and never runs it here
-  92240f  host.report         old-mac: report not verified                                    manual
+  92240f  Report           old-mac: report not verified                                    manual
     next: on old-mac: grove here --report, signed and copied here (see the setup guide)
     not here: it runs on old-mac; grove shows it and never runs it here
 
@@ -154,23 +163,23 @@ housekeeping (grove inbox --housekeeping lists it)
 $ grove inbox --housekeeping
 ? 10
 app  1 pin behind
-  [..]  pin.behind    app: pattern kit v1.0.0, latest v1.1.0                          local
+  [..]  Upgrade pin   app: pattern kit v1.0.0, latest v1.1.0                          local
     next: tuteur upgrade -C ~/src/app kit@v1.1.0
 
 beta  1 unpushed · 1 dirty
-  [..]  git.unpushed  beta: main 2 ahead of origin/main                               push
+  [..]  Push          beta: main 2 ahead of origin/main                               push
     next: git -C ~/src/beta push
-  [..]  git.dirty     beta: 1 modified, 1 untracked                                   none
+  [..]  See changes   beta: 1 modified, 1 untracked                                   none
 
 epsilon  1 unpushed
-  [..]  git.unpushed  epsilon: main has no upstream                                   push
+  [..]  Push          epsilon: main has no upstream                                   push
     next: git -C ~/src/epsilon push -u origin main
 
 gamma  1 unpushed · 1 behind
-  [..]  git.behind    gamma: main 1 behind origin/main                                local
+  [..]  Fast-forward  gamma: main 1 behind origin/main                                local
     next: git -C ~/src/gamma merge --ff-only @{u}
     not here: gamma is production on testhost: observed only
-  [..]  git.unpushed  gamma (~/src/worktrees/gamma/feature): feature has no upstream  push
+  [..]  Push          gamma (~/src/worktrees/gamma/feature): feature has no upstream  push
     next: git -C ~/src/worktrees/gamma/feature push -u origin feature
     not here: gamma is production on testhost: observed only
 
@@ -187,7 +196,7 @@ names: a name, `owner/name`, a path, `.` or `@group`. Items about no repository 
 $ grove inbox beta
 ? 10
 runs
-  40c7fd  run.review  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
+  40c7fd  Review run  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
     next: cd ~/src/beta && pot review a1b2 --fetch
 
 housekeeping (grove inbox --housekeeping lists it)
@@ -198,10 +207,10 @@ housekeeping (grove inbox --housekeeping lists it)
 $ grove inbox .workstation
 ? 10
 hosts
-  [..]  host.step  mac: switch .workstation, activated [..], HEAD [..]  host
+  [..]  Switch  mac: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'sudo darwin-rebuild switch --flake ~/.workstation'
     not here: it runs on mac; grove shows it and never runs it here
-  [..]  host.step  testhost: switch .workstation, activated [..], HEAD [..]  host
+  [..]  Switch  testhost: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'home-manager switch --flake ~/.workstation'
 
 2 need you: 2 hosts; 1 cannot run here
@@ -232,9 +241,11 @@ $ grove inbox --json
       "short": "a16105",
       "rev": "c5c672afe9ec",
       "kind": "plan.sign",
+      "verb": "Sign plan",
       "group": "release",
       "tier": "needs_you",
       "title": "plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01",
+      "sentence": "A landing plan is not signed yet. Read its entries, then sign it.",
       "repo": null,
       "at": "2026-11-30T09:00:00Z",
       "facts": {
@@ -296,8 +307,6 @@ $ grove inbox --json
         },
         {
           "argv": [
-            "asst",
-            "land",
 ...
   "summary": {
     "items": 17,

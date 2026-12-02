@@ -276,15 +276,30 @@ fn pot_doctor_marks_are_manual_items_and_a_shell_only_mark_says_so() {
     );
 }
 
+// Every fact's observed_at is the invocation's time, which may differ by a second between the two runs.
+fn mask(json: Value) -> Value {
+    match json {
+        Value::Object(map) => Value::Object(
+            map.into_iter()
+                .map(|(k, v)| {
+                    if k == "observed_at" {
+                        (k, Value::Null)
+                    } else {
+                        (k, mask(v))
+                    }
+                })
+                .collect(),
+        ),
+        Value::Array(items) => Value::Array(items.into_iter().map(mask).collect()),
+        other => other,
+    }
+}
+
 /// `grove` with no command and no terminal is `grove inbox` (inbox note §7): the same output, exit code and JSON
 /// (`"command": "inbox"`), in the estate, from either build.
 #[test]
 fn grove_alone_without_a_terminal_is_grove_inbox() {
     let world = World::estate();
-    let mask = |mut json: Value| {
-        json["observed_at"] = Value::Null;
-        json
-    };
     let inbox = run(world.grove(&["inbox"]));
     let alone = run(world.grove(&[]));
     assert_eq!(alone.code, inbox.code);

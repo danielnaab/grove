@@ -74,30 +74,13 @@ fn print_human(ctx: &Context, actions: &[Action], skipped: usize) {
     } else {
         let mut table = Table::new(["WHEN", "ITEM", "CLASS", "CONFIRMED", "EXIT", "STEP"]);
         for a in actions {
-            let exit = match &a.end {
-                None => "no end (killed?)".to_string(),
-                Some(end) => match (end.exit, end.signal, &end.error) {
-                    (_, _, Some(_)) => "did not start".to_string(),
-                    (Some(code), _, _) => code.to_string(),
-                    (None, Some(signal), _) => format!("signal {signal}"),
-                    (None, None, None) => "?".to_string(),
-                },
-            };
-            let step = match &a.cwd {
-                Some(cwd) => crate::step::Step::run(
-                    a.argv.clone(),
-                    std::path::Path::new(cwd),
-                    crate::step::Class::Read,
-                ),
-                None => crate::step::Step::manual(a.argv.join(" ")),
-            };
             table.row([
                 a.at.clone(),
                 a.short.clone(),
                 a.class.clone().unwrap_or_else(|| "?".into()),
                 a.confirmed.clone().unwrap_or_else(|| "?".into()),
-                exit,
-                crate::inbox::shown_step(ctx, &step),
+                a.outcome(),
+                crate::inbox::shown_step(ctx, &a.step()),
             ]);
         }
         print!("{}", table.render(""));

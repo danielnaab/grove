@@ -15,7 +15,7 @@
 //! entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
 
 mod doctor;
-mod forge;
+pub mod forge;
 mod git;
 mod hosts;
 mod pins;
@@ -202,6 +202,9 @@ pub struct Inbox {
     pub hidden: HiddenCount,
     pub summary: Summary,
     pub sources: Sources,
+    /// When the forges' facts were last refreshed (the oldest of them), for the dashboard's title.
+    #[serde(skip)]
+    pub forge_at: Option<SystemTime>,
 }
 
 impl Inbox {
@@ -259,8 +262,15 @@ impl Inbox {
     }
 }
 
-/// Derive the inbox from this host's facts: git, pot's runs, and pins.
+/// Derive the inbox from this host's facts: git, pot's runs, pins, hosts, landing plans and releases, and the
+/// forges (refreshed when the cache is older than its TTL).
 pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
+    collect_with(ctx, setup, crate::forge::read::Mode::Auto)
+}
+
+/// `collect`, reading the forges as `forge` says: the dashboard reads the cache alone (`Mode::Cached`) and
+/// refreshes it on a thread of its own (`forge::refresh`).
+pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mode) -> Result<Inbox> {
     let (mut drafts, git) = git::items(ctx, setup);
     let sources = crate::sources::Sources::load();
     let (run_drafts, pot) = runs::items(ctx, setup, &sources);
@@ -275,7 +285,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
     let (plans, landing) = plans::load(ctx, setup);
     drafts.extend(plans::items(ctx, &plans));
     drafts.extend(release::items(ctx, setup, &sources, &plans)?);
-    let (forge_drafts, forge) = forge::items(ctx, setup);
+    let (forge_drafts, forge, forge_at) = forge::items(ctx, setup, forge);
     drafts.extend(forge_drafts);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
@@ -302,6 +312,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
         items,
         summary,
         sources,
+        forge_at,
     })
 }
 
@@ -516,6 +527,67 @@ pub fn signs_lines(ctx: &Context, signs: &Signs) -> Vec<String> {
     lines
 }
 
+/// One item in full, as `grove show` prints it and the dashboard's detail pane shows it: about the item (id, repo,
+/// class and where it runs, steps, what is signed, hidden, when it ends, rev), then its facts with sources and ages.
+pub fn detail(ctx: &Context, item: &Item) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "{}  {}  {}",
+        item.kind,
+        item.short,
+        tilde_text(ctx, &item.title)
+    );
+    let mut about = output::Table::default();
+    about.row(["id", &tilde_text(ctx, &item.id)]);
+    if let Some(repo) = &item.repo {
+        about.row(["repo", &tilde_text(ctx, repo)]);
+    }
+    if let Some(at) = &item.at {
+        about.row(["at", at]);
+    }
+    let class = match &item.why_not {
+        None if item.next.is_empty() => item.class.name().to_string(),
+        None => format!("{}, runs here ({})", item.class.name(), item.where_),
+        Some(why) => format!("{}, not here: {why}", item.class.name()),
+    };
+    about.row(["class", &class]);
+    if item.next.is_empty() {
+        about.row(["next", "nothing to run"]);
+    }
+    for (n, step) in item.next.iter().enumerate() {
+        let label = if item.next.len() == 1 {
+            "next".to_string()
+        } else {
+            format!("next {}", n + 1)
+        };
+        about.row([label, shown_step(ctx, step)]);
+    }
+    if let Some(signs) = &item.signs {
+        for (n, line) in signs_lines(ctx, signs).into_iter().enumerate() {
+            about.row([if n == 0 { "signs" } else { "" }.to_string(), line]);
+        }
+    }
+    if let Some(hidden) = &item.hidden {
+        about.row(["hidden".to_string(), hidden.display()]);
+    }
+    about.row(["ends when", item.ends_when]);
+    about.row(["rev", &item.rev]);
+    out.push_str(&about.render("  "));
+    out.push_str("\nfacts\n");
+    let mut facts = output::Table::default();
+    for (name, fact) in &item.facts {
+        let value = match &fact.value {
+            Ok(v) => shown_value(ctx, v),
+            Err(_) => "?".into(),
+        };
+        facts.row([name.clone(), value, fact.provenance(ctx.now)]);
+    }
+    out.push_str(&facts.render("  "));
+    out
+}
+
 /// A step for people.
 pub fn shown_step(ctx: &Context, step: &Step) -> String {
     tilde_text(ctx, &step.display(|p: &Path| ctx.tilde(p)))
@@ -594,6 +666,7 @@ mod tests {
                 landing: State::Ok,
                 forge: State::Ok,
             },
+            forge_at: None,
         };
         assert_eq!(inbox.find("git.dirty:h:/y").unwrap().id, "git.dirty:h:/y");
         let short = inbox.items[0].short.clone();

@@ -1,7 +1,7 @@
 //! Acting on items (`docs/concepts/inbox.md` §4): the confirm policy, the prompt, and running steps.
 //!
-//! The policy is one function, so every front end (the CLI's prompt now, the TUI's dialog later) agrees on what
-//! needs a `y`:
+//! The policy is one function, and so is the question a confirm class asks, so every front end (the CLI's line
+//! prompt, the dashboard's dialog) agrees on what needs a `y` and what the person saw before giving it:
 //!
 //! - `read` and `local` run at once at a terminal; without one only with `--execute` (logged as such).
 //! - `push`, `sign`, `merge` and `host` need a fresh `y` at a terminal, one per invocation, and never run without
@@ -48,6 +48,96 @@ pub fn policy(class: Class, tty: bool, execute: bool) -> Policy {
         )),
         Class::None => Policy::NeedsYou("there is nothing to run".into()),
         Class::Manual => Policy::NeedsYou("a step is for a person to do".into()),
+    }
+}
+
+/// Why an item may not run, and a command that helps (when one does).
+pub type Refusal = (String, Option<String>);
+
+/// May this item run here: is it the state the person saw (`rev`), and does nothing forbid it here (another
+/// host's, manual, production, inside a pot run)?
+pub fn may_run(item: &Item, rev: Option<&str>) -> std::result::Result<(), Refusal> {
+    if let Some(rev) = rev.filter(|r| *r != item.rev) {
+        return Err((
+            format!("it changed since rev {rev}; it is now rev {}", item.rev),
+            Some(format!("grove show {}", item.short)),
+        ));
+    }
+    match &item.why_not {
+        Some(why) => Err((why.clone(), None)),
+        None => Ok(()),
+    }
+}
+
+/// How an item that may run is confirmed: the policy for its class, or why a person has to decide.
+pub fn confirm(item: &Item, tty: bool, execute: bool) -> std::result::Result<Policy, Refusal> {
+    match policy(item.class, tty, execute) {
+        Policy::NeedsYou(why) => {
+            let try_ = matches!(item.class, Class::Read | Class::Local)
+                .then(|| format!("grove do {} --execute", item.short));
+            Err((why, try_))
+        }
+        policy => Ok(policy),
+    }
+}
+
+/// The item, where it runs, its class, each step and what a signing step signs: shown before anything runs, by
+/// `grove do` and by the dashboard.
+pub fn header(ctx: &Context, item: &Item) -> Vec<String> {
+    let mut lines = vec![
+        format!(
+            "{}  {}  {}",
+            item.kind,
+            item.short,
+            crate::inbox::tilde_text(ctx, &item.title)
+        ),
+        format!("  on {}, class {}", item.where_, item.class.name()),
+    ];
+    for (n, step) in item.next.iter().enumerate() {
+        lines.push(format!("  {}  {}", n + 1, crate::inbox::shown_step(ctx, step)));
+    }
+    if let Some(signs) = &item.signs {
+        for (n, line) in crate::inbox::signs_lines(ctx, signs).iter().enumerate() {
+            lines.push(format!("  {}  {line}", if n == 0 { "signs" } else { "     " }));
+        }
+    }
+    lines
+}
+
+/// What a confirm class asks before its fresh `y`: host, class, the steps and what is signed.
+pub fn question(ctx: &Context, item: &Item) -> String {
+    let steps: Vec<String> = item
+        .next
+        .iter()
+        .map(|s| crate::inbox::shown_step(ctx, s))
+        .collect();
+    let mut question = format!(
+        "run {} on {}: {}",
+        item.class.name(),
+        item.where_,
+        steps.join("; ")
+    );
+    if let Some(signs) = &item.signs {
+        question.push_str(", signing ");
+        question.push_str(&crate::inbox::signs_lines(ctx, signs).join("; "));
+    }
+    question.push('?');
+    question
+}
+
+/// Which front end started an action, for the log's `via`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Via {
+    Cli,
+    Tui,
+}
+
+impl Via {
+    pub fn name(self) -> &'static str {
+        match self {
+            Via::Cli => "cli",
+            Via::Tui => "tui",
+        }
     }
 }
 
@@ -138,6 +228,7 @@ pub fn run(
     ctx: &Context,
     item: &Item,
     confirmed: Confirmed,
+    via: Via,
     counter: &mut Counter,
     quiet: bool,
 ) -> Result<Vec<Ran>> {
@@ -172,7 +263,7 @@ pub fn run(
                 action: &action,
                 at: crate::output::timestamp(started),
                 who: &who,
-                via: "cli",
+                via: via.name(),
                 host: &ctx.host,
                 item: &item.id,
                 rev: &item.rev,

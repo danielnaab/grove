@@ -35,10 +35,7 @@ fn hide_one(ctx: &Context, handle: &str, entry: impl Fn(&Item) -> Entry) -> Resu
     let inbox = inbox::collect(ctx, &setup)?;
     let item = inbox.find(handle)?;
     let entry = entry(item);
-    hide::update(&ctx.state_dir(), |h| {
-        h.items.insert(item.id.clone(), entry.clone());
-        true
-    })?;
+    hide::set(&ctx.state_dir(), &item.id, &entry)?;
     if ctx.json {
         output::print_json(
             if entry.until.is_some() {
@@ -65,11 +62,7 @@ pub fn unhide(ctx: &Context, handle: &str) -> Result<Exit> {
     let setup = Setup::load(ctx)?;
     let inbox = inbox::collect(ctx, &setup)?;
     let item = inbox.find(handle)?;
-    let mut removed = false;
-    hide::update(&ctx.state_dir(), |h| {
-        removed = h.items.remove(&item.id).is_some();
-        removed
-    })?;
+    let removed = hide::remove(&ctx.state_dir(), &item.id)?;
     if ctx.json {
         output::print_json(
             "unhide",

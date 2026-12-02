@@ -5,6 +5,7 @@ use std::time::SystemTime;
 
 use crate::error::{Error, Result};
 
+#[derive(Debug, Clone)]
 pub struct Context {
     /// `$HOME`, canonical.
     pub home: PathBuf,

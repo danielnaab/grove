@@ -586,19 +586,22 @@ gh-dash, lazygit and k9s, he decided:
   the title last, and the class tag at the right edge. `inbox::row::cells` derives them from the title and the
   facts alone, like the verb and the sentence (§13), and the title loses what a column says: the repository, `#N`,
   the CI state, whose it is, the branch, the run (`pot run ID`). A column no listed row fills is left out; the
-  repository is cut at 16 characters and the reference at 14, with `…`. The CI mark of §15 moves into its column.
+  repository is cut at 16 characters and the reference at 10, with `…`. The CI mark of §15 moves into its column.
 - **Short verbs** (`inbox::words::WORDS`): one word of at most six characters, `Push`, `Sync` (Fast-forward),
   `Look` (See changes), `Clean`, `Review`, `Grant`, `Bump` (Upgrade pin), `Switch`, `Report`, `Fix`, `Prep`,
   `Sign`, `Land` (Land plan, Land), `Tag` (Land and tag), `Open` (Open PR, Open CI), `Token` (Add token). The full
   verb stays in the detail pane, the status line, the menu, `grove show` and `grove inbox`.
-- **Whose**, one character: `●` yours, `◆` an agent's, `?` asks your review, from the `pull` fact; its words leave
+- **Whose**, one character: `●` yours, `◆` an agent's, `!` asks your review, from the `pull` fact; its words leave
   the title. Only pull requests have one.
 - **The reference**: `#N` for a pull request, the branch for a checkout's item or a red branch, the run for a pot
   run, the host for a host or doctor item, the forge for a missing credential. A plan has neither repository nor
   reference, and its title (`plan ID: unsigned, expires …`) starts in the repository's column.
-- **The status line**, above the key bar: the selected row's full title (`Open PR · homelab #25: … (yours, CI
-  success)`), cut only by the screen, so nothing is lost to the columns; a housekeeping line's repository and
-  summary.
+- **The status line**, above the key bar, is the selected row in full (Daniel, 2026-12-02): `▸`, its repository
+  and reference in the selection's style, so it reads as the selected item, then its title uncut by the columns
+  (`▸ homelab #25 · docs(monarch): … (yours, CI success)`; a pull request keeps the words for whose and CI), cut
+  only by the screen's edge; on a housekeeping line, the repository, its summary and identity.
+- **`elsewhere`** stays on the right edge only when the reference does not name the item's host already (a host's
+  switch or doctor row says the host in its reference).
 - **Layouts**: the list 60% and the detail pane 40% by default (the list is where the eye goes); `z` cycles to
   75/25, then to the detail pane alone (the list hidden; the keys still move its selection), then back. The title
   says the layout when it is not the default. The mouse finds rows from the same areas the screen is drawn in, so a

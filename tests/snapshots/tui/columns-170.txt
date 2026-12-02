@@ -5,11 +5,11 @@ grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │runs                                                                                                ││success)                                                          │
 │  Review   beta              a1b2    in review, 2 commits (1 unsigned)                          read││Pull request #25 is yours; CI is success. Open it to review.      │
 │hosts                                                                                               ││                                                                  │
-│  Switch                     mac     ~/.workstation activated 1a2b3c, HEAD 4d5e6f  elsewhere    host││  cd ~/src/homelab                                                │
+│  Switch                     mac     ~/.workstation activated 1a2b3c, HEAD 4d5e6f               host││  cd ~/src/homelab                                                │
 │forge                                                                                               ││  grove open . --pr 25                                            │
 │▸ Open   ● homelab           #25   ✓ docs(monarch): plan a read-only importer for the ledge…    read││                                                                  │
 │  Open   ◆ knowledge-base-…  #112  • Add a lint for dangling wiki links                         read││read, runs here (testhost)                                        │
-│  Open   ? grove             #7    ✗ Review the column layout                                   read││ends when the fixture changes                                     │
+│  Open   ! grove             #7    ✗ Review the column layout                                   read││ends when the fixture changes                                     │
 │  Open     beta              main  ✗ failed: build, test                                        read││                                                                  │
 │housekeeping                                                                                        ││i: details (ids, revs, facts)                                     │
 │  + alpha  1 unpushed                                                                               ││                                                                  │
@@ -30,5 +30,5 @@ grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │                                                                                                    ││                                                                  │
 └────────────────────────────────────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-Open PR · homelab #25: docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours, CI success)
+▸ homelab #25 · docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours, CI success)
 ⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  z layout  r refresh  ? help  q

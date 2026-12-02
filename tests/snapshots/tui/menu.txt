@@ -5,7 +5,7 @@ grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │runs                                                                              ││pot run a1b2 ended with 2 commits waiting for review. │
 │▸ Review  beta  a1b2  in review, 2 commits (1 unsigned)                       read││Fetch them into your checkout to look at them (pot    │
 │hosts                                                                             ││review).                                              │
-│  Switch        mac   ~/.workstation activated 1a2b3c, HEAD 4d…  elsewhere    host││                                                      │
+│  Switch        mac   ~/.workstation activated 1a2b3c, HEAD 4d5e6f            host││                                                      │
 │housekeeping                                                                      ││  cd ~/src/beta                                       │
 │  + alpha  1 unpushed                                                             ││  pot review a1b2 --fetch                             │
 │                                                                                  ││                                                      │
@@ -26,5 +26,5 @@ grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │                                                                                  ││                                                      │
 └──────────────────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-Review run · beta: pot run a1b2 in review, 2 commits (1 unsigned)
+▸ beta a1b2 · in review, 2 commits (1 unsigned)
 ⏎ or 1-9 chooses  j k move  Esc closes

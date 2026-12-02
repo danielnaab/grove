@@ -5,7 +5,7 @@ grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │runs                                                                              ││A landing plan is not signed yet. Read its entries,   │
 │  Review  beta  a1b2  in review, 2 commits (1 unsigned)                       read││then sign it.                                         │
 │hosts                                                                             ││                                                      │
-│  Switch        mac   ~/.workstation activated 1a2b3c, HEAD 4d…  elsewhere    host││  1  cd ~/records/landing/2026-12                     │
+│  Switch        mac   ~/.workstation activated 1a2b3c, HEAD 4d5e6f            host││  1  cd ~/records/landing/2026-12                     │
 │housekeeping                                                                      ││     ssh-keygen -Y sign -f ~/keys/person.pub -n \     │
 │  + alpha  1 unpushed                                                             ││       landing-plan 2026-12-01-tool-0.3.0.md          │
 │                                                                                  ││  2  cd ~/records/landing/2026-12                     │
@@ -26,5 +26,5 @@ grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │                                                                                  ││                                                      │
 └──────────────────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-Sign plan · plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01
+▸ plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01
 ⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  z

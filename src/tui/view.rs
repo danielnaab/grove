@@ -68,8 +68,8 @@ const HELP: &[&str] = &[
     "",
     "",
     "rows          Word  whose  repo  ref  CI  title  class; whose is ● yours,",
-    "              ◆ an agent's, ? asks your review; CI is ✓ ✗ • (pending) or ·.",
-    "              The line above the keys has the selected row's full title.",
+    "              ◆ an agent's, ! asks your review; CI is ✓ ✗ • (pending) or ·.",
+    "              The line above the keys (▸) is the selected row, uncut.",
     "",
     "mouse         click selects (a line opens or closes); double click is ⏎;",
     "              the wheel scrolls the pane under it; a key bar key is that",
@@ -495,7 +495,7 @@ struct Shape {
 
 /// The widest a repository's name is shown, and a reference; longer ones are cut with `…`.
 const REPO: usize = 16;
-const REFERENCE: usize = 14;
+const REFERENCE: usize = 10;
 
 /// The list's columns, as wide as their widest cell (up to `REPO` and `REFERENCE`), and which are shown: a column
 /// no row fills is left out, and a narrow pane drops the class tag, then the whose column, then the reference (then
@@ -556,10 +556,11 @@ impl Columns {
     }
 }
 
-/// The right edge of an item's row: `elsewhere`, `hidden`, and the class as a short tag.
-fn right_text(ctx: &Context, item: &Item) -> String {
+/// The right edge of an item's row: `elsewhere` (unless its reference names the host), `hidden`, and the class as a
+/// short tag.
+fn right_text(ctx: &Context, item: &Item, cells: &Cells) -> String {
     let mut right = String::new();
-    if item.where_ != ctx.host {
+    if item.where_ != ctx.host && cells.reference != item.where_ {
         right.push_str("elsewhere  ");
     }
     if item.hidden.is_some() {
@@ -634,7 +635,7 @@ fn item_row(
     }
     let used: usize = spans.iter().map(|s| s.content.chars().count()).sum();
     let right = if columns.right > 0 {
-        right_text(ctx, item)
+        right_text(ctx, item, cells)
     } else {
         String::new()
     };
@@ -665,34 +666,49 @@ fn ci_style(look: &Look, mark: inbox::CiMark) -> Style {
     }
 }
 
-/// The line above the key bar: the selected row's full title, uncut by the list's columns (cut only by the screen):
-/// `Open PR · homelab #25: docs(monarch): … (yours, CI success)`, or a housekeeping line's repository and summary.
+/// The line above the key bar, the selected row in full: `▸ homelab #25 · docs(monarch): … (yours, CI success)`,
+/// its repository and reference in the selection's style, then the title uncut by the list's columns (cut only by
+/// the screen's edge); a housekeeping line's repository, summary and identity.
 fn status_line(app: &App, look: &Look, width: u16) -> Line<'static> {
     let width = usize::from(width);
-    match (app.current_row(), app.ctx()) {
+    let (head, rest, highlighted) = match (app.current_row(), app.ctx()) {
         (Some(Row::Item { item, .. }), Some(ctx)) => {
-            let verb = format!("{} · ", item.verb);
-            let rest = cut(
-                &inbox::tilde_text(ctx, &item.title),
-                width.saturating_sub(verb.chars().count()),
-            );
-            let mut spans = vec![Span::styled(verb, bold())];
-            spans.extend(highlight(&rest, &ci_marks(look)));
-            Line::from(spans)
+            let cells = cells::cells(ctx, item);
+            let named: Vec<&str> = [cells.repo.as_str(), cells.reference.as_str()]
+                .into_iter()
+                .filter(|s| !s.is_empty())
+                .collect();
+            // A pull request's title keeps its words for whose it is and its CI; others say the cells' title.
+            let title = if item.kind == "forge.pr" {
+                let full = inbox::tilde_text(ctx, &item.title);
+                full.split_once(": ").map_or(full.clone(), |(_, r)| r.to_string())
+            } else {
+                cells.title
+            };
+            if named.is_empty() {
+                ("▸".to_string(), format!(" {title}"), true)
+            } else {
+                (format!("▸ {}", named.join(" ")), format!(" · {title}"), true)
+            }
         }
         (Some(Row::Group { line, .. }), Some(ctx)) => {
-            let mut text = format!(
-                "housekeeping · {}  {}",
-                inbox::tilde_text(ctx, &line.name),
-                line.summary
-            );
+            let mut rest = format!(" · {}", line.summary);
             if let Some(repo) = &line.repo {
-                let _ = write!(text, "  ({})", inbox::tilde_text(ctx, repo));
+                let _ = write!(rest, "  ({})", inbox::tilde_text(ctx, repo));
             }
-            Line::styled(cut(&text, width), look.dim)
+            (format!("▸ {}", inbox::tilde_text(ctx, &line.name)), rest, false)
         }
-        _ => Line::default(),
+        _ => return Line::default(),
+    };
+    let head = cut(&head, width);
+    let rest = cut(&rest, width.saturating_sub(head.chars().count()));
+    let mut spans = vec![Span::styled(head, look.selection.add_modifier(Modifier::BOLD))];
+    if highlighted {
+        spans.extend(highlight(&rest, &ci_marks(look)));
+    } else {
+        spans.push(Span::styled(rest, look.dim));
     }
+    Line::from(spans)
 }
 
 /// The CI states a title can say, and their roles.

@@ -32,5 +32,5 @@ grove · testhost · 5 need you · 1 housekeeping (1 hidden) · read 0s ago · f
 │                                                                                  ││                                                      │
 └──────────────────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────┘
 history nothing run yet (grove log)
-Open PR · alpha #5: an agent's change (an agent's, CI success)
+▸ alpha #5 · an agent's change (an agent's, CI success)
 y lands them all; any other key cancels

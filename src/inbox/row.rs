@@ -25,7 +25,7 @@ impl Who {
         match self {
             Who::Yours => "●",
             Who::Agent => "◆",
-            Who::Review => "?",
+            Who::Review => "!",
         }
     }
 }

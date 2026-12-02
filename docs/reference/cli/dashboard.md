@@ -25,17 +25,17 @@ grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │runs                                                                  ││into the nightly job (yours, CI success)      │
 │  Review   beta              a1b2    in review, 2 commits (1 …    read││Pull request #25 is yours; CI is success. Open│
 │hosts                                                                 ││it to review.                                 │
-│  Switch                     mac     ~/.workstatio…  elsewhere    host││                                              │
+│  Switch                     mac     ~/.workstation activated…    host││                                              │
 │forge                                                                 ││  cd ~/src/homelab                            │
 │▸ Open   ● homelab           #25   ✓ docs(monarch): plan a re…    read││  grove open . --pr 25                        │
 │  Open   ◆ knowledge-base-…  #112  • Add a lint for dangling …    read││                                              │
-│  Open   ? grove             #7    ✗ Review the column layout     read││read, runs here (testhost)                    │
+│  Open   ! grove             #7    ✗ Review the column layout     read││read, runs here (testhost)                    │
 │  Open     beta              main  ✗ failed: build, test          read││ends when the fixture changes                 │
 │housekeeping                                                          ││                                              │
 │  + alpha  1 unpushed                                                 ││i: details (ids, revs, facts)                 │
 └──────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-Open PR · homelab #25: docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours,…
+▸ homelab #25 · docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours, CI suc…
 ⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R r
 ```
 
@@ -44,16 +44,17 @@ Each row is **columns** ([§16](../../concepts/inbox.md)), modeled on gh-dash, l
 | column | what | width |
 |---|---|---|
 | verb | what Enter does, in one short word (the table below) | the longest listed, at most 6 |
-| whose | a pull request's: `●` yours, `◆` an agent's, `?` asks your review | 1, only when a row has one |
+| whose | a pull request's: `●` yours, `◆` an agent's, `!` asks your review | 1, only when a row has one |
 | repository | the repository's short name | the longest listed, at most 16, cut with `…` |
-| reference | `#N` for a pull request, the branch for a checkout or a red branch, the run for a pot run, the host for a host or doctor item, the forge for a missing credential; empty otherwise | the longest listed, at most 14 |
+| reference | `#N` for a pull request, the branch for a checkout or a red branch, the run for a pot run, the host for a host or doctor item, the forge for a missing credential; empty otherwise | the longest listed, at most 10 |
 | CI | a pull request's CI: `✓` success, `✗` failure, `•` pending, `·` none or unknown; `✗` on a red branch | 1, only when a row has one |
 | title | the rest of the title, without what the columns say (the repository, `#N`, the CI state, whose): it takes the remaining width and is cut with `…` | the rest |
-| class | the class as a short tag at the right edge, after `elsewhere` (another host's item) and `hidden` | 6 |
+| class | the class as a short tag at the right edge, after `elsewhere` (another host's item, unless the reference names the host) and `hidden` | 6 |
 
 A row about no repository and no reference (a landing plan) has its title start in the repository's column. The
-**status line** above the key bar has the selected row's full title, uncut by the columns (`Open PR · homelab #25:
-docs(monarch): … (yours, CI success)`), or a housekeeping line's repository and summary; the detail pane leads
+**status line** above the key bar is the selected row in full: `▸`, its repository and reference in the
+selection's style, then its title uncut by the columns, to the screen's edge (`▸ homelab #25 · docs(monarch): …
+(yours, CI success)`); on a housekeeping line, the repository, its summary and identity; the detail pane leads
 with the same title and the plain sentence. [`grove inbox`](inbox.md) still prints the full verb and title: it
 cuts nothing.
 

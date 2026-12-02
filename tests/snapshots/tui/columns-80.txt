@@ -5,11 +5,11 @@ grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │runs                                                                          │
 │  Review   beta              a1b2    in review, 2 commits (1 unsigned)    read│
 │hosts                                                                         │
-│  Switch                     mac     ~/.workstation activa…  elsewhere    host│
+│  Switch                     mac     ~/.workstation activated 1a2b3c,…    host│
 │forge                                                                         │
 │▸ Open   ● homelab           #25   ✓ docs(monarch): plan a read-only …    read│
 │  Open   ◆ knowledge-base-…  #112  • Add a lint for dangling wiki lin…    read│
-│  Open   ? grove             #7    ✗ Review the column layout             read│
+│  Open   ! grove             #7    ✗ Review the column layout             read│
 │  Open     beta              main  ✗ failed: build, test                  read│
 │housekeeping                                                                  │
 │  + alpha  1 unpushed                                                         │
@@ -30,5 +30,5 @@ grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │                                                                              │
 └──────────────────────────────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alp
-Open PR · homelab #25: docs(monarch): plan a read-only importer for the ledger …
+▸ homelab #25 · docs(monarch): plan a read-only importer for the ledger and wir…
 ⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d di

@@ -1196,7 +1196,7 @@ fn ci_states_are_colored() {
     assert_eq!(cell(&buffer, "failed: build", "✗ failed").fg, Color::Red);
     assert_eq!(cell(&buffer, "#5", "✓ an agent").fg, Color::Green);
     // In the status line, the full title says it in words, in color.
-    assert_eq!(cell(&buffer, "Open PR · alpha #5", "CI success").fg, Color::Green);
+    assert_eq!(cell(&buffer, "▸ alpha #5 ·", "CI success").fg, Color::Green);
     let narrow = draw(&app, 60, 20);
     assert_eq!(cell(&narrow, "#5", "✓").fg, Color::Green);
 }
@@ -1665,7 +1665,7 @@ fn rows_are_columns_at_170_120_and_80() {
     );
     assert!(wide.contains("◆ knowledge-base-…  #112  • Add a lint"), "{wide}");
     assert!(
-        wide.contains("? grove             #7    ✗ Review the column layout"),
+        wide.contains("! grove             #7    ✗ Review the column layout"),
         "{wide}"
     );
     assert!(
@@ -1708,21 +1708,63 @@ fn rows_are_columns_at_170_120_and_80() {
 /// The line above the key bar has the selected row's full title, whatever the list cut.
 #[test]
 fn the_status_line_has_the_full_title() {
+    use ratatui::style::Modifier;
     let mut app = columns_app();
     select_title(&mut app, "homelab #25");
     let screen = render(&app, 140, 30);
     let status = screen.lines().nth(28).unwrap();
     assert_eq!(
         status,
-        "Open PR · homelab #25: docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours, CI success)"
+        "▸ homelab #25 · docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours, CI success)"
     );
-    // On a housekeeping line: its repository and summary.
+    // It reads as the selection: its head in the selection's style.
+    let buffer = draw(&app, 140, 30);
+    assert!(
+        cell(&buffer, "▸ homelab #25 ·", "▸ homelab")
+            .modifier
+            .contains(Modifier::REVERSED)
+    );
+    // Cut only by the screen's edge.
+    let narrow = render(&app, 60, 30);
+    assert!(
+        narrow.contains("\n▸ homelab #25 · docs(monarch): plan a read-only importer fo…\n"),
+        "{narrow}"
+    );
+    // A plan has no repository or reference: its whole title.
+    app.jump(false);
+    assert!(render(&app, 140, 30).contains("\n▸ plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01\n"));
+    // On a housekeeping line: its repository, summary and identity.
     app.jump(true);
     let screen = render(&app, 140, 30);
     assert_eq!(
         screen.lines().nth(28).unwrap(),
-        "housekeeping · alpha  1 unpushed  (git.example.org/daniel/alpha)"
+        "▸ alpha · 1 unpushed  (git.example.org/daniel/alpha)"
     );
+}
+
+/// `elsewhere` is said only when the reference does not name the host already.
+#[test]
+fn elsewhere_only_when_the_reference_does_not_name_the_host() {
+    let mut app = columns_app();
+    select_title(&mut app, "homelab #25");
+    let screen = render(&app, 170, 34);
+    let host = screen.lines().find(|l| l.contains("Switch")).unwrap();
+    assert!(!host.contains("elsewhere"), "{host}");
+
+    let mut items = items();
+    let push = items.iter_mut().find(|i| i.kind == "git.unpushed").unwrap();
+    push.where_ = "mac".into();
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx(), items, sources(), None),
+        ctx: ctx(),
+        actions: Vec::new(),
+    }));
+    app.expanded
+        .insert("housekeeping:git.example.org/daniel/alpha".into());
+    let screen = render(&app, 170, 30);
+    let push = screen.lines().find(|l| l.contains("Push")).unwrap();
+    assert!(push.contains("elsewhere"), "{push}");
 }
 
 /// `z` cycles the layout: the list 60/40 (the default), 75/25, the detail pane alone, and back. The title says
@@ -1763,7 +1805,10 @@ fn z_cycles_the_layout() {
     press(&mut app, KeyCode::Char('j'));
     let moved = render(&app, 200, 30);
     assert!(moved.contains("┌ Review run"), "{moved}");
-    assert!(moved.contains("\nReview run · beta: pot run a1b2"), "{moved}");
+    assert!(
+        moved.contains("\n▸ beta a1b2 · in review, 2 commits (1 unsigned)"),
+        "{moved}"
+    );
     press(&mut app, KeyCode::Char('z'));
     assert_eq!(app.split, Split::Balanced);
 }

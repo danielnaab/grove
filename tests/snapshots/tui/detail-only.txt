@@ -20,5 +20,5 @@ grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │                                                                                                                      │
 └──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-Sign plan · plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01
+▸ plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01
 ⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R r

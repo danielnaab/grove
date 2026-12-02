@@ -5,7 +5,7 @@ grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │runs                                                                              ││                                                      │
 │  Review  beta   a1b2  in review, 2 commits (1 unsigned)                      read││  fb4c19  See changes  gamma: 3 files changed  none   │
 │hosts                                                                             ││                                                      │
-│  Switch         mac   ~/.workstation activated 1a2b3c, HEAD 4…  elsewhere    host││← closes it; its items are listed under it            │
+│  Switch         mac   ~/.workstation activated 1a2b3c, HEAD 4d5e6f           host││← closes it; its items are listed under it            │
 │housekeeping                                                                      ││                                                      │
 │  + alpha  1 unpushed                                                             ││                                                      │
 │▸ - gamma  1 dirty                                                                ││                                                      │
@@ -16,5 +16,5 @@ grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · f
 │                                                                                  ││                                                      │
 └──────────────────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
-housekeeping · gamma  1 dirty  (git.example.org/daniel/gamma)
+▸ gamma · 1 dirty  (git.example.org/daniel/gamma)
 ⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R release  h history  z

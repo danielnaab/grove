@@ -8,6 +8,8 @@ sources:
     Where Lua Runs), read 2026-12-06; Rex 1.0.1 on platform-vm"
   - "The workstation's Rex config (~/.workstation config/rex/init.lua): the axel launcher's floating layer, the
     guarded require, and the constraints it records for Rex 1.0"
+  - "The workstation's flake.nix (~/.workstation), grove input: installed on all Macs, and on Linux where the
+    context sets grove = true"
   - rex/grove.lua and rex/test_grove.lua in this repository
 ---
 
@@ -36,7 +38,8 @@ The module follows the ground rules of the Rex modules design (sources above):
 ## The picker
 
 Items keep grove's order: what needs you first, in the order `grove inbox` lists it, then housekeeping. Hidden
-items are left out. Each row shows the item's title, its short id at the end, and a second line:
+items are left out, and so are items folded into a cleanup item (`folded_into`): the `git.worktrees` item lists
+their worktrees, as the dashboard does. Each row shows the item's title, its short id at the end, and a second line:
 
 ```text
 plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01                       a16105
@@ -55,7 +58,9 @@ production repository, or an item with nothing to run (`runs_here` false, class 
 `grove do` would refuse those; `grove show` says why, in full.
 
 When nothing needs you, the first row says **Nothing needs you** (with the housekeeping count, if any); choosing it
-does nothing. When `grove inbox` fails, the action fails with grove's last line of stderr, which Rex shows.
+does nothing. When `grove inbox` exits 3 (partial: a source could not be read, so items may be missing), the picker
+still opens, and its title ends with `unread:` and the sources that failed. When `grove inbox` fails, the action
+fails with grove's last line of stderr, which Rex shows.
 
 ## The floating pane
 
@@ -116,7 +121,10 @@ The pane always runs on the session's host, but the picker's data is read wherev
 runs actions from the Mac's own config, and `rex.exec` runs on the Mac; Rex for iOS runs them on the session's
 server. By default the module runs `grove inbox --json` on the machine running the action, through a `/bin/sh -c`
 wrapper that sets `PATH` from the Home Manager profiles (a Rex server's `PATH` is bare). On a Mac showing a session
-on another host, that is the Mac's inbox, not the host's.
+on another host, that is the Mac's inbox, not the host's: grove is installed on the Macs, so the picker opens, but
+the pane runs `grove do` on the session's host. There a Mac's item is another host's or not found, and runs
+nothing; an item whose id is the same on every host (a plan, a release, a pull request) runs there only if its `rev`
+matches what you picked, after the usual confirmation.
 
 To read the session's host instead, pass `exec` to `setup`:
 
@@ -127,7 +135,7 @@ grove.setup { exec = function(ctx, argv, timeout) ... end }
 `exec` gets the action's `ctx`, `argv` (`{ "grove", "inbox", "--json" }`) and a timeout in seconds (20: an action
 may spend 30 s outside its prompts, and the inbox takes a few). It returns what `rex.exec` returns: a result with
 `ok`, `code`, `stdout`, `stderr` and `timed_out`, or `nil` and a message. The module treats exit 10 (items need
-you) and 0 (none do) as success. A sketch that reads it over ssh when the session's server is another host:
+you), 0 (none do) and 3 (partial) as success. A sketch that reads it over ssh when the session's server is another host:
 
 ```lua
 -- Sessions on these servers read the inbox over ssh (a key or agent must work without a prompt).
@@ -180,5 +188,3 @@ fixture world in [tests/fixtures/](../../tests/fixtures/README.md), its home dir
   nix-darwin path above is assumed, not checked.
 - **A notice for "nothing needs you".** Rex's Lua reference documents `rex.ui.pick` and `rex.ui.input` but no
   notification, so the picker's own first row says it.
-- **Does grove run on the Macs?** If not, every Mac needs `exec` (above) for the picker, and the panes already run
-  on the session's host.

@@ -7,7 +7,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - **A Rex module**, `rex/grove.lua`, installed as `share/rex/grove.lua`
   ([guide](docs/guides/rex.md)). Two actions in Rex's palette: `grove_inbox` ("grove: Inbox…") reads `grove inbox
   --json` and shows its items in a native picker, in grove's order (what needs you, then housekeeping), each with its
-  class and a "show only" mark when it cannot run here; the chosen item opens in a floating pane on the session's
+  class and a "show only" mark when it cannot run here (items folded into a cleanup item are left out; on exit 3,
+  partial, the picker still opens and its title names the sources grove could not read); the chosen item opens in a floating pane on the session's
   host running `grove do ID --rev REV`, which confirms by class in that terminal, or `grove show ID`. The pane prints
   the exit status and waits for Enter. `grove_dashboard` ("grove: Dashboard") opens the dashboard the same way.
   `setup { exec = … }` reads the inbox on another host (an ssh sketch is in the guide). No key bindings: the config

@@ -2,7 +2,7 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
-## Unreleased
+## 0.7.2
 
 - **A Rex module**, `rex/grove.lua`, installed as `share/rex/grove.lua`
   ([guide](docs/guides/rex.md)). Two actions in Rex's palette: `grove_inbox` ("grove: Inbox…") reads `grove inbox

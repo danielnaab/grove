@@ -18,7 +18,7 @@ Everything grove reports is a **fact**: a value, where it came from (`source`), 
 | `grove.toml:LINE` | tags and production, with the line that set them |
 | `grove sync` | the last fetch outcome per remote, from grove's state |
 | `tuteur` | pins (`tuteur status --json`, contract `status/1`). `graft` when grove asked graft, because tuteur is not on `PATH` |
-| `pot` | runs (`pot runs --json`, contract `runs/1`) |
+| `pot` | runs (`pot runs --json`, contract `runs/1` or `runs/2`) |
 | `tuteur release verify` | a provider's latest release, checked: signature, release branch, mirrors (`tuteur release verify --json`, contract `release/1`, tuteur 0.3.1) |
 | `pot doctor --json` | a host's pot, in its report: version, root, on or off, backends (contract `doctor/1`, pot 0.7.0) |
 | `forgejo`, `github` | open pull requests, review requests, CI on pull requests and default branches, and the credential's login, read by grove's own read-only adapters ([forge](forge.md)) |

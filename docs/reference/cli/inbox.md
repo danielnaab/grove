@@ -22,8 +22,8 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `git.behind` | git, as of the last fetch | clean branch behind its upstream, not ahead | `git -C PATH merge --ff-only @{u}` (local) |
 | `git.dirty` | git | checkout with uncommitted changes | none: committing is yours |
 | `git.worktrees` | git | repository with old worktrees that have items (below) | `git -C MAIN worktree remove PATH` per worktree, as text (manual): removing a checkout is yours |
-| `run.review` | `pot runs --json` (runs/1) | pot run in `review` | `pot review ID --fetch` in its workspace (read) |
-| `run.stopped` | `pot runs --json` (runs/1) | workspace whose newest run is a stop not granted since | pot's `fix`, when it is `pot grant …` (sign); otherwise its text (manual) |
+| `run.review` | `pot runs --json` (runs/1 or runs/2) | pot run in `review` | `pot review ID --fetch` in its workspace (read) |
+| `run.stopped` | `pot runs --json` (runs/1 or runs/2) | workspace whose newest run is a stop not granted since | pot's `fix`, when it is `pot grant …` (sign); otherwise its text (manual) |
 | `pin.behind` | `tuteur status --json` (status/1), `flake.lock` | pin behind its provider's latest release, or off release (as `grove rollout`) | `tuteur upgrade …` or `nix flake update …` (local); a flake input that names its tag is manual |
 | `host.step` | `~/.config/grove/activated/REPO` (this host), host reports (others) | host and config repository whose activated commit is not the repository's `HEAD` here | `hosts.HOST.after` as `sh -c` in the repository (host) |
 | `host.report` | host reports | report not verified, or older than 2 days | on that host, `grove here --report`, signed and copied (manual) |

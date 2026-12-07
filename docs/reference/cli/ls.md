@@ -14,7 +14,7 @@ worktrees indented under it. It never fetches: ahead and behind are as of the la
 | `TREE` | `clean`, or `dirty` (staged, modified, untracked or conflicted files) |
 | `SYNC` | `even`, `↑N` ahead, `↓N` behind, `↑N ↓M`, `no upstream`, `gone` (the upstream branch was deleted), or `local only` (no remotes) |
 | `PINS` | tuteur patterns (`status/1`): how many, how many outdated, how many problems. `?` when unknown |
-| `RUNS` | pot runs in this checkout (`runs/1`). `?` when unknown |
+| `RUNS` | pot runs in this checkout (`runs/1` or `runs/2`). `?` when unknown |
 | `FETCHED` | how long ago the repository was last fetched, by anyone (`FETCH_HEAD`). `never` if no fetch is recorded, `-` if there are no remotes |
 
 ```console

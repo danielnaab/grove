@@ -113,7 +113,7 @@ fn pins_and_runs_from_the_golden_fixtures() {
 #[test]
 fn a_failing_tool_is_partial() {
     let world = World::build();
-    let pot = printing(&world, "pot", r#"{"version": 2, "runs": []}"#);
+    let pot = printing(&world, "pot", r#"{"version": 3, "runs": []}"#);
     with_stubs(
         &world,
         &[("tuteur", "#!/bin/sh\necho 'tuteur: broken' >&2\nexit 1\n")],
@@ -130,7 +130,7 @@ fn a_failing_tool_is_partial() {
     );
     assert!(
         out.stdout
-            .contains("? runs: pot runs --json: runs/2 is newer than grove reads (runs/1)"),
+            .contains("? runs: pot runs --json: runs/3 is not a version grove reads (runs/1, runs/2)"),
         "{}",
         out.stdout
     );
@@ -173,4 +173,46 @@ fn graft_when_tuteur_is_absent() {
     assert_eq!(json["sources"]["tuteur"], serde_json::json!({"state": "ok"}));
     let out = run(world.grove(&["status", "delta"]));
     assert!(out.stdout.contains("graft, now"), "{}", out.stdout);
+}
+
+/// runs/2 (the pot after 0.9): the same counts as runs/1, and the thread a run claims on its item.
+#[test]
+fn runs_2_from_the_golden_fixture() {
+    let world = World::build();
+    let list = std::fs::read_to_string(fixture("runs-2/list.json")).unwrap();
+    let list = list.replace(
+        "/home/daniel/src/notes",
+        &world.src("alpha").display().to_string(),
+    );
+    let tuteur = clean(&world, "tuteur");
+    let pot = printing(&world, "pot", &list);
+    with_stubs(&world, &[("tuteur", &tuteur)], &pot);
+
+    let json = run(world.grove(&["ls", "--json"])).json();
+    assert_eq!(json["sources"]["pot"], serde_json::json!({"state": "ok"}));
+    let inbox = run(world.grove(&["inbox", "--json", "--all"])).json();
+    let item = |kind: &str| {
+        inbox["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|i| i["kind"] == kind)
+            .unwrap_or_else(|| panic!("no {kind}: {inbox}"))
+            .clone()
+    };
+    let review = item("run.review");
+    assert_eq!(
+        review["facts"]["thread"]["value"],
+        "notebook/tasks/2026-11/schema-v3.md"
+    );
+    assert_eq!(
+        review["facts"]["thread_axel"]["value"].as_str().unwrap().len(),
+        64
+    );
+    assert!(review["facts"]["rex_block"].is_null());
+    let stopped = item("run.stopped");
+    assert_eq!(
+        stopped["facts"]["rex_block"]["value"],
+        "block:01a20000-0000-7000-8000-000000000001"
+    );
 }

@@ -1,4 +1,4 @@
-//! Items from pot's runs (`pot runs --json`, runs/1): `run.review` per run in review, and `run.stopped` per
+//! Items from pot's runs (`pot runs --json`, runs/1 or runs/2): `run.review` per run in review, and `run.stopped` per
 //! workspace whose newest run is a stop that no grant has covered since.
 //!
 //! Stops collapse per workspace: only the newest run of a workspace matters, since starting it again (or a newer
@@ -8,12 +8,14 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
+use std::time::SystemTime;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{Alt, Draft, repo_identity};
 use crate::commands::Setup;
 use crate::context::Context;
+use crate::fact::Fact;
 use crate::sources::{Run, Sources, State};
 use crate::step::{Class, Step};
 
@@ -109,6 +111,7 @@ fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
         ),
     );
     facts.insert("attention".into(), Draft::fact(&run.attention, "pot", now));
+    place(&mut facts, run, now);
     Draft {
         host: None,
         kind: "run.review",
@@ -177,6 +180,7 @@ fn stopped(
         Draft::fact(stop.granted_since, "pot", now),
     );
     facts.insert("supersedes".into(), Draft::fact(superseded, "pot", now));
+    place(&mut facts, run, now);
     let reason = if stop.reason.is_empty() {
         "a reason pot gives"
     } else {
@@ -203,6 +207,22 @@ fn stopped(
         signs: None,
         signer: None,
         ends_when: "a grant covers it, or a newer run of the workspace starts",
+    }
+}
+
+/// Where a run belongs, when pot says (runs/2): the thread it claims and the Rex pane it was started from. Neither
+/// is in the item's `rev`: they never change what there is to do.
+fn place(facts: &mut BTreeMap<String, Fact<Value>>, run: &Run, now: SystemTime) {
+    if let Some(thread) = &run.thread {
+        if let Some(name) = &thread.name {
+            facts.insert("thread".into(), Draft::fact(name, "pot", now));
+        }
+        for (tool, id) in &thread.external {
+            facts.insert(format!("thread_{tool}"), Draft::fact(id, "pot", now));
+        }
+    }
+    if let Some(block) = &run.rex_block {
+        facts.insert("rex_block".into(), Draft::fact(block, "pot", now));
     }
 }
 

@@ -1,4 +1,4 @@
-//! `pot runs --json`, contract `runs/1` (see `tests/contracts/`).
+//! `pot runs --json`, contracts `runs/1` (pot to 0.9) and `runs/2` (see `tests/contracts/`).
 //!
 //! Runs are matched to checkouts by workspace path, so a run in a worktree belongs to that worktree. grove shows
 //! the runs that are still live or want a person: `running`, `review`, `stopped`. Other states (`exited`, and
@@ -6,6 +6,7 @@
 //!
 //! The inbox reads more of each record: its id, times, attention, workspace identity, stop and clone summary.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
@@ -26,6 +27,21 @@ pub struct Run {
     /// A clone-mode run's commits, and how many of them are unsigned.
     pub commits: Option<u64>,
     pub unsigned: Option<u64>,
+    /// The Rex pane the run was started from (runs/2). It may be gone by now.
+    pub rex_block: Option<String>,
+    /// The thread the run claims (runs/2): data, never evidence.
+    pub thread: Option<Thread>,
+}
+
+/// The piece of work a run says it belongs to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct Thread {
+    /// `POT_THREAD`: a task record's path, or free text.
+    #[serde(default)]
+    pub name: Option<String>,
+    /// Other tools' ids of the same work (`axel`).
+    #[serde(default)]
+    pub external: BTreeMap<String, String>,
 }
 
 /// Why pot refused to start a run (exit 125), and what unblocks it.
@@ -94,6 +110,10 @@ struct Record {
     stop: Option<StopRecord>,
     #[serde(default)]
     clone: Option<CloneRecord>,
+    #[serde(default, rename = "rexBlock")]
+    rex_block: Option<String>,
+    #[serde(default)]
+    thread: Option<Thread>,
 }
 
 #[derive(Deserialize)]
@@ -133,9 +153,13 @@ struct CloneRecord {
 }
 
 pub fn parse(json: &[u8]) -> Result<Vec<Run>, String> {
-    let doc: Document = serde_json::from_slice(json).map_err(|e| format!("not runs/1 JSON: {e}"))?;
-    if doc.version != 1 {
-        return Err(format!("runs/{} is newer than grove reads (runs/1)", doc.version));
+    let doc: Document =
+        serde_json::from_slice(json).map_err(|e| format!("not runs/1 or runs/2 JSON: {e}"))?;
+    if !(1..=2).contains(&doc.version) {
+        return Err(format!(
+            "runs/{} is not a version grove reads (runs/1, runs/2)",
+            doc.version
+        ));
     }
     let records = match doc.runs {
         Some(runs) => runs,
@@ -175,6 +199,8 @@ pub fn parse(json: &[u8]) -> Result<Vec<Run>, String> {
             }),
             commits: r.clone.as_ref().and_then(|c| c.commits),
             unsigned: r.clone.as_ref().and_then(|c| c.unsigned),
+            rex_block: r.rex_block,
+            thread: r.thread,
         })
         .collect())
 }
@@ -199,11 +225,39 @@ mod tests {
     use super::*;
 
     fn fixture(name: &str) -> Vec<u8> {
+        fixture_of(1, name)
+    }
+
+    fn fixture_of(version: u8, name: &str) -> Vec<u8> {
         std::fs::read(format!(
-            "{}/tests/contracts/runs-1/{name}",
+            "{}/tests/contracts/runs-{version}/{name}",
             env!("CARGO_MANIFEST_DIR")
         ))
         .unwrap()
+    }
+
+    #[test]
+    fn runs_2_adds_the_pane_and_the_thread() {
+        let runs = parse(&fixture_of(2, "list.json")).unwrap();
+        assert_eq!(runs.len(), 4);
+        let run = |id: &str| runs.iter().find(|r| r.id == id).unwrap();
+        let thread = run("9b0e").thread.as_ref().unwrap();
+        assert_eq!(
+            thread.name.as_deref(),
+            Some("notebook/tasks/2026-11/schema-v3.md")
+        );
+        assert_eq!(thread.external["axel"].len(), 64);
+        assert_eq!(run("9b0e").rex_block, None);
+        assert!(run("41c7").rex_block.as_deref().unwrap().starts_with("block:"));
+        assert_eq!(run("41c7").thread, None);
+        assert_eq!((run("9b0e").commits, run("9b0e").unsigned), (Some(3), Some(1)));
+        for name in ["9b0e", "41c7", "7d21", "c0f3", "inside-run"] {
+            let record = parse(&fixture_of(2, &format!("{name}.record.json")));
+            assert_eq!(record.unwrap().len(), 1, "{name}");
+        }
+        // runs/1 has neither.
+        let old = parse(&fixture("list.json")).unwrap();
+        assert!(old.iter().all(|r| r.thread.is_none() && r.rex_block.is_none()));
     }
 
     #[test]
@@ -270,8 +324,8 @@ mod tests {
             br#"{"version": 1, "runs": [{"state": "pending", "workspace": [{"path": "/x", "new": 1}]}]}"#;
         assert_eq!(runs_in(&parse(newer).unwrap(), Path::new("/x")), Runs::default());
         assert_eq!(
-            parse(br#"{"version": 2, "runs": []}"#).unwrap_err(),
-            "runs/2 is newer than grove reads (runs/1)"
+            parse(br#"{"version": 3, "runs": []}"#).unwrap_err(),
+            "runs/3 is not a version grove reads (runs/1, runs/2)"
         );
     }
 }

@@ -8,7 +8,7 @@
 //!   `unknown` and the exit code is 3.
 //! - `ok`.
 //!
-//! Contracts: `status/1` from `tuteur status --json` (pins), `runs/1` from `pot runs --json` (runs),
+//! Contracts: `status/1` from `tuteur status --json` (pins), `runs/1` or `runs/2` from `pot runs --json` (runs),
 //! `release/1` from `tuteur release verify --json` (a provider's latest release, checked; tuteur 0.3.1) and
 //! `doctor/1` from `pot doctor --json` (this host's pot, for its report; pot 0.7.0). Their schemas and golden
 //! fixtures are copied into `tests/contracts/`. A tool too old to have a command gives `unknown` facts, never an

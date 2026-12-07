@@ -2,6 +2,13 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+- grove reads **`runs/2`** from `pot runs --json` as well as `runs/1`, so it can be installed before the pot that
+  writes it (0.7.2 and older say `runs/2 is newer than grove reads` and lose their run facts). With `runs/2`, a
+  `run.review` or `run.stopped` item has facts for where its run belongs: `thread` (the task or text in `POT_THREAD`,
+  the run's own claim), `thread_axel` (Axel's id of it) and `rex_block` (the Rex pane it was started from).
+
 ## 0.7.2
 
 - **A Rex module**, `rex/grove.lua`, installed as `share/rex/grove.lua`

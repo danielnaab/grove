@@ -4,6 +4,7 @@ sources:
   - tuteur repository, tag v0.1.0, commit e8236dd2e40b5517a21824dceb31dc37588f507a (status/1)
   - graft repository, branch contracts, commit 99028f7caa789acaeee280c3fd44d4382b0e5073 (runs/1, first copy)
   - pot repository, main, commit 1db155dcc0213eaa9e00d53cc5b8ba10a8214103 (runs/1, checked unchanged 2026-11-22)
+  - pot repository, PR #23, branch agent/runs-2, commit 1ab4ffd (runs/2, unreleased, 2026-12-07)
   - pot repository, main, commit 1ad1e99 (doctor/1, pot 0.7.0, 2026-11-28)
   - tuteur repository, main, commit 9122bf4 (release/1, tuteur 0.3.1, 2026-11-28)
   - tuteur repository, PR #10, branch agent/release-check, commit c6b29bf (release-check/1, unreleased, 2026-12-02)
@@ -21,6 +22,7 @@ against them. Copy them again when a contract changes, and note the new commit h
 |---|---|
 | `status-1.schema.json`, `status-1/` | tuteur v0.1.0: `contracts/status-1.schema.json`, `contracts/fixtures/status-1/` (`tuteur status --json`) |
 | `runs-1.schema.json`, `runs-1.event.schema.json`, `runs-1/` | pot: `contracts/runs-1*.schema.json`, `contracts/fixtures/runs-1/` (`pot runs --json`) |
+| `runs-2.schema.json`, `runs-2.event.schema.json`, `runs-2/` | pot 1ab4ffd (PR #23, not yet released): `contracts/runs-2*.schema.json`, `contracts/fixtures/runs-2/` (`pot runs --json` from the release after 0.9) |
 | `doctor-1.schema.json`, `doctor-1/` | pot 0.7.0: `contracts/doctor-1.schema.json`, `contracts/fixtures/doctor-1/` (`on.json`, `off.json`; `pot doctor --json`) |
 | `release-1.schema.json`, `release-1/` | tuteur 0.3.1: `contracts/release-1.schema.json`, `contracts/fixtures/release-1/` (`tuteur release verify --json`) |
 | `release-check-1.schema.json`, `release-check-1/` | tuteur c6b29bf (PR #10, not yet released): `contracts/release-check-1.schema.json`, `contracts/fixtures/release-check-1/` (`ready.json`, `not-ready.json`, `unknown.json`; `tuteur release check --json`) |

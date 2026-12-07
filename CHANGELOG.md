@@ -8,6 +8,7 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   writes it (0.7.2 and older say `runs/2 is newer than grove reads` and lose their run facts). With `runs/2`, a
   `run.review` or `run.stopped` item has facts for where its run belongs: `thread` (the task or text in `POT_THREAD`,
   the run's own claim), `thread_axel` (Axel's id of it) and `rex_block` (the Rex pane it was started from).
+- serde_json 1.0.157, for two security advisories (one is RUSTSEC-2026-0650: crafted JSON could overflow the stack).
 
 ## 0.7.2
 

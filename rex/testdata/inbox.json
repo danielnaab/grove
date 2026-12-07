@@ -1,0 +1,1302 @@
+{
+  "schema": "grove/1",
+  "command": "inbox",
+  "host": "testhost",
+  "observed_at": "2026-12-07T05:21:43Z",
+  "items": [
+    {
+      "id": "plan:2026-11-30-tool-0.3.0",
+      "short": "a16105",
+      "rev": "c5c672afe9ec",
+      "kind": "plan.sign",
+      "verb": "Sign plan",
+      "group": "release",
+      "tier": "needs_you",
+      "title": "plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01",
+      "sentence": "A landing plan is not signed yet. Read its entries, then sign it.",
+      "repo": null,
+      "at": "2026-11-30T09:00:00Z",
+      "facts": {
+        "created": {
+          "value": "2026-11-30T09:00:00Z",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "entries": {
+          "value": [
+            "merge git.example.org/daniel/tool#3 main -> aaaaaaaaaaaa",
+            "tag git.example.org/daniel/tool v9.9.9 at aaaaaaaaaaaa"
+          ],
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "expires": {
+          "value": "2099-01-01T00:00:00Z",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "path": {
+          "value": "/home/fixture/records/landing/2026-11/2026-11-30-tool-0.3.0.md",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "sha256": {
+          "value": {
+            "matches_head": true,
+            "sha256": "1267b33689860d6a572b9a29f6147db3c0890dde56f30941a360f5a142b3061c"
+          },
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "signature": {
+          "value": "none",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "sign",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "ssh-keygen",
+            "-Y",
+            "sign",
+            "-f",
+            "/home/fixture/keys/person.pub",
+            "-n",
+            "landing-plan",
+            "2026-11-30-tool-0.3.0.md"
+          ],
+          "cwd": "/home/fixture/records/landing/2026-11",
+          "class": "sign"
+        },
+        {
+          "argv": [
+            "asst",
+            "land",
+            "--plan",
+            "2026-11-30-tool-0.3.0.md",
+            "--dry-run",
+            "--sign-tags",
+            "--json"
+          ],
+          "cwd": "/home/fixture/records/landing/2026-11",
+          "class": "read"
+        }
+      ],
+      "signs": {
+        "file": "/home/fixture/records/landing/2026-11/2026-11-30-tool-0.3.0.md",
+        "sha256": "1267b33689860d6a572b9a29f6147db3c0890dde56f30941a360f5a142b3061c",
+        "matches_head": true,
+        "namespace": "landing-plan",
+        "key": "/home/fixture/keys/person.pub",
+        "entries": [
+          "merge git.example.org/daniel/tool#3 main -> aaaaaaaaaaaa",
+          "tag git.example.org/daniel/tool v9.9.9 at aaaaaaaaaaaa"
+        ]
+      },
+      "hidden": null,
+      "ends_when": "a signature ID.md.sig is beside the plan"
+    },
+    {
+      "id": "plan:2026-11-29-site-1.0.1",
+      "short": "74675d",
+      "rev": "9b3b62ba1b76",
+      "kind": "plan.land",
+      "verb": "Land plan",
+      "group": "release",
+      "tier": "needs_you",
+      "title": "plan 2026-11-29-site-1.0.1: stopped, 1 of 2 entries landed",
+      "sentence": "A landing plan is signed and has not landed. Land it.",
+      "repo": null,
+      "at": "2026-11-29T15:00:00Z",
+      "facts": {
+        "created": {
+          "value": "2026-11-29T15:00:00Z",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "entries": {
+          "value": [
+            "merge git.example.org/daniel/site#3 main -> aaaaaaaaaaaa",
+            "tag git.example.org/daniel/site v9.9.9 at aaaaaaaaaaaa"
+          ],
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "expires": {
+          "value": "2099-01-01T00:00:00Z",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "outcome": {
+          "value": {
+            "landed": 1,
+            "of": 2,
+            "signer": "daniel@person",
+            "stopped": "entry 2 is a tag for the person key"
+          },
+          "source": "landing outcome",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "path": {
+          "value": "/home/fixture/records/landing/2026-11/2026-11-29-site-1.0.1.md",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "sha256": {
+          "value": {
+            "matches_head": true,
+            "sha256": "20383bff8df3d00e689deef13958a2dd7260caac253ef955df332a11e11da65d"
+          },
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "signature": {
+          "value": "present",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "merge",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "asst",
+            "land",
+            "--plan",
+            "2026-11-29-site-1.0.1.md",
+            "--sign-tags"
+          ],
+          "cwd": "/home/fixture/records/landing/2026-11",
+          "class": "merge"
+        }
+      ],
+      "signs": {
+        "file": "/home/fixture/records/landing/2026-11/2026-11-29-site-1.0.1.md",
+        "sha256": "20383bff8df3d00e689deef13958a2dd7260caac253ef955df332a11e11da65d",
+        "matches_head": true,
+        "namespace": "git",
+        "key": "/home/fixture/keys/person.pub",
+        "tags": [
+          "v9.9.9 at aaaaaaaaaaaa"
+        ]
+      },
+      "hidden": null,
+      "ends_when": "the lander's outcome says every entry landed"
+    },
+    {
+      "id": "release:git.example.org/daniel/kit",
+      "short": "105d60",
+      "rev": "b80a28b2aeb6",
+      "kind": "release.unreleased",
+      "verb": "Prepare release",
+      "group": "release",
+      "tier": "needs_you",
+      "title": "kit: 1 unreleased commit since v1.1.0",
+      "sentence": "1 commit on main since v1.1.0. Prepare release 1.1.1.",
+      "repo": "git.example.org/daniel/kit",
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "conventions": {
+          "value": {
+            "changelog": "no CHANGELOG.md at v1.1.0",
+            "unsigned_tags": [
+              "v1.2.0"
+            ],
+            "version_file": null
+          },
+          "source": "release conventions",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "latest": {
+          "value": {
+            "commit": "7e488c6aaf379510bd46e9bebcb55c693a8b5db8",
+            "tag": "v1.1.0"
+          },
+          "source": "git tags",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "prepared": {
+          "value": [],
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "unreleased": {
+          "value": {
+            "branch": "origin/main",
+            "commits": 1,
+            "head": "4068b8831e441e483b5eacfe799da9ab2c794ef2"
+          },
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "verified": {
+          "value": "pass (signed by fixture@person, on main, on every remote)",
+          "source": "tuteur release verify",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "version": {
+          "value": {
+            "from": "the patch after the latest release",
+            "version": "1.1.1"
+          },
+          "source": "grove",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "push",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "pot",
+            "dispatch",
+            "release-prepare",
+            "--",
+            "git.example.org/daniel/kit",
+            "1.1.1"
+          ],
+          "cwd": "/home/fixture/src/kit",
+          "class": "push"
+        }
+      ],
+      "alternatives": [
+        {
+          "key": "log",
+          "verb": "See commits",
+          "class": "read",
+          "next": [
+            {
+              "argv": [
+                "git",
+                "-C",
+                "/home/fixture/src/kit",
+                "log",
+                "--oneline",
+                "v1.1.0..origin/main"
+              ],
+              "cwd": "/home/fixture/src/kit",
+              "class": "read"
+            }
+          ]
+        }
+      ],
+      "hidden": null,
+      "ends_when": "a landing plan for it exists, or its release tag lands"
+    },
+    {
+      "id": "plan:2026-11-01-alpha",
+      "short": "cdec8b",
+      "rev": "680111c2b4ae",
+      "kind": "plan.land",
+      "verb": "Land plan",
+      "group": "release",
+      "tier": "needs_you",
+      "title": "plan 2026-11-01-alpha: expired 2026-11-02, not landed",
+      "sentence": "A landing plan is signed and has not landed. Land it.",
+      "repo": null,
+      "at": "2026-11-01T09:00:00Z",
+      "facts": {
+        "created": {
+          "value": "2026-11-01T09:00:00Z",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "entries": {
+          "value": [
+            "merge git.example.org/daniel/alpha#3 main -> aaaaaaaaaaaa",
+            "tag git.example.org/daniel/alpha v9.9.9 at aaaaaaaaaaaa"
+          ],
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "expires": {
+          "value": "2026-11-02T09:00:00Z",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "path": {
+          "value": "/home/fixture/records/landing/2026-11/2026-11-01-alpha.md",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "sha256": {
+          "value": {
+            "matches_head": true,
+            "sha256": "4becdee044ac485a53af54b1ac1f322f3196ee547b228c4a8840d57b49302b7d"
+          },
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "signature": {
+          "value": "none",
+          "source": "landing plan",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "manual",
+      "where": "testhost",
+      "runs_here": false,
+      "why_not": "a step is for a person to do",
+      "next": [
+        {
+          "manual": "ask the lead for a new plan from the remaining entries"
+        }
+      ],
+      "hidden": null,
+      "ends_when": "a new plan replaces it (only an agent writes plans)"
+    },
+    {
+      "id": "run:testhost:a1b2:2026-11-20T09:00:00",
+      "short": "40c7fd",
+      "rev": "89815fcb827e",
+      "kind": "run.review",
+      "verb": "Review run",
+      "group": "runs",
+      "tier": "needs_you",
+      "title": "beta: pot run a1b2 in review, 2 commits (1 unsigned)",
+      "sentence": "pot run a1b2 ended with 2 commits waiting for review. Fetch them into your checkout to look at them (pot review).",
+      "repo": "git.example.org/daniel/beta",
+      "at": "2026-11-20T09:30:00",
+      "facts": {
+        "attention": {
+          "value": [
+            "1 unsigned"
+          ],
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "commits": {
+          "value": {
+            "total": 2,
+            "unsigned": 1
+          },
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "ended": {
+          "value": "2026-11-20T09:30:00",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "run": {
+          "value": "a1b2",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "started": {
+          "value": "2026-11-20T09:00:00",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "state": {
+          "value": "review",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "workspace": {
+          "value": "/home/fixture/src/beta",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "read",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "pot",
+            "review",
+            "a1b2",
+            "--fetch"
+          ],
+          "cwd": "/home/fixture/src/beta",
+          "class": "read"
+        }
+      ],
+      "alternatives": [
+        {
+          "key": "show",
+          "verb": "Show run",
+          "class": "read",
+          "next": [
+            {
+              "argv": [
+                "pot",
+                "review",
+                "a1b2"
+              ],
+              "cwd": "/home/fixture/src/beta",
+              "class": "read"
+            }
+          ]
+        },
+        {
+          "key": "log",
+          "verb": "Run log",
+          "class": "read",
+          "next": [
+            {
+              "argv": [
+                "pot",
+                "runs",
+                "a1b2"
+              ],
+              "cwd": "/home/fixture/src/beta",
+              "class": "read"
+            }
+          ]
+        },
+        {
+          "key": "discard",
+          "verb": "Discard run",
+          "class": "local",
+          "next": [
+            {
+              "argv": [
+                "pot",
+                "review",
+                "a1b2",
+                "--discard"
+              ],
+              "cwd": "/home/fixture/src/beta",
+              "class": "local"
+            }
+          ]
+        }
+      ],
+      "hidden": null,
+      "ends_when": "the run is fetched or discarded"
+    },
+    {
+      "id": "stop:testhost:repo:git.example.org/daniel/alpha",
+      "short": "541a0c",
+      "rev": "be951eeae0ae",
+      "kind": "run.stopped",
+      "verb": "Grant",
+      "group": "runs",
+      "tier": "needs_you",
+      "title": "alpha: pot run e5f6 stopped for a grant",
+      "sentence": "pot run e5f6 stopped: it needs a grant. Grant it if you want it to run, then start it again.",
+      "repo": "git.example.org/daniel/alpha",
+      "at": "2026-11-19T08:00:00",
+      "facts": {
+        "fix": {
+          "value": "pot grant agent",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "granted_since": {
+          "value": false,
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "reason": {
+          "value": "grant",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "run": {
+          "value": "e5f6",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "started": {
+          "value": "2026-11-19T08:00:00",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "supersedes": {
+          "value": [
+            "c3d4"
+          ],
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "wanted": {
+          "value": [
+            "root:agent@fixture sha256:2222bbbb"
+          ],
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "workspace": {
+          "value": "/home/fixture/src/alpha",
+          "source": "pot",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "sign",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "pot",
+            "grant",
+            "agent"
+          ],
+          "cwd": "/home/fixture/src/alpha",
+          "class": "sign"
+        }
+      ],
+      "alternatives": [
+        {
+          "key": "log",
+          "verb": "Run log",
+          "class": "read",
+          "next": [
+            {
+              "argv": [
+                "pot",
+                "runs",
+                "e5f6"
+              ],
+              "cwd": "/home/fixture/src/alpha",
+              "class": "read"
+            }
+          ]
+        }
+      ],
+      "hidden": null,
+      "ends_when": "a grant covers it, or a newer run of the workspace starts"
+    },
+    {
+      "id": "git.behind:testhost:/home/fixture/src/gamma:main",
+      "short": "282139",
+      "rev": "635bc754a8b1",
+      "kind": "git.behind",
+      "verb": "Fast-forward",
+      "group": "repos",
+      "tier": "housekeeping",
+      "title": "gamma: main 1 behind origin/main",
+      "sentence": "main is clean and 1 commit behind origin/main. Fast-forward it.",
+      "repo": "git.example.org/daniel/gamma",
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "ahead": {
+          "value": 0,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "behind": {
+          "value": 1,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "branch": {
+          "value": "main",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "tip": {
+          "value": "9bf1495d8e8811900985bf620544b306d0151c00",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "upstream": {
+          "value": "origin/main",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "upstream_tip": {
+          "value": "94b7bc3daf6cb8009f8b15458ec975fb6edcc396",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "local",
+      "where": "testhost",
+      "runs_here": false,
+      "why_not": "gamma is production on testhost: observed only",
+      "next": [
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/home/fixture/src/gamma",
+            "merge",
+            "--ff-only",
+            "@{u}"
+          ],
+          "cwd": "/home/fixture/src/gamma",
+          "class": "local"
+        }
+      ],
+      "alternatives": [
+        {
+          "key": "log",
+          "verb": "See commits",
+          "class": "read",
+          "next": [
+            {
+              "argv": [
+                "git",
+                "-C",
+                "/home/fixture/src/gamma",
+                "log",
+                "--oneline",
+                "main..main@{u}"
+              ],
+              "cwd": "/home/fixture/src/gamma",
+              "class": "read"
+            }
+          ]
+        }
+      ],
+      "hidden": null,
+      "ends_when": "the branch is level with its upstream, or ahead of it"
+    },
+    {
+      "id": "git.unpushed:testhost:/home/fixture/src/beta:main",
+      "short": "9ce3e6",
+      "rev": "3851f179c2d2",
+      "kind": "git.unpushed",
+      "verb": "Push",
+      "group": "repos",
+      "tier": "housekeeping",
+      "title": "beta: main 2 ahead of origin/main",
+      "sentence": "2 commits on main are not on origin/main yet. Push them.",
+      "repo": "git.example.org/daniel/beta",
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "ahead": {
+          "value": 2,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "behind": {
+          "value": 0,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "branch": {
+          "value": "main",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "tip": {
+          "value": "d7a78ec68281ccce029caeee46eb37673d826239",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "upstream": {
+          "value": "origin/main",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "upstream_tip": {
+          "value": "4f00b3b039bf544df36330f7d93c846ff813ccb8",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "push",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/home/fixture/src/beta",
+            "push"
+          ],
+          "cwd": "/home/fixture/src/beta",
+          "class": "push"
+        }
+      ],
+      "alternatives": [
+        {
+          "key": "log",
+          "verb": "See commits",
+          "class": "read",
+          "next": [
+            {
+              "argv": [
+                "git",
+                "-C",
+                "/home/fixture/src/beta",
+                "log",
+                "--oneline",
+                "main@{u}..main"
+              ],
+              "cwd": "/home/fixture/src/beta",
+              "class": "read"
+            }
+          ]
+        }
+      ],
+      "hidden": null,
+      "ends_when": "the branch is level with its upstream"
+    },
+    {
+      "id": "git.unpushed:testhost:/home/fixture/src/epsilon:main",
+      "short": "80fb56",
+      "rev": "aa9a0ab5a076",
+      "kind": "git.unpushed",
+      "verb": "Push",
+      "group": "repos",
+      "tier": "housekeeping",
+      "title": "epsilon: main has no upstream",
+      "sentence": "main has no upstream yet. Push it, and set one.",
+      "repo": "git.example.org/daniel/epsilon",
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "ahead": {
+          "value": 0,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "behind": {
+          "value": 0,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "branch": {
+          "value": "main",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "tip": {
+          "value": "1491a5a6b51b31acabfc39b8cd7b3017bb77697f",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "upstream": {
+          "value": null,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "upstream_tip": {
+          "value": null,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "push",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/home/fixture/src/epsilon",
+            "push",
+            "-u",
+            "origin",
+            "main"
+          ],
+          "cwd": "/home/fixture/src/epsilon",
+          "class": "push"
+        }
+      ],
+      "hidden": null,
+      "ends_when": "the branch is level with its upstream"
+    },
+    {
+      "id": "git.unpushed:testhost:/home/fixture/src/worktrees/gamma/feature:feature",
+      "short": "e17628",
+      "rev": "743d6e4501d8",
+      "kind": "git.unpushed",
+      "verb": "Push",
+      "group": "repos",
+      "tier": "housekeeping",
+      "title": "gamma (~/src/worktrees/gamma/feature): feature has no upstream",
+      "sentence": "feature has no upstream yet. Push it, and set one.",
+      "repo": "git.example.org/daniel/gamma",
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "ahead": {
+          "value": 0,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "behind": {
+          "value": 0,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "branch": {
+          "value": "feature",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "tip": {
+          "value": "a47f90ce3c273fc044a09553a7a12322ba46b53f",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "upstream": {
+          "value": null,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "upstream_tip": {
+          "value": null,
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "push",
+      "where": "testhost",
+      "runs_here": false,
+      "why_not": "gamma is production on testhost: observed only",
+      "next": [
+        {
+          "argv": [
+            "git",
+            "-C",
+            "/home/fixture/src/worktrees/gamma/feature",
+            "push",
+            "-u",
+            "origin",
+            "feature"
+          ],
+          "cwd": "/home/fixture/src/worktrees/gamma/feature",
+          "class": "push"
+        }
+      ],
+      "hidden": null,
+      "ends_when": "the branch is level with its upstream"
+    },
+    {
+      "id": "git.dirty:testhost:/home/fixture/src/beta",
+      "short": "b99eb5",
+      "rev": "3b7b553031b2",
+      "kind": "git.dirty",
+      "verb": "See changes",
+      "group": "repos",
+      "tier": "housekeeping",
+      "title": "beta: 1 modified, 1 untracked",
+      "sentence": "2 files are changed and not committed. Committing them is yours (or an agent's) to do; look first.",
+      "repo": "git.example.org/daniel/beta",
+      "at": null,
+      "facts": {
+        "changed": {
+          "value": [
+            "README",
+            "notes.txt"
+          ],
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "tree": {
+          "value": {
+            "conflicted": 0,
+            "dirty": true,
+            "modified": 1,
+            "staged": 0,
+            "untracked": 1
+          },
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "none",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [],
+      "alternatives": [
+        {
+          "key": "status",
+          "verb": "Git status",
+          "class": "read",
+          "next": [
+            {
+              "argv": [
+                "git",
+                "-C",
+                "/home/fixture/src/beta",
+                "status"
+              ],
+              "cwd": "/home/fixture/src/beta",
+              "class": "read"
+            }
+          ]
+        }
+      ],
+      "hidden": null,
+      "ends_when": "the tree is clean"
+    },
+    {
+      "id": "pin:testhost:/home/fixture/src/app:pattern kit",
+      "short": "2ca83e",
+      "rev": "b1171ea905e3",
+      "kind": "pin.behind",
+      "verb": "Upgrade pin",
+      "group": "repos",
+      "tier": "housekeeping",
+      "title": "app: pattern kit v1.0.0, latest v1.1.0",
+      "sentence": "The pin of kit is at v1.0.0; kit has released v1.1.0. Upgrade the pin.",
+      "repo": "testhost:/home/fixture/src/app",
+      "at": null,
+      "facts": {
+        "latest": {
+          "value": {
+            "commit": "7e488c6aaf379510bd46e9bebcb55c693a8b5db8",
+            "provider": "kit",
+            "tag": "v1.1.0"
+          },
+          "source": "git tags",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "pin": {
+          "value": {
+            "commit": "318e955996763dc775269ea3e3a3ffec859739ca",
+            "tag": "v1.0.0",
+            "url": "https://git.example.org/daniel/kit.git",
+            "via": "pattern kit"
+          },
+          "source": "tuteur",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "state": {
+          "value": "behind",
+          "source": "grove",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "local",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "tuteur",
+            "upgrade",
+            "-C",
+            "/home/fixture/src/app",
+            "kit@v1.1.0"
+          ],
+          "cwd": "/home/fixture/src/app",
+          "class": "local"
+        }
+      ],
+      "alternatives": [
+        {
+          "key": "status",
+          "verb": "Pin status",
+          "class": "read",
+          "next": [
+            {
+              "argv": [
+                "tuteur",
+                "status",
+                "-C",
+                "/home/fixture/src/app"
+              ],
+              "cwd": "/home/fixture/src/app",
+              "class": "read"
+            }
+          ]
+        }
+      ],
+      "hidden": null,
+      "ends_when": "the pin is at the latest release"
+    },
+    {
+      "id": "doctor:mac:bindings/credential/api.example",
+      "short": "88bf10",
+      "rev": "82335a19093b",
+      "kind": "pot.doctor",
+      "verb": "Fix",
+      "group": "hosts",
+      "tier": "needs_you",
+      "title": "mac: pot doctor marks credential api.example",
+      "sentence": "pot doctor marks a check. Do what it says, then it clears.",
+      "repo": null,
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "check": {
+          "value": {
+            "fix": "chmod 600 /Users/u/token",
+            "row": "bindings/credential/api.example",
+            "shell": false,
+            "text": "credential api.example: file /Users/u/token (present, 0644: others can read it; chmod 600 it)"
+          },
+          "source": "report",
+          "observed_at": "2026-11-01T12:00:00Z"
+        }
+      },
+      "class": "manual",
+      "where": "mac",
+      "runs_here": false,
+      "why_not": "it runs on mac; grove shows it and never runs it here",
+      "next": [
+        {
+          "manual": "on mac: chmod 600 /Users/u/token"
+        }
+      ],
+      "hidden": null,
+      "ends_when": "pot doctor no longer marks the row"
+    },
+    {
+      "id": "host:mac:switch:.workstation",
+      "short": "be41cc",
+      "rev": "683728348413",
+      "kind": "host.step",
+      "verb": "Switch",
+      "group": "hosts",
+      "tier": "needs_you",
+      "title": "mac: switch .workstation, activated 3fe9a6f, HEAD 0eb634a",
+      "sentence": "The host activated 3fe9a6f, but HEAD is 0eb634a. Switch, to activate HEAD.",
+      "repo": "testhost:/home/fixture/.workstation",
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "activated": {
+          "value": "3fe9a6f89586365678386915bff13607ab070352",
+          "source": "report",
+          "observed_at": "2026-11-01T12:00:00Z"
+        },
+        "command": {
+          "value": "sudo darwin-rebuild switch --flake ~/.workstation",
+          "source": "grove.toml",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "head": {
+          "value": "0eb634acf957e87ceb84b740a80d48fbe6ab444e",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "host",
+      "where": "mac",
+      "runs_here": false,
+      "why_not": "it runs on mac; grove shows it and never runs it here",
+      "next": [
+        {
+          "argv": [
+            "sh",
+            "-c",
+            "sudo darwin-rebuild switch --flake ~/.workstation"
+          ],
+          "cwd": "/home/fixture/.workstation",
+          "class": "host"
+        }
+      ],
+      "hidden": null,
+      "ends_when": "the host activated HEAD"
+    },
+    {
+      "id": "host:testhost:switch:.workstation",
+      "short": "0ccee0",
+      "rev": "683728348413",
+      "kind": "host.step",
+      "verb": "Switch",
+      "group": "hosts",
+      "tier": "needs_you",
+      "title": "testhost: switch .workstation, activated 3fe9a6f, HEAD 0eb634a",
+      "sentence": "The host activated 3fe9a6f, but HEAD is 0eb634a. Switch, to activate HEAD.",
+      "repo": "testhost:/home/fixture/.workstation",
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "activated": {
+          "value": "3fe9a6f89586365678386915bff13607ab070352",
+          "source": "/home/fixture/.config/grove/activated/.workstation",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "command": {
+          "value": "home-manager switch --flake ~/.workstation",
+          "source": "grove.toml",
+          "observed_at": "2026-12-07T05:21:43Z"
+        },
+        "head": {
+          "value": "0eb634acf957e87ceb84b740a80d48fbe6ab444e",
+          "source": "git",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "host",
+      "where": "testhost",
+      "runs_here": true,
+      "why_not": null,
+      "next": [
+        {
+          "argv": [
+            "sh",
+            "-c",
+            "home-manager switch --flake ~/.workstation"
+          ],
+          "cwd": "/home/fixture/.workstation",
+          "class": "host"
+        }
+      ],
+      "hidden": null,
+      "ends_when": "the host activated HEAD"
+    },
+    {
+      "id": "report:mac",
+      "short": "b96fbe",
+      "rev": "d6528c73b3e9",
+      "kind": "host.report",
+      "verb": "Report",
+      "group": "hosts",
+      "tier": "needs_you",
+      "title": "mac: report from 2026-11-01, older than 2 days",
+      "sentence": "This host's report is not verified, or is old. Make a fresh one on that host.",
+      "repo": null,
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "report": {
+          "value": {
+            "made": "2026-11-01T12:00:00Z",
+            "problem": "stale",
+            "verified": true
+          },
+          "source": "report",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "manual",
+      "where": "mac",
+      "runs_here": false,
+      "why_not": "it runs on mac; grove shows it and never runs it here",
+      "next": [
+        {
+          "manual": "on mac: grove here --report, signed and copied here (see the setup guide)"
+        }
+      ],
+      "hidden": null,
+      "ends_when": "a verified report from the last 2 days"
+    },
+    {
+      "id": "report:old-mac",
+      "short": "92240f",
+      "rev": "2d6621eccd36",
+      "kind": "host.report",
+      "verb": "Report",
+      "group": "hosts",
+      "tier": "needs_you",
+      "title": "old-mac: report not verified",
+      "sentence": "This host's report is not verified, or is old. Make a fresh one on that host.",
+      "repo": null,
+      "at": "2026-11-01T12:00:00Z",
+      "facts": {
+        "report": {
+          "value": {
+            "made": "2026-11-01T12:00:00Z",
+            "problem": "report not verified: grove/allowed_signers has no key for old-mac",
+            "verified": false
+          },
+          "source": "report",
+          "observed_at": "2026-12-07T05:21:43Z"
+        }
+      },
+      "class": "manual",
+      "where": "old-mac",
+      "runs_here": false,
+      "why_not": "it runs on old-mac; grove shows it and never runs it here",
+      "next": [
+        {
+          "manual": "on old-mac: grove here --report, signed and copied here (see the setup guide)"
+        }
+      ],
+      "hidden": null,
+      "ends_when": "a verified report from the last 2 days"
+    }
+  ],
+  "hidden": {
+    "snoozed": 0,
+    "dismissed": 0,
+    "scratch": 0
+  },
+  "summary": {
+    "items": 17,
+    "runs_here": 9,
+    "elsewhere": 4,
+    "needs_you": 11,
+    "housekeeping": 6
+  },
+  "housekeeping": [
+    {
+      "repo": "testhost:/home/fixture/src/app",
+      "name": "app",
+      "summary": "1 pin behind",
+      "counts": {
+        "pin.behind": 1
+      },
+      "items": [
+        "pin:testhost:/home/fixture/src/app:pattern kit"
+      ]
+    },
+    {
+      "repo": "git.example.org/daniel/beta",
+      "name": "beta",
+      "summary": "1 unpushed · 1 dirty",
+      "counts": {
+        "git.dirty": 1,
+        "git.unpushed": 1
+      },
+      "items": [
+        "git.unpushed:testhost:/home/fixture/src/beta:main",
+        "git.dirty:testhost:/home/fixture/src/beta"
+      ]
+    },
+    {
+      "repo": "git.example.org/daniel/epsilon",
+      "name": "epsilon",
+      "summary": "1 unpushed",
+      "counts": {
+        "git.unpushed": 1
+      },
+      "items": [
+        "git.unpushed:testhost:/home/fixture/src/epsilon:main"
+      ]
+    },
+    {
+      "repo": "git.example.org/daniel/gamma",
+      "name": "gamma",
+      "summary": "1 unpushed · 1 behind",
+      "counts": {
+        "git.behind": 1,
+        "git.unpushed": 1
+      },
+      "items": [
+        "git.behind:testhost:/home/fixture/src/gamma:main",
+        "git.unpushed:testhost:/home/fixture/src/worktrees/gamma/feature:feature"
+      ]
+    }
+  ],
+  "sources": {
+    "git": {
+      "state": "ok"
+    },
+    "tuteur": {
+      "state": "ok"
+    },
+    "pot": {
+      "state": "ok"
+    },
+    "hosts": {
+      "state": "ok"
+    },
+    "doctor": {
+      "state": "ok"
+    },
+    "landing": {
+      "state": "ok"
+    },
+    "forge": {
+      "state": "absent",
+      "detail": "no [forges] in grove.toml"
+    }
+  }
+}

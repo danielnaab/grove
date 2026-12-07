@@ -663,7 +663,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
         item.repo_name = item.repo.as_ref().and_then(|r| names.get(r)).cloned();
     }
     assign_shorts(&mut items);
-    items.sort_by(|a, b| order(a).cmp(&order(b)));
+    sort(&mut items);
 
     let sources = Sources {
         git,
@@ -762,6 +762,30 @@ fn in_scratch(ctx: &Context, item: &Item) -> bool {
         temporary.push(dir.into());
     }
     temporary.iter().any(|t| path.starts_with(t))
+}
+
+/// In the inbox's order (`order`), with the runs of one thread next to each other: the thread stands where its newest
+/// item would.
+fn sort(items: &mut Vec<Item>) {
+    items.sort_by(|a, b| order(a).cmp(&order(b)));
+    let mut rest: Vec<Item> = std::mem::take(items);
+    while !rest.is_empty() {
+        let first = rest.remove(0);
+        let key = thread_key(&first).map(str::to_string);
+        items.push(first);
+        if key.is_some() {
+            let (same, others) = rest.into_iter().partition(|i| thread_key(i) == key.as_deref());
+            items.extend::<Vec<Item>>(same);
+            rest = others;
+        }
+    }
+}
+
+/// What makes two runs one thread: the name they claim, else Axel's id.
+fn thread_key(item: &Item) -> Option<&str> {
+    ["thread", "thread_axel"]
+        .iter()
+        .find_map(|name| item.facts.get(*name)?.value.as_ref().ok()?.as_str())
 }
 
 /// Sort key: group order, then newest first (no time last), then id.

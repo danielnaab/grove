@@ -216,3 +216,77 @@ fn runs_2_from_the_golden_fixture() {
         "block:01a20000-0000-7000-8000-000000000001"
     );
 }
+
+/// Runs of one thread stand together where the newest of them is, and a run with a Rex pane offers to go there.
+#[test]
+fn runs_of_one_thread_stand_together() {
+    let world = World::build();
+    let list: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture("runs-2/list.json")).unwrap()).unwrap();
+    let golden = list["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["state"] == "review")
+        .unwrap();
+    let review = |id: &str, ended: &str, thread: Option<&str>| {
+        let mut run = golden.clone();
+        run["id"] = id.into();
+        run["ended"] = ended.into();
+        run["workspace"][0]["path"] = world.src("alpha").display().to_string().into();
+        run["thread"] = thread.map_or(
+            serde_json::Value::Null,
+            |name| serde_json::json!({"by": "run", "name": name, "external": {}}),
+        );
+        run
+    };
+    let mut newest = review("000a", "2026-11-20T12:00:00", Some("tasks/one.md"));
+    newest["rexBlock"] = "block:01a2".into();
+    let runs = [
+        review("000d", "2026-11-20T09:00:00", Some("tasks/one.md")),
+        review("000c", "2026-11-20T10:00:00", Some("two")),
+        review("000b", "2026-11-20T11:00:00", None),
+        newest,
+    ];
+    let tuteur = clean(&world, "tuteur");
+    let doc = serde_json::json!({"version": 2, "runs": runs}).to_string();
+    let pot = printing(&world, "pot", &doc);
+    with_stubs(&world, &[("tuteur", &tuteur)], &pot);
+
+    let inbox = run(world.grove(&["inbox", "--json"])).json();
+    let items: Vec<&serde_json::Value> = inbox["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "run.review")
+        .collect();
+    let ids: Vec<&str> = items
+        .iter()
+        .map(|i| i["facts"]["run"]["value"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["000a", "000d", "000b", "000c"]);
+    assert!(items[0]["title"].as_str().unwrap().ends_with(" · one"));
+    assert!(!items[2]["title"].as_str().unwrap().contains('·'));
+
+    let keys = |item: &serde_json::Value| -> Vec<String> {
+        item["alternatives"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|a| a["key"].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(keys(items[0]), ["show", "log", "discard", "pane"]);
+    assert_eq!(keys(items[1]), ["show", "log", "discard"]);
+
+    // Going there is Rex's command, with the pane's id.
+    let said = world.root.join("rex.args");
+    world.stub("rex", &format!("#!/bin/sh\necho \"$*\" >{}\n", said.display()));
+    let id = items[0]["id"].as_str().unwrap();
+    let out = run(world.grove(&["do", id, "--alt", "pane", "--execute"]));
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert_eq!(
+        std::fs::read_to_string(said).unwrap(),
+        "focus -s block:01a2 block:01a2\n"
+    );
+}

@@ -95,6 +95,7 @@ fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
     if !run.attention.is_empty() {
         let _ = write!(title, " ({})", run.attention.join("; "));
     }
+    title.push_str(&thread_suffix(run));
     let now = ctx.now;
     let mut facts = BTreeMap::new();
     facts.insert("run".into(), Draft::fact(&run.id, "pot", now));
@@ -130,7 +131,7 @@ fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
         // pot's own commands for a run in review (pot.md, `pot review`, `pot runs`): its record and commits, its
         // log, and dropping its clone. Taking the commits is git's, once fetched (`git merge pot-ID`).
         verb: None,
-        also: vec![
+        also: [
             Alt::new(
                 "show",
                 "Show run",
@@ -150,7 +151,10 @@ fn review(ctx: &Context, setup: &Setup, run: &Run) -> Draft {
                     Class::Local,
                 )],
             ),
-        ],
+        ]
+        .into_iter()
+        .chain(pane(run, &path))
+        .collect(),
         blocked: None,
         signs: None,
         signer: None,
@@ -191,18 +195,25 @@ fn stopped(
         kind: "run.stopped",
         group: "runs",
         id: key.to_string(),
-        title: format!("{name}: pot run {} stopped for a {reason}", run.id),
+        title: format!(
+            "{name}: pot run {} stopped for a {reason}{}",
+            run.id,
+            thread_suffix(run)
+        ),
         repo,
         at: run.started.clone(),
         rev: json!({ "wanted": stop.wanted }),
         facts,
         next: vec![grant_step(stop.fix.as_deref(), &run.id, &path)],
         verb: None,
-        also: vec![Alt::new(
+        also: [Alt::new(
             "log",
             "Run log",
             vec![Step::run(["pot", "runs", &run.id], &path, Class::Read)],
-        )],
+        )]
+        .into_iter()
+        .chain(pane(run, &path))
+        .collect(),
         blocked: None,
         signs: None,
         signer: None,
@@ -226,6 +237,41 @@ fn place(facts: &mut BTreeMap<String, Fact<Value>>, run: &Run, now: SystemTime) 
     }
 }
 
+/// ` · axel-trial`: the run's thread, for the end of a title. A task record's path is its file's name without `.md`;
+/// text is cut to 40 characters. Nothing for a run that names none (an Axel id alone is a fact, not a name).
+fn thread_suffix(run: &Run) -> String {
+    let Some(name) = run.thread.as_ref().and_then(|t| t.name.as_deref()) else {
+        return String::new();
+    };
+    let name = name
+        .strip_suffix(".md")
+        .map_or(name, |path| path.rsplit('/').next().unwrap_or(path));
+    let name: String = name.chars().filter(|c| !c.is_control()).collect();
+    let name = name.trim();
+    if name.is_empty() {
+        String::new()
+    } else if name.chars().count() > 40 {
+        format!(" · {}…", name.chars().take(39).collect::<String>())
+    } else {
+        format!(" · {name}")
+    }
+}
+
+/// Focus the Rex pane the run was started from: Rex's own command, by the pane's id, which stays the same when its
+/// tab moves to another session. Rex says so when the pane is gone. Only for what looks like a pane's id.
+fn pane(run: &Run, path: &Path) -> Option<Alt> {
+    let block = run.rex_block.as_deref()?;
+    let id = block.strip_prefix("block:")?;
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || "-_".contains(c)) {
+        return None;
+    }
+    Some(Alt::new(
+        "pane",
+        "Go to pane",
+        vec![Step::run(["rex", "focus", "-s", block, block], path, Class::Read)],
+    ))
+}
+
 /// pot's `fix` as a step: `pot grant …` runs (class `sign`: it grants in the person's name, Decision 1 of the
 /// inbox note), anything else is text for a person.
 fn grant_step(fix: Option<&str>, id: &str, path: &Path) -> Step {
@@ -247,6 +293,51 @@ fn grant_step(fix: Option<&str>, id: &str, path: &Path) -> Step {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn in_thread(name: &str) -> Run {
+        Run {
+            thread: Some(crate::sources::Thread {
+                name: Some(name.into()),
+                ..Default::default()
+            }),
+            ..Run::default()
+        }
+    }
+
+    #[test]
+    fn a_thread_s_name_in_a_title() {
+        let suffix = |name: &str| thread_suffix(&in_thread(name));
+        assert_eq!(suffix("notebook/tasks/2026-12/axel-trial.md"), " · axel-trial");
+        assert_eq!(suffix("fix the docs"), " · fix the docs");
+        assert_eq!(suffix("either/or"), " · either/or");
+        assert_eq!(suffix("a\u{1b}[31mb"), " · a[31mb");
+        assert_eq!(suffix(" "), "");
+        assert_eq!(suffix(&"x".repeat(50)).chars().count(), 3 + 40);
+        assert_eq!(thread_suffix(&Run::default()), "");
+    }
+
+    #[test]
+    fn a_pane_only_by_its_id() {
+        let alt = |block: &str| {
+            let run = Run {
+                rex_block: Some(block.into()),
+                ..Run::default()
+            };
+            pane(&run, Path::new("/w"))
+        };
+        assert_eq!(
+            alt("block:01a2-b").unwrap().next,
+            [Step::run(
+                ["rex", "focus", "-s", "block:01a2-b", "block:01a2-b"],
+                Path::new("/w"),
+                Class::Read
+            )]
+        );
+        for odd in ["", "--help", "left", "block:", "block:a b", "window:01"] {
+            assert_eq!(alt(odd), None, "{odd}");
+        }
+        assert_eq!(pane(&Run::default(), Path::new("/w")), None);
+    }
 
     #[test]
     fn only_pot_grant_runs() {

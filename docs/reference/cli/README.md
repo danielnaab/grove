@@ -67,7 +67,7 @@ Options:
   -V, --version  Print version
 
 $ grove --version
-grove 0.7.2
+grove 0.7.3
 
 ```
 

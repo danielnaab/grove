@@ -2,7 +2,7 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
-## Unreleased
+## 0.7.3
 
 - grove reads **`runs/2`** from `pot runs --json` as well as `runs/1`, so it can be installed before the pot that
   writes it (0.7.2 and older say `runs/2 is newer than grove reads` and lose their run facts). With `runs/2`, a

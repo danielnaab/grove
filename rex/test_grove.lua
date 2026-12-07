@@ -79,6 +79,15 @@ test("exit 0 is success", function()
   eq(#doc.items, 0)
 end)
 
+test("exit 3 (partial) still shows the items, and says which sources failed", function()
+  local doc = fixture_doc()
+  doc.sources = { git = { state = "ok" }, pot = { state = "failed", detail = "pot runs: exit 1" },
+    forge = { state = "failed", detail = "timed out" }, landing = { state = "absent" } }
+  local again = assert(grove.parse_inbox({ ok = false, code = 3, stdout = dkjson.encode(doc), stderr = "" }, decode))
+  eq(#again.items, 17, "items")
+  eq(grove.pick_title(again), "grove inbox · testhost · 11 need you · unread: forge, pot")
+end)
+
 test("another exit raises grove's last stderr line", function()
   local doc, err = grove.parse_inbox({ ok = false, code = 1, stdout = "",
     stderr = "grove: no config at HEAD:grove/grove.toml\n  try: grove config check\n" }, decode)

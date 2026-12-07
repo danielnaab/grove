@@ -100,12 +100,13 @@ end
 
 -- The inbox document from an exec result (ok, code, stdout, stderr, timed_out), decoded with `decode` (rex.json.decode:
 -- a value, or nil and a message). Returns the document, or nil and a sentence for the person.
--- Exit 10 (items need you) and 0 (none do) are both success.
+-- Exit 10 (items need you) and 0 (none do) are both success, and so is 3 (partial: a source could not be read, the
+-- list may be missing items, but what it lists is valid; pick_title names the sources).
 function M.parse_inbox(r, decode)
   if r.timed_out then
     return nil, "grove inbox timed out"
   end
-  if r.code ~= 0 and r.code ~= 10 then
+  if r.code ~= 0 and r.code ~= 3 and r.code ~= 10 then
     return nil, "grove inbox: " .. (M.last_line(r.stderr) or ("exited with status " .. tostring(r.code)))
   end
   local doc, err = decode(r.stdout or "")
@@ -196,13 +197,21 @@ function M.pick_items(doc)
   return rows, by_id
 end
 
--- The picker's title: grove's host and its own count of what needs you.
+-- The picker's title: grove's host, its own count of what needs you, and the sources it could not read (exit 3).
 function M.pick_title(doc)
   local s = type(doc.summary) == "table" and doc.summary or {}
   local title = "grove inbox"
   if type(doc.host) == "string" then title = title .. " · " .. doc.host end
   if type(s.needs_you) == "number" then
     title = title .. " · " .. s.needs_you .. " need" .. (s.needs_you == 1 and "s" or "") .. " you"
+  end
+  local failed = {}
+  for name, src in pairs(type(doc.sources) == "table" and doc.sources or {}) do
+    if type(src) == "table" and src.state == "failed" then failed[#failed + 1] = tostring(name) end
+  end
+  if #failed > 0 then
+    table.sort(failed)
+    title = title .. " · unread: " .. table.concat(failed, ", ")
   end
   return title
 end

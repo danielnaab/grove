@@ -329,6 +329,16 @@ test("LAYER_SH runs grove ARGS as words and waits after it (always)", function()
   assert(out:find("grove do: exit 0 (done). Press Enter to close.", 1, true), out)
 end)
 
+test("LAYER_SH passes an id with shell metacharacters as one word", function()
+  local id = [[pin:h:/a b:x'; touch pwned; $(touch pwned2) `id` "q"]]
+  local cmd = grove.layer_spec("s", "l", { "show", id }, "always").layout.block.options.command
+  local out, rc = sh(in_tmp(argv_line(cmd)) .. " </dev/null")
+  eq(rc, 0)
+  assert(out:find("stub grove: [show] [" .. id .. "]", 1, true), out)
+  local f = io.open(tmp .. "/pwned", "r") or io.open(tmp .. "/pwned2", "r")
+  assert(f == nil, "a word ran as a command")
+end)
+
 test("LAYER_SH passes grove's exit status on and names 10", function()
   local cmd = grove.layer_spec("s", "l", { "do", "x" }, "always").layout.block.options.command
   local out, rc = sh(in_tmp("STUB_RC=10 " .. argv_line(cmd)) .. " </dev/null")

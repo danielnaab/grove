@@ -220,6 +220,17 @@ test("hidden items are left out", function()
   eq(rows[1].id, "plan:2026-11-29-site-1.0.1")
 end)
 
+test("items folded into a cleanup item are left out: the cleanup item lists them", function()
+  local doc = fixture_doc()
+  local folded = "git.unpushed:testhost:/home/fixture/src/worktrees/gamma/feature:feature"
+  for _, item in ipairs(doc.items) do
+    if item.id == folded then item.folded_into = "git.worktrees:testhost:/home/fixture/src/gamma" end
+  end
+  local rows, items = grove.pick_items(doc)
+  eq(items[folded], nil)
+  eq(#rows, 16)
+end)
+
 test("nothing needs you: one row says so, housekeeping follows", function()
   local doc = fixture_doc()
   local kept = {}

@@ -162,13 +162,14 @@ function M.subtitle(item, host)
 end
 
 -- The picker's items, and a table from each pick id to its grove item. grove's order is kept: what needs you
--- first, then housekeeping, each in the order grove printed it. Hidden items are left out. When nothing needs you,
+-- first, then housekeeping, each in the order grove printed it. Hidden items are left out, and so are items folded
+-- into a cleanup item (`folded_into`: its steps name each old worktree), as the dashboard does. When nothing needs you,
 -- the first row says so (id M.NOTHING_ID, no grove item).
 function M.pick_items(doc)
   local host = doc.host
   local needs, rest = {}, {}
   for _, item in ipairs(doc.items or {}) do
-    if type(item) == "table" and type(item.id) == "string" and not item.hidden then
+    if type(item) == "table" and type(item.id) == "string" and not item.hidden and not item.folded_into then
       if item.tier == "housekeeping" then rest[#rest + 1] = item else needs[#needs + 1] = item end
     end
   end

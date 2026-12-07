@@ -32,7 +32,7 @@ use std::process::{Command, Stdio};
 use serde::Serialize;
 
 pub use doctor::{HostPot, Mark};
-pub use pot::{Run, Runs, Stop};
+pub use pot::{Run, Runs, Stop, Thread};
 pub use release::Release;
 pub use tuteur::Pins;
 

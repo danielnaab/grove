@@ -474,6 +474,7 @@ the lead's proposals (2026-12-01/02):
   |---|---|
   | `run.review` | `show`: `pot review ID` (read); `log`: `pot runs ID` (read); `discard`: `pot review ID --discard` (local) |
   | `run.stopped` | `log`: `pot runs ID` (read) |
+  | `run.review`, `run.stopped` with a Rex pane | also `pane`: `rex focus -s BLOCK BLOCK` (read), §17 |
   | `git.unpushed`, `git.behind` with an upstream | `log`: `git -C PATH log --oneline` of the commits ahead or behind (read) |
   | `git.dirty` | `status`: `git -C PATH status` (read): a dirty checkout had nothing to run |
   | `pin.behind` pinned by tuteur | `status`: `tuteur status -C PATH` (read) |
@@ -613,6 +614,22 @@ gh-dash, lazygit and k9s, he decided:
   `*`, colors by role (the whose mark in the accent, the reference dim, the CI mark in its role), every key and
   mouse action. `grove/1` is unchanged: the columns are a view of fields it already has. `grove inbox` keeps the full
   verb and title, since it cuts nothing; the columns are the dashboard's answer to its width.
+
+## 17. Threads and panes (runs/2)
+
+pot's runs/2 says which thread a run claims (`POT_THREAD`, and Axel's id beside it) and which Rex pane it was started
+from. Three things follow in the inbox, for `run.review` and `run.stopped`:
+
+- **The thread ends the title** (`beta: pot run a1b2 in review, 2 commits · axel-trial`): a task record's file name
+  without `.md`, or the text cut to 40 characters. The whole value is the fact `thread`.
+- **Runs of one thread stand together**, where the newest of them is; the rest of the order is unchanged. Two runs
+  are one thread when they claim the same name or, with no name, the same Axel id. It is a claim, so it orders and
+  labels, and decides nothing: not the tier, the class or the `rev`.
+- **`pane`, "Go to pane"**: an alternative that focuses the run's pane by its id, with Rex's own command. Rex makes the
+  pane's tab the active one in its session, and fails when the pane is gone. It does not switch a Rex app that shows
+  another session: grove does not know which app you are looking at.
+
+**Not here:** running runs, which are no items (nothing needs you). A live view by thread is G2 v2's.
 
 ## Decisions (Daniel, 2026-12-01)
 

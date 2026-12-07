@@ -2,6 +2,13 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+- **Threads and panes on run items** (with pot 0.10.0's `runs/2`; design: `docs/concepts/inbox.md` §17). A run's title
+  ends with the thread it claims (`· axel-trial` for `POT_THREAD=notebook/tasks/2026-12/axel-trial.md`), and runs of
+  one thread stand together. A run started in a Rex pane has the alternative `pane`, "Go to pane" (`grove do ITEM --alt
+  pane`, or `.` in the dashboard), which focuses that pane in its session.
+
 ## 0.7.3
 
 - grove reads **`runs/2`** from `pot runs --json` as well as `runs/1`, so it can be installed before the pot that

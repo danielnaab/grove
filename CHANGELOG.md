@@ -2,7 +2,7 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
-## Unreleased
+## 0.7.4
 
 - **Threads and panes on run items** (with pot 0.10.0's `runs/2`; design: `docs/concepts/inbox.md` §17). A run's title
   ends with the thread it claims (`· axel-trial` for `POT_THREAD=notebook/tasks/2026-12/axel-trial.md`), and runs of

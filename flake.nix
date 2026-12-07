@@ -56,6 +56,10 @@
             // {
               inherit cargoArtifacts;
               doCheck = false; # tests run once, in checks.grove-test
+              # grove's Rex module (docs/guides/rex.md), for a Rex config to require.
+              postInstall = ''
+                install -Dm644 ${./rex/grove.lua} $out/share/rex/grove.lua
+              '';
               meta.mainProgram = "grove";
             }
           );
@@ -84,6 +88,19 @@
             };
 
             grove-test = craneLib.cargoTest (commonArgs // { inherit cargoArtifacts; });
+
+            # The Rex module's pure parts (rex/grove.lua), with a plain Lua 5.1 as Rex 1.0 runs it and dkjson for
+            # rex.json.decode; the fixture is `grove inbox --json` in the estate (rex/test_grove.lua says how).
+            rex-lua =
+              pkgs.runCommand "grove-rex-lua"
+                {
+                  nativeBuildInputs = [ (pkgs.lua5_1.withPackages (ps: [ ps.dkjson ])) ];
+                }
+                ''
+                  cd ${./rex}
+                  lua test_grove.lua
+                  touch $out
+                '';
 
             # The CLI alone, without the dashboard's `tui` feature (ratatui, crossterm): it must build, pass clippy
             # and pass every transcript on its own.

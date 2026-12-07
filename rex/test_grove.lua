@@ -150,6 +150,11 @@ test("an item with nothing to run opens grove show", function()
   eq(grove.verb({ id = "x", class = "read", runs_here = true, next = {} }), "show", "empty next")
 end)
 
+test("class manual or none opens grove show even when runs_here is true", function()
+  eq(grove.verb({ id = "x", class = "manual", runs_here = true, next = { {} } }), "show", "manual")
+  eq(grove.verb({ id = "x", class = "none", runs_here = true, next = { {} } }), "show", "none")
+end)
+
 test("without a rev, grove do gets the id alone", function()
   eq(grove.grove_args({ id = "x", class = "read", runs_here = true, next = { {} } }), { "do", "x" })
 end)

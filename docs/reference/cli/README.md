@@ -28,6 +28,8 @@ not installed. That is why pins and runs show as `?`.
 - [`grove log`](log.md): what `grove do` ran
 - [`grove forge`](forge.md): pull requests, review requests and CI from the forges, read only (runs against
   fake forges on `127.0.0.1`)
+- [`grove watch`](watch.md): the inbox as the terminal's program status (OSC 7501), for a background Rex pane
+  (runs in the estate)
 - [`grove config check`](config-check.md): validate grove.toml
 
 ```console
@@ -58,6 +60,7 @@ Hide:
 
 Other:
   sync     Fetch every remote, in parallel. Never merges
+  watch    Report the inbox as the terminal's status (OSC 7501) for Rex: blocked while something needs you
   config   Check grove.toml
   help     Print this message or the help of the given subcommand(s)
 

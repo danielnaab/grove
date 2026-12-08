@@ -2,6 +2,26 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Added
+
+- **`grove watch`**: for a small background pane, it keeps the inbox in the terminal's program status (OSC 7501,
+  `id=grove-watch`, `app=grove`, pot's record format), so Rex shows on every device that something needs you:
+  `blocked` while an item of the needs-you tier is visible, `idle` when none is (housekeeping alone is `idle`). A
+  partial read keeps the last complete read's state (`blocked` when it lists something that needs you; `error` when
+  there is no complete read to keep), and a failed one is `error` until an inbox saved after it appears. A full read
+  (`grove inbox --no-wait`, so it never stacks on a running one) every **`[watch] interval`** (seconds, default
+  300; `--interval`), the saved inbox every 30 seconds. On Ctrl-C, SIGTERM or SIGHUP the read it started gets
+  SIGTERM (and kills its tools) and the record is cleared. Written in Rex outside tmux when stdout is a terminal;
+  `GROVE_STATUS=on|off` overrides. `--session ID` makes it one per id on the host (a `flock`); `--once` reads, reports
+  and exits as `grove inbox` would; `--json` prints one `grove/1` document per change (JSON Lines). It refuses inside
+  a pot run.
+- **`grove.start_watcher(ctx_or_session_id, opts)`** in the Rex module opens `grove watch --session ID` in a small,
+  unfocused split of a session, and none when the session has one (a block labelled `grove watch` in
+  `rex.session.list_blocks`, and `grove watch`'s own per-session lock). The workstation's config can call it for every
+  session. The palette's **grove: Watch** opens one, or focuses it where Rex can.
+
 ## 0.8.0
 
 ### Added

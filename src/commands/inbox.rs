@@ -248,6 +248,12 @@ pub fn print_steps(ctx: &Context, item: &Item) {
     }
 }
 
+/// `grove inbox`'s summary line for an inbox (hidden items already left out), as `grove watch` shows it.
+pub fn summary(inbox: &Inbox) -> String {
+    let needs: Vec<&Item> = inbox.items.iter().filter(|i| i.tier == NEEDS_YOU).collect();
+    summary_line(inbox, &needs)
+}
+
 /// `11 need you: 4 release, 2 runs, 5 hosts; 5 cannot run here · housekeeping: 6 in 4 repositories`, or
 /// `nothing needs you`.
 fn summary_line(inbox: &Inbox, needs: &[&Item]) -> String {

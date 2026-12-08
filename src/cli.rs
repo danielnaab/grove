@@ -13,7 +13,7 @@ pub const SECTIONS: [(&str, &[&str]); 4] = [
     ("Daily", &["inbox", "show", "do", "log"]),
     ("Look", &["ls", "status", "forge", "rollout", "here", "open"]),
     ("Hide", &["snooze", "dismiss", "unhide"]),
-    ("Other", &["sync", "config", "help"]),
+    ("Other", &["sync", "watch", "config", "help"]),
 ];
 
 /// The command line, with `--help`'s commands grouped into `SECTIONS` (clap lists subcommands under one heading,
@@ -196,6 +196,18 @@ pub enum Command {
         #[arg(long)]
         cached: bool,
     },
+    /// Report the inbox as the terminal's status (OSC 7501) for Rex: blocked while something needs you
+    Watch {
+        /// One full read and one report, then exit as grove inbox would (0, 3, 10; 1 when the read failed)
+        #[arg(long)]
+        once: bool,
+        /// Seconds between full reads, 5 to 86400 (default: watch.interval in grove.toml, else 300)
+        #[arg(long, value_name = "SECONDS")]
+        interval: Option<u64>,
+        /// Run only if no other grove watch with this ID runs on this host; otherwise say so and exit 0
+        #[arg(long, value_name = "ID")]
+        session: Option<String>,
+    },
     /// Check grove.toml
     Config {
         #[command(subcommand)]
@@ -231,6 +243,7 @@ impl Command {
             Command::Dismiss { .. } => "dismiss",
             Command::Unhide { .. } => "unhide",
             Command::Forge { .. } => "forge",
+            Command::Watch { .. } => "watch",
             Command::Config { .. } => "config check",
         }
     }

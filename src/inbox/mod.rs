@@ -441,6 +441,23 @@ impl Sources {
         .into_iter()
         .any(|s| matches!(s, State::Failed(_)))
     }
+
+    /// The sources that could not be read (what makes the inbox partial), by the names `source_notes` gives them.
+    pub fn failed(&self) -> Vec<&'static str> {
+        [
+            ("git", &self.git),
+            ("runs", &self.pot),
+            ("pins", &self.tuteur),
+            ("hosts", &self.hosts),
+            ("doctor", &self.doctor),
+            ("landing", &self.landing),
+            ("forge", &self.forge),
+        ]
+        .into_iter()
+        .filter(|(_, s)| matches!(s, State::Failed(_)))
+        .map(|(name, _)| name)
+        .collect()
+    }
 }
 
 /// How many of the items are hidden, and how.

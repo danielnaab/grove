@@ -116,6 +116,18 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
             };
             commands::forge::run(ctx, address.as_deref(), mode)
         }
+        Command::Watch {
+            once,
+            interval,
+            session,
+        } => commands::watch::run(
+            ctx,
+            &commands::watch::Args {
+                once,
+                interval,
+                session: session.as_deref(),
+            },
+        ),
         Command::Config {
             command: ConfigCommand::Check { file },
         } => commands::config_check::run(ctx, file.as_deref()),

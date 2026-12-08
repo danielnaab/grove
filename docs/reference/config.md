@@ -7,6 +7,7 @@ sources:
   - "Gruvbox values: the palette header of ~/.workstation/modules/shell-enhancements.nix"
   - "sources.timeout: a tuteur status hung for minutes on platform-vm (2026-12-07, git remote-https to github);
     Daniel asked for a per-call timeout that kills the process group"
+  - "watch.interval: grove watch's full reads every 5 minutes, configurable (Daniel, 2026-12-08)"
 ---
 
 # grove.toml
@@ -33,6 +34,7 @@ from the working tree. Unknown keys are errors.
 | `theme.ROLE`, `theme.class.CLASS` | string (a paint) | the dashboard's colors, by role: see [Theme](#theme) |
 | `forges.NAME.credential` | list of strings (an argv) | the command that prints a **read** credential, run without a shell (`~` expanded), stdin closed, 10 seconds, once per refresh: `["gh", "auth", "token"]`, `["cat", "~/.config/grove-forge/forgejo"]`. Its first line is held in memory and sent only in the `Authorization` header to the forge's API over HTTPS; it is never printed, logged or cached. Without it, or when the program is not installed, forge facts are unknown and the exit code stays 0. The key is not `token_command`: the secret scan rejects any key whose name contains `token` |
 | `sources.timeout` | integer, 1 to 600 | seconds one run of a tool grove reads may take: `tuteur status` (or `graft status`), `tuteur release verify` and `release check`, `pot runs`, `pot doctor`. Default `20`. Past it, grove kills the run with everything it started (its process group: a `git remote-https` waiting on the network too), and the source is `failed` with `TOOL did not finish in Ns`, so the command exits 3 (partial). git, the forge client (its own timeouts) and the steps `grove do` runs are not bound by it |
+| `watch.interval` | integer, 5 to 86400 | seconds between [`grove watch`](cli/watch.md)'s full reads. Default `300`. Between them it looks at the saved inbox about every 30 seconds; `grove watch --interval` overrides it |
 
 A forge grove reads, as committed (the credential is a command, never a value):
 

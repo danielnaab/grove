@@ -14,6 +14,7 @@ pub mod rollout;
 pub mod show;
 pub mod status;
 pub mod sync;
+pub mod watch;
 
 use crate::address::{self, Memberships, Target};
 use crate::config::Config;

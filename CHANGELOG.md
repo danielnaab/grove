@@ -2,6 +2,14 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Fixed
+
+- `grove: Inbox…` on a Rex server without prompts (before 18 Nov 2026, API revision 7 and older; Rex for Mac before
+  0.1.0-preview.32) says `grove: this Rex server has no prompts (rex.ui); update the Rex server (Rex for Mac: Settings
+  → Server)` instead of `attempt to index a non-table object(nil) with key 'pick'`.
+
 ## 0.7.4
 
 - **Threads and panes on run items** (with pot 0.10.0's `runs/2`; design: `docs/concepts/inbox.md` §17). A run's title

@@ -11,6 +11,9 @@ sources:
   - "The workstation's flake.nix (~/.workstation), grove input: installed on all Macs, and on Linux where the
     context sets grove = true"
   - rex/grove.lua and rex/test_grove.lua in this repository
+  - "An old Rex server on a Mac (2026-12-07): Rex for Mac 1.0.0 (build 2275) still running server 0.0.1793131181
+    (API revision 7), whose Lua has no rex.ui; prompts came with Rex for Mac 0.1.0-preview.32 (build 2042, 18 Nov
+    2026); Rex 1.0.1's server reports API revision 31"
 ---
 
 # Use grove from Rex
@@ -170,13 +173,21 @@ profiles; `grove.shq` quotes a word for the remote shell. The workstation's `ope
 | `default_exec(ctx, argv, timeout)` | `rex.exec` of `host_argv(argv)` on this machine |
 | `host_argv(argv)`, `shq(s)` | the `PATH`-setting `/bin/sh -c` wrapper, and POSIX quoting, for your own `exec` |
 | `read_inbox(ctx, exec)` | the decoded `grove inbox --json` document; raises a sentence otherwise |
-| `parse_inbox`, `pick_items`, `pick_title`, `verb`, `grove_args`, `subtitle`, `layer_spec` | the pure parts, without `rex`; tested in `rex/test_grove.lua` |
+| `parse_inbox`, `pick_items`, `pick_title`, `verb`, `grove_args`, `subtitle`, `layer_spec`, `no_prompts` | the pure parts, without `rex`; tested in `rex/test_grove.lua` |
 | `INBOX_TIMEOUT`, `BOUNDS`, `VERSION` | 20 s; the pane's `{ x, y, width, height }` as fractions of the window; the module's version |
 
 The module is Lua 5.1, as Rex 1.0 runs it. `nix flake check` runs its tests (`checks.rex-lua`) with a plain Lua
 5.1 against [`rex/testdata/inbox.json`](../../rex/testdata/inbox.json), the estate's `grove inbox --json` (the
 fixture world in [tests/fixtures/](../../tests/fixtures/README.md), its home directory written as
 `/home/fixture`). Regenerate it from the estate when the inbox's JSON grows.
+
+## Troubleshooting
+
+- **`grove: this Rex server has no prompts (rex.ui)`** (or, before this check, `attempt to index a non-table
+  object(nil) with key 'pick'`). The picker needs a Rex server from 18 Nov 2026 or later (Rex for Mac
+  0.1.0-preview.32 or later). Check with `rex server status`: its API revision is 31 on the 1.0.1 server, 7 on the
+  old one. Rex for Mac can keep running an older server than the one it includes: in Settings → Server, check the
+  Server Version, choose the included server (Stable channel) and restart it.
 
 ## Open questions
 

@@ -127,6 +127,13 @@ pub enum Command {
         /// instead of what needs you
         #[arg(long)]
         housekeeping: bool,
+        /// Print the inbox the last full read saved, reading no source (a full read when none is saved). Hidden
+        /// items are marked as they are now; `observed_at` is the saved read's time
+        #[arg(long)]
+        cached: bool,
+        /// When another full read is running, print the inbox it will replace (the saved one) instead of waiting
+        #[arg(long, conflicts_with = "cached")]
+        no_wait: bool,
     },
     /// One inbox item: what happened, the command, then its details and facts
     Show {

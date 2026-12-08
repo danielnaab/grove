@@ -6,11 +6,12 @@ sources:
   - pot's contracts/runs-1.md (runs/1) and tuteur's contracts/status-1.md (status/1)
   - "G2.1 UX pass, slice 1: two tiers, decided by Daniel 2026-12-01 (docs/concepts/inbox.md §12)"
   - "G2.1 UX pass, slice 2: verbs, sentences and alternatives, decided by Daniel 2026-12-01/02 (docs/concepts/inbox.md §13)"
+  - "The saved inbox (--cached), for Rex's picker, asked for by Daniel 2026-12-07: a read took 7-8 s on platform-vm"
 ---
 
 # grove inbox
 
-`grove inbox [ADDRESS] [--all] [--housekeeping] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
+`grove inbox [ADDRESS] [--all] [--housekeeping] [--cached | --no-wait] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
 it (`next`). The inbox is derived from facts each time it runs; nothing marks an item done. An item ends when the
 facts that produced it change (the branch is pushed, the run is fetched).
 
@@ -238,6 +239,44 @@ $ grove inbox zeta
 ? 1
 grove: no repository named zeta
   try: grove ls
+
+```
+
+## The saved inbox
+
+Every `grove inbox` reads every source in full, which takes seconds on a large estate, and then saves what it read
+(every item, before an address or `--all` narrows it) in grove's state, `~/.local/state/grove/inbox.json`
+(`$XDG_STATE_HOME/grove`; the file is `0600`, written atomically, and safe to delete). **`--cached`** prints that
+instead of reading anything: no git, no pot, no tuteur, no forge. Items you snoozed, dismissed or unhid since are
+shown as they are now, but nothing else changes: an item that ended since is still listed and a new one is not, until
+the next full read. `observed_at` is the time of the saved read, and the JSON says `"cached": true`; the human list
+ends with how old it is. With nothing saved (or a save from another host), `--cached` reads in full and saves, as
+`grove inbox` does. The exit codes are the same, computed from what is printed. Inside a pot run (`POT_POLICY` set) the saved inbox is
+neither printed nor replaced, since it holds forge facts: every `grove inbox` there reads in full.
+
+**One full read at a time.** A full read holds `inbox.lock` in the same directory (an exclusive `flock`, which the
+system lets go when the process ends, however it ends) while it reads and saves. Another `grove inbox` waits for it,
+then reads in full itself; `--cached` with nothing saved waits for it, then prints what it saved. **`--no-wait`**
+prints the saved inbox instead of waiting (as `--cached` does) when a full read is running (with nothing saved yet,
+it waits and prints what that read saved), and reads in full when none is: the Rex picker's background read uses it,
+so pressing the key again never stacks reads.
+
+A stale list is only a view: [`grove do ID --rev REV`](do.md) derives the inbox again before it runs anything, and
+refuses an item that has ended or whose rev changed. The [Rex picker](../../guides/rex.md) opens on `--cached` and
+reads in full in the background.
+
+```console
+$ grove inbox beta --cached
+? 10
+runs
+  40c7fd  Review run  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
+    next: cd ~/src/beta && pot review a1b2 --fetch
+
+housekeeping (grove inbox --housekeeping lists it)
+  beta  1 unpushed · 1 dirty
+
+1 needs you: 1 runs · housekeeping: 2 in 1 repository
+saved [..] ago (grove inbox reads it again)
 
 ```
 

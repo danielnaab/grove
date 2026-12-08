@@ -8,6 +8,7 @@
 
 use std::time::SystemTime;
 
+use serde::de::{Deserialize, Deserializer, Error as _};
 use serde::ser::{Serialize, SerializeMap, Serializer};
 
 use crate::output;
@@ -69,5 +70,28 @@ impl<T: Serialize> Serialize for Fact<T> {
         map.serialize_entry("source", &self.source)?;
         map.serialize_entry("observed_at", &output::timestamp(self.observed_at))?;
         map.end()
+    }
+}
+
+/// A fact as `Serialize` writes it, read back (grove's saved inbox): `value` or `unknown`, `source`, `observed_at`.
+impl<'de> Deserialize<'de> for Fact<serde_json::Value> {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut map = serde_json::Map::deserialize(deserializer)?;
+        let text = |map: &mut serde_json::Map<String, serde_json::Value>, key: &str| match map.remove(key) {
+            Some(serde_json::Value::String(s)) => Ok(s),
+            _ => Err(D::Error::custom(format!("a fact needs a string {key}"))),
+        };
+        let source = text(&mut map, "source")?;
+        let observed_at = output::parse_timestamp(&text(&mut map, "observed_at")?)
+            .ok_or_else(|| D::Error::custom("a fact's observed_at is not a timestamp"))?;
+        let value = match map.remove("value") {
+            Some(value) => Ok(value),
+            None => Err(text(&mut map, "unknown")?),
+        };
+        Ok(Fact {
+            value,
+            source,
+            observed_at,
+        })
     }
 }

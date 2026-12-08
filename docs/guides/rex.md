@@ -14,6 +14,8 @@ sources:
   - "An old Rex server on a Mac (2026-12-07): Rex for Mac 1.0.0 (build 2275) still running server 0.0.1793131181
     (API revision 7), whose Lua has no rex.ui; prompts came with Rex for Mac 0.1.0-preview.32 (build 2042, 18 Nov
     2026); Rex 1.0.1's server reports API revision 31"
+  - "The saved inbox for the picker (2026-12-07): `grove inbox --json` took 7-8 s on platform-vm, so ⌃⌘G waited that
+    long; Daniel asked for the picker to open on `grove inbox --cached` and read in full in the background"
 ---
 
 # Use grove from Rex
@@ -24,18 +26,19 @@ Rex's command palette, under **grove**:
 
 | action | title | what it does |
 |---|---|---|
-| `grove_inbox` | grove: Inbox… | Runs `grove inbox --json` and shows its items in a native picker. The chosen item opens in a floating pane running `grove do ID --rev REV`, or `grove show ID` when it cannot run here |
+| `grove_inbox` | grove: Inbox… | Shows grove's saved inbox (`grove inbox --cached --json`) in a native picker at once, and starts a full read in the background that saves the next one. The chosen item opens in a floating pane running `grove do ID --rev REV`, or `grove show ID` when it cannot run here |
 | `grove_dashboard` | grove: Dashboard | Opens the dashboard (bare `grove`) in a floating pane |
 
 The module follows the ground rules of the Rex modules design (sources above):
 
 - **An action opens a block; it never acts in the background.** Both actions open a floating pane on the session's
-  host, so you see what runs.
+  host, so you see what runs. The one thing that runs in the background is a read: `grove inbox --no-wait --json`,
+  which writes nothing but grove's own state (its saved inbox and forge cache).
 - **Confirmation stays in the terminal.** The picker only chooses an item. `grove do` then shows host, class and
   steps in the pane and asks there, as at any terminal: `read` and `local` run at once, `push`, `sign`, `merge` and
   `host` only on a typed `y`. No Rex button ever answers for `grove do`. Opening the pane with `--rev` means an item
   that changed after you picked it is shown with both revs and not run (as the dashboard's Enter does).
-- **grove/1 JSON only.** The module reads `grove inbox --json` and nothing else of grove's.
+- **grove/1 JSON only.** The module reads `grove inbox --cached --json` and nothing else of grove's.
 - **The module binds no keys and writes no files.** Your config loads it and binds its keys.
 
 ## The picker
@@ -59,6 +62,22 @@ The second line is `[housekeeping ·] CLASS · VERB [· on HOST] [· show only: 
 opens `grove show` instead of `grove do`: another host's item, a `manual` step, a step that would change a
 production repository, or an item with nothing to run (`runs_here` false, class `manual` or `none`, or no `next`).
 `grove do` would refuse those; `grove show` says why, in full.
+
+### A saved list, read again in the background
+
+A full `grove inbox` reads git, pot, tuteur and the forges for every repository, which takes seconds on a large
+estate (7-8 s on platform-vm in December 2026). So the picker opens on the inbox the last full read saved (`grove
+inbox --cached`, [the saved inbox](../reference/cli/inbox.md#the-saved-inbox)), which prints in milliseconds, and the
+title says how old it is: `grove inbox · platform-vm · 18 need you · saved 2m ago`. Snoozes and dismissals since that
+read are already applied. In the same command, a full `grove inbox --no-wait --json` starts in the background
+(detached, its output discarded), so the next ⌃⌘G shows a list as fresh as that read. One full read runs at a time
+(grove's `inbox.lock`): when one is already running, `--no-wait` ends at once instead of starting another. When
+nothing is saved yet, `--cached` reads in full first, and no second read starts. A grove before `--cached` (0.7.4 and older) is read in full, as before.
+
+**A stale list is safe.** Picking an item opens `grove do ID --rev REV`, and `grove do` derives the inbox again before
+it runs anything. An item that has ended since the list was saved is not found, and one whose facts changed is shown
+with both revs and not run. So a stale list can offer an item that `grove do` then refuses, never run something you
+did not see. Items that appeared since are missing until the next read; open the picker again a few seconds later.
 
 When nothing needs you, the first row says **Nothing needs you** (with the housekeeping count, if any); choosing it
 does nothing. When `grove inbox` exits 3 (partial: a source could not be read, so items may be missing), the picker
@@ -122,7 +141,8 @@ home directory.
 
 The pane always runs on the session's host, but the picker's data is read wherever the action runs: Rex for Mac
 runs actions from the Mac's own config, and `rex.exec` runs on the Mac; Rex for iOS runs them on the session's
-server. By default the module runs `grove inbox --json` on the machine running the action, through a `/bin/sh -c`
+server. By default the module runs `grove inbox --cached --json` (and starts its background read) on the machine
+running the action, through a `/bin/sh -c`
 wrapper that sets `PATH` from the Home Manager profiles (a Rex server's `PATH` is bare). On a Mac showing a session
 on another host, that is the Mac's inbox, not the host's: grove is installed on the Macs, so the picker opens, but
 the pane runs `grove do` on the session's host. There a Mac's item is another host's or not found, and runs
@@ -135,8 +155,12 @@ To read the session's host instead, pass `exec` to `setup`:
 grove.setup { exec = function(ctx, argv, timeout) ... end }
 ```
 
-`exec` gets the action's `ctx`, `argv` (`{ "grove", "inbox", "--json" }`) and a timeout in seconds (20: an action
-may spend 30 s outside its prompts, and the inbox takes a few). It returns what `rex.exec` returns: a result with
+`exec` gets the action's `ctx`, `argv` (`grove.inbox_argv()`: `{ "sh", "-c", grove.INBOX_SH, "sh" }`, a tool and its
+arguments, to run with the Home Manager profiles on `PATH`) and a timeout in seconds (20: an action may spend 30 s
+outside its prompts; the saved inbox prints at once, and a full read, when nothing is saved, takes a few).
+`INBOX_SH` prints `grove inbox --cached --json`, then starts the background read detached, with every stream on
+`/dev/null`, so neither `exec` nor ssh waits for it, and the end of the action does not stop it. `exec` returns what
+`rex.exec` returns: a result with
 `ok`, `code`, `stdout`, `stderr` and `timed_out`, or `nil` and a message. The module treats exit 10 (items need
 you), 0 (none do) and 3 (partial) as success. A sketch that reads it over ssh when the session's server is another host:
 
@@ -172,8 +196,9 @@ profiles; `grove.shq` quotes a word for the remote shell. The workstation's `ope
 | `setup(opts)` | registers `grove_inbox` and `grove_dashboard`. `opts.exec` as above. Returns the module |
 | `default_exec(ctx, argv, timeout)` | `rex.exec` of `host_argv(argv)` on this machine |
 | `host_argv(argv)`, `shq(s)` | the `PATH`-setting `/bin/sh -c` wrapper, and POSIX quoting, for your own `exec` |
-| `read_inbox(ctx, exec)` | the decoded `grove inbox --json` document; raises a sentence otherwise |
-| `parse_inbox`, `pick_items`, `pick_title`, `verb`, `grove_args`, `subtitle`, `layer_spec`, `no_prompts` | the pure parts, without `rex`; tested in `rex/test_grove.lua` |
+| `read_inbox(ctx, exec)` | the decoded `grove inbox --cached --json` document; raises a sentence otherwise |
+| `inbox_argv()`, `INBOX_SH` | what `read_inbox` gives `exec`: the saved inbox, then a full read in the background |
+| `parse_inbox`, `pick_items`, `pick_title`, `age`, `parse_time`, `verb`, `grove_args`, `subtitle`, `layer_spec`, `no_prompts` | the pure parts, without `rex`; tested in `rex/test_grove.lua` |
 | `INBOX_TIMEOUT`, `BOUNDS`, `VERSION` | 20 s; the pane's `{ x, y, width, height }` as fractions of the window; the module's version |
 
 The module is Lua 5.1, as Rex 1.0 runs it. `nix flake check` runs its tests (`checks.rex-lua`) with a plain Lua

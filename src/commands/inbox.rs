@@ -3,6 +3,10 @@
 //! Two tiers (`docs/concepts/inbox.md` §12): what needs you, listed in full, then the housekeeping, one line per
 //! repository (`--housekeeping` lists that tier in full instead). `--json` has every item, each with its `tier`.
 //!
+//! A full read saves its inbox in grove's state (`inbox::saved`); `--cached` prints that instead of reading, with the
+//! hidden items marked as they are now, and reads in full only when nothing is saved. One full read runs at a time:
+//! another waits for it, or with `--no-wait` prints the saved inbox instead.
+//!
 //! Exit: 3 when a source could not be read (the list may be missing items), else 10 when an item that needs you is
 //! visible, else 0: housekeeping alone is 0 (Daniel, 2026-12-02), and `--housekeeping` does not change it.
 
@@ -15,12 +19,16 @@ use crate::exit::Exit;
 use crate::inbox::{self, GROUPS, HOUSEKEEPING, Inbox, Item, NEEDS_YOU};
 use crate::output::{self, Table, plural};
 
-pub fn run(ctx: &Context, address: Option<&str>, all: bool, housekeeping: bool) -> Result<Exit> {
-    let setup = Setup::load(ctx)?;
-    // Resolve the address first, so a bad one fails before anything is read.
-    let target = address.map(|a| setup.target(ctx, Some(a))).transpose()?;
-    let mut inbox = inbox::collect(ctx, &setup)?;
-    if let Some(target) = &target {
+pub fn run(ctx: &Context, address: Option<&str>, all: bool, housekeeping: bool, how: Read) -> Result<Exit> {
+    // Resolve the address first, so a bad one fails before anything is read. Without one, a saved inbox needs no
+    // setup at all: no config, no repository.
+    let mut setup = address.map(|_| Setup::load(ctx)).transpose()?;
+    let target = match (&setup, address) {
+        (Some(setup), Some(a)) => Some(setup.target(ctx, Some(a))?),
+        _ => None,
+    };
+    let mut inbox = obtain(ctx, &mut setup, how)?;
+    if let (Some(target), Some(setup)) = (&target, &setup) {
         let which = match target {
             crate::address::Target::Derived(_) => setup.observed(&setup.observer(ctx), target).0,
             _ => setup.indices(target),
@@ -47,6 +55,61 @@ pub fn run(ctx: &Context, address: Option<&str>, all: bool, housekeeping: bool) 
         print_human(ctx, &inbox);
     }
     Ok(exit)
+}
+
+/// How `grove inbox` gets its inbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Read {
+    /// Read in full, after any full read already running (one at a time per state directory).
+    Full,
+    /// Read in full, unless one is already running: then print what the last one saved (`--no-wait`).
+    NoWait,
+    /// The saved inbox; a full read only when nothing is saved (`--cached`).
+    Cached,
+}
+
+/// The inbox, saved or read as `how` says. A full read holds grove's inbox lock (`inbox::saved::Lock`) while it reads
+/// and saves, so two never run at once: a second waits for the first (`Full`; `Cached` and `NoWait` with nothing saved,
+/// which then print what the first saved), or prints the saved inbox instead (`NoWait`).
+fn obtain(ctx: &Context, setup: &mut Option<Setup>, how: Read) -> Result<Inbox> {
+    use inbox::saved::{self, Lock};
+    // Inside a pot run grove reads no forge cache, and the saved inbox holds forge facts; what it reads there (every
+    // forge fact unknown) must not replace it either. So there it reads in full, without the lock or the save.
+    if std::env::var_os("POT_POLICY").is_some() {
+        let setup = match setup {
+            Some(setup) => setup,
+            None => setup.insert(Setup::load(ctx)?),
+        };
+        return inbox::collect(ctx, setup);
+    }
+    let saved_if = |wanted: bool| if wanted { saved::load(ctx) } else { None };
+    if let Some(saved) = saved_if(how == Read::Cached) {
+        return Ok(saved);
+    }
+    let lock = match Lock::try_take(ctx) {
+        Lock::Busy => {
+            if let Some(saved) = saved_if(how == Read::NoWait) {
+                return Ok(saved);
+            }
+            // Nothing saved yet: wait for the running read. `--cached` and `--no-wait` then print what it saved;
+            // a plain `grove inbox` reads in full itself.
+            let lock = Lock::take(ctx);
+            if let Some(saved) = saved_if(how != Read::Full) {
+                return Ok(saved);
+            }
+            lock
+        }
+        lock => lock,
+    };
+    let setup = match setup {
+        Some(setup) => setup,
+        None => setup.insert(Setup::load(ctx)?),
+    };
+    let inbox = inbox::collect(ctx, setup)?;
+    // Best effort: what was read is printed even when it cannot be saved.
+    let _ = saved::save(ctx, &inbox);
+    drop(lock);
+    Ok(inbox)
 }
 
 pub fn exit(inbox: &Inbox) -> Exit {
@@ -96,6 +159,17 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
     crate::outln!("{}", summary_line(inbox, &needs));
     for note in inbox.source_notes() {
         crate::outln!("{note}");
+    }
+    print_cached(ctx, inbox);
+}
+
+/// Under a saved inbox (`--cached`), how old it is and what reads it again.
+fn print_cached(ctx: &Context, inbox: &Inbox) {
+    if inbox.cached {
+        crate::outln!(
+            "saved {} (grove inbox reads it again)",
+            output::age(ctx.now, inbox.observed_at.0)
+        );
     }
 }
 
@@ -149,6 +223,7 @@ fn print_housekeeping(ctx: &Context, inbox: &Inbox) {
     for note in inbox.source_notes() {
         crate::outln!("{note}");
     }
+    print_cached(ctx, inbox);
 }
 
 fn item_row(ctx: &Context, item: &Item) -> [String; 4] {

@@ -27,9 +27,11 @@ pub mod release_check;
 mod tuteur;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use doctor::{HostPot, Mark};
 pub use pot::{Run, Runs, Stop, Thread};
@@ -40,7 +42,7 @@ use crate::context::Context;
 use crate::fact::Fact;
 use crate::pins::Pin;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "detail", rename_all = "lowercase")]
 pub enum State {
     Ok,
@@ -159,10 +161,12 @@ impl Sources {
         if self.pins.is_none() {
             return State::Absent(NO_PINS_TOOL.into());
         }
-        facts
-            .into_iter()
-            .find_map(|p| p.value.as_ref().err())
-            .map_or(State::Ok, |reason| State::Failed(reason.clone()))
+        let failed: Vec<&String> = facts.into_iter().filter_map(|p| p.value.as_ref().err()).collect();
+        match failed.as_slice() {
+            [] => State::Ok,
+            [one] => State::Failed((*one).clone()),
+            [first, rest @ ..] => State::Failed(format!("{first} (and {} more)", rest.len())),
+        }
     }
 
     /// A provider's release `tag` at `commit`, as `tuteur release verify -C CHECKOUT --json TAG` checks it. tuteur
@@ -317,6 +321,109 @@ pub fn doctor(ctx: &Context) -> (HostPot, State) {
     }
 }
 
+/// Seconds one run of a tool may take (`sources.timeout`); `Setup::load` sets it from the config.
+static TIMEOUT: AtomicU64 = AtomicU64::new(crate::config::DEFAULT_TOOL_TIMEOUT.as_secs());
+
+/// How long one run of a tool may take from now on (`sources.timeout`).
+pub fn set_timeout(timeout: Duration) {
+    TIMEOUT.store(timeout.as_secs().max(1), Ordering::Relaxed);
+}
+
+/// Run `cmd` with stdin closed and its output captured, in a process group of its own (killed if grove is told to
+/// stop: `children`), for at most `sources.timeout`, its output included. Past it, the whole group is killed (a tool's
+/// children too: `git remote-https` waiting on the network, or one that keeps the tool's output open after the tool
+/// ends) and the run is an error that says so: `WHAT did not finish in 20s`.
+///
+/// The tool is not reaped until its group is no longer kept: until then its pid, and so its group's id, cannot be
+/// given to another process, so neither the timeout's kill nor a signal's can reach a group that is not the tool's.
+fn capture(mut cmd: Command, what: &str) -> std::result::Result<Output, String> {
+    use std::io::Read;
+    use std::sync::mpsc::RecvTimeoutError;
+    enum Event {
+        Exited(std::io::Result<()>),
+        Stdout(Vec<u8>),
+        Stderr(Vec<u8>),
+    }
+    let timeout = Duration::from_secs(TIMEOUT.load(Ordering::Relaxed));
+    let deadline = std::time::Instant::now() + timeout;
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Kept while it runs: grove kills the group if it is told to stop (`children`).
+    let (mut child, group) =
+        crate::children::spawn(&mut cmd).map_err(|e| format!("{what} could not start: {e}"))?;
+    let (send, events) = std::sync::mpsc::channel();
+    let drain = |pipe: Option<Box<dyn Read + Send>>, event: fn(Vec<u8>) -> Event| {
+        let send = send.clone();
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut out);
+            }
+            let _ = send.send(event(out));
+        });
+    };
+    drain(
+        child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        Event::Stdout,
+    );
+    drain(
+        child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        Event::Stderr,
+    );
+    let pid = rustix::process::Pid::from_child(&child);
+    std::thread::spawn(move || {
+        use rustix::process::{WaitIdOptions, waitid};
+        // Wait for it to end, but leave it a zombie (NOWAIT): `child.wait()` reaps it below.
+        let exited = loop {
+            match waitid(
+                rustix::process::WaitId::Pid(pid),
+                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+            ) {
+                Err(e) if e == rustix::io::Errno::INTR => {}
+                other => break other.map(|_| ()).map_err(std::io::Error::from),
+            }
+        };
+        let _ = send.send(Event::Exited(exited));
+    });
+    let (mut exited, mut stdout, mut stderr) = (None, None, None);
+    let failed = loop {
+        if exited.is_some() && stdout.is_some() && stderr.is_some() {
+            break None;
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match events.recv_timeout(left) {
+            Ok(Event::Exited(Ok(()))) => exited = Some(()),
+            Ok(Event::Exited(Err(e))) => break Some(format!("{what} could not be waited for: {e}")),
+            Ok(Event::Stdout(out)) => stdout = Some(out),
+            Ok(Event::Stderr(out)) => stderr = Some(out),
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                break Some(format!(
+                    "{what} did not finish in {}s (sources.timeout in grove.toml)",
+                    timeout.as_secs()
+                ));
+            }
+        }
+    };
+    if let Some(failed) = failed {
+        group.kill();
+        drop(group);
+        // Reaped on a thread of its own: a process in uninterruptible sleep dies only when it wakes. The readers end
+        // with the group (a child that left it keeps them).
+        std::thread::spawn(move || child.wait());
+        return Err(failed);
+    }
+    drop(group);
+    let status = child
+        .wait()
+        .map_err(|e| format!("{what} could not be waited for: {e}"))?;
+    Ok(Output {
+        status,
+        stdout: stdout.unwrap_or_default(),
+        stderr: stderr.unwrap_or_default(),
+    })
+}
+
 /// Run a tool for a document it prints whatever its exit code: its stdout, and its first stderr line (for the
 /// reason, when stdout is empty).
 fn output_of(
@@ -325,16 +432,14 @@ fn output_of(
     cwd: Option<&Path>,
 ) -> std::result::Result<(Vec<u8>, String), String> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null());
+    cmd.args(args);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
     let name = program
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let out = cmd
-        .output()
-        .map_err(|e| format!("{name} {} could not start: {e}", args[0]))?;
+    let out = capture(cmd, &format!("{name} {}", args[0]))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let first = stderr
         .lines()
@@ -345,11 +450,9 @@ fn output_of(
 
 /// Run a tool and return its stdout, or why it failed.
 fn run(program: &Path, args: &[&str], what: &str) -> std::result::Result<Vec<u8>, String> {
-    let out = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("{what} could not start: {e}"))?;
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    let out = capture(cmd, what)?;
     if out.status.success() {
         return Ok(out.stdout);
     }

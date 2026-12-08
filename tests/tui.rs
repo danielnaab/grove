@@ -878,11 +878,12 @@ fn inside_a_pot_run_enter_refuses() {
 /// types, never git, the sources, the forges or the config directly.
 #[test]
 fn the_dashboard_uses_only_front_end_modules() {
-    const ALLOWED: [&str; 10] = [
+    const ALLOWED: [&str; 11] = [
         "inbox", "act", "hide", "log", "output", // inbox note §9 ("releases" does not exist yet)
         "context", "error", "exit",
-        "step",  // types: where it runs, errors, the exit code, a step's class
-        "theme", // plain types: the roles' paints (§15)
+        "step",     // types: where it runs, errors, the exit code, a step's class
+        "theme",    // plain types: the roles' paints (§15)
+        "children", // no facts: restore the terminal on the signal that kills grove's tools
     ];
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tui");
     let mut checked = 0;

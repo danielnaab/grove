@@ -24,6 +24,7 @@
 )]
 pub mod act;
 pub mod address;
+pub mod children;
 pub mod commands;
 pub mod config;
 pub mod context;

@@ -83,7 +83,9 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
 - Keep dependencies few. Before adding a crate, check whether std or an existing dependency covers it, and say why
   in the commit message. Current runtime dependencies: clap, serde, serde_json, toml, glob, sha2 (SHA-256 for item
   ids, revs and signed-file digests; std has none) and ureq (blocking HTTP for forge reads, `native-tls-no-default`:
-  no async runtime, and no license outside `deny.toml`'s list; OpenSSL on Linux through the Nix build). G2 adds
+  no async runtime, and no license outside `deny.toml`'s list; OpenSSL on Linux through the Nix build), rustix
+  (`flock` and killing a tool's process group without `unsafe`) and signal-hook (kill those groups on SIGINT, SIGTERM
+  and SIGHUP; both already in the tree through crossterm). G2 adds
   ratatui and crossterm behind the default `tui` feature, in the commit that first needs them.
 - Version: see `Cargo.toml`. Stay pre-1.0 until the `grove/1` output and the contracts grove reads are stable.
 

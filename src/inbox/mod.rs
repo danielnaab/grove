@@ -24,13 +24,14 @@ mod plans;
 mod release;
 pub mod row;
 mod runs;
+pub mod saved;
 pub mod words;
 
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::SystemTime;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -112,17 +113,22 @@ pub fn tier_of(kind: &str) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone, Serialize)]
+/// `Deserialize` reads an item back from grove's saved inbox (`saved`); the `&'static str`s are interned there.
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Item {
     pub id: String,
     pub short: String,
     pub rev: String,
-    pub kind: &'static str,
+    #[serde(deserialize_with = "saved::interned")]
+    pub kind: saved::Word,
     /// What running its `next` does, for people: `Push`, `Grant`, `Review run` (§13).
-    pub verb: &'static str,
-    pub group: &'static str,
+    #[serde(deserialize_with = "saved::interned")]
+    pub verb: saved::Word,
+    #[serde(deserialize_with = "saved::interned")]
+    pub group: saved::Word,
     /// `needs_you` or `housekeeping`.
-    pub tier: &'static str,
+    #[serde(deserialize_with = "saved::interned")]
+    pub tier: saved::Word,
     pub title: String,
     /// What happened and what you would do, in a plain sentence or two (§13).
     pub sentence: String,
@@ -141,7 +147,7 @@ pub struct Item {
     pub next: Vec<Step>,
     /// Other things to do with the item, from the commands of the tool that owns it (pot's for a run, git's for a
     /// checkout): the dashboard's `.` menu, and `grove do ITEM --alt KEY`. Absent when there are none.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub alternatives: Vec<Alt>,
     /// What a signing step signs, shown before it runs (and what a landing signs: `tags`).
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -151,7 +157,8 @@ pub struct Item {
     pub signer: Option<String>,
     /// How the item is hidden (`grove snooze`, `grove dismiss`), when it is.
     pub hidden: Option<crate::hide::Entry>,
-    pub ends_when: &'static str,
+    #[serde(deserialize_with = "saved::interned")]
+    pub ends_when: saved::Word,
     /// The cleanup item (`git.worktrees`) this item is folded into: it is about an old worktree, and is listed
     /// there, not on its own. Its id still works everywhere.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -166,11 +173,13 @@ pub struct Item {
 
 /// Another thing to do with an item: a key for `grove do ITEM --alt KEY`, a verb for people, and its steps, by the
 /// same rules as `next` (a producer assigns each step's class).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Alt {
     /// `review`, `log`, `discard`: unique within the item.
-    pub key: &'static str,
-    pub verb: &'static str,
+    #[serde(deserialize_with = "saved::interned")]
+    pub key: saved::Word,
+    #[serde(deserialize_with = "saved::interned")]
+    pub verb: saved::Word,
     /// The highest of the steps' classes.
     pub class: Class,
     pub next: Vec<Step>,
@@ -276,19 +285,20 @@ pub struct Draft {
 /// What a signing step signs (inbox note §3): the file and its SHA-256 as observed, whether it is byte-identical
 /// to its checkout's `HEAD` blob, the namespace and the key's path, and what the file asks for. `grove do` signs
 /// only when the file still has this digest and still equals `HEAD`.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Signs {
     pub file: std::path::PathBuf,
     pub sha256: String,
     pub matches_head: bool,
-    pub namespace: &'static str,
+    #[serde(deserialize_with = "saved::interned")]
+    pub namespace: saved::Word,
     /// From `git config user.signingkey`; null when it is not a key's path (the step is then manual).
     pub key: Option<std::path::PathBuf>,
     /// A plan's entries, as the lander renders them.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entries: Vec<String>,
     /// The tags a landing signs: `TAG at SHA`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
 }
 
@@ -299,7 +309,7 @@ impl Draft {
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Default, Serialize)]
 pub struct Summary {
     pub items: usize,
     /// Items with steps that may run on this host.
@@ -402,7 +412,7 @@ pub fn housekeeping<'a>(items: impl IntoIterator<Item = &'a Item>) -> Vec<(House
         .collect()
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Sources {
     pub git: State,
     pub tuteur: State,
@@ -462,14 +472,23 @@ impl HiddenCount {
     }
 }
 
-#[derive(Debug, Serialize)]
+/// `Deserialize` reads it back from grove's saved inbox (`saved`), which counts it again after marking what is hidden
+/// now.
+#[derive(Debug, Serialize, Deserialize)]
 pub struct Inbox {
     pub host: String,
     pub observed_at: crate::observe::Time,
+    /// True when this is grove's saved inbox (`grove inbox --cached`), read before `observed_at` says; absent
+    /// otherwise.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub cached: bool,
     pub items: Vec<Item>,
+    #[serde(skip_deserializing)]
     pub hidden: HiddenCount,
+    #[serde(skip_deserializing)]
     pub summary: Summary,
     /// The housekeeping tier, one entry per repository.
+    #[serde(skip_deserializing)]
     pub housekeeping: Vec<Housekeeping>,
     pub sources: Sources,
     /// When the forges' facts were last refreshed (the oldest of them), for the dashboard's title.
@@ -486,6 +505,7 @@ impl Inbox {
         let mut inbox = Inbox {
             host: ctx.host.clone(),
             observed_at: crate::observe::Time(ctx.now),
+            cached: false,
             hidden: HiddenCount::of(&items),
             summary: Summary::of(&ctx.host, &items),
             housekeeping: Vec::new(),
@@ -500,7 +520,7 @@ impl Inbox {
 
     /// Count the items again: the summary and the housekeeping lines (not `hidden`, which keeps counting what was
     /// left out).
-    fn recount(&mut self) {
+    pub(crate) fn recount(&mut self) {
         self.summary = Summary::of(&self.host, &self.items);
         self.housekeeping = housekeeping(&self.items).into_iter().map(|(h, _)| h).collect();
     }
@@ -631,22 +651,47 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
 
 /// `collect`, reading the forges as `forge` says: the dashboard reads the cache alone (`Mode::Cached`) and
 /// refreshes it on a thread of its own (`forge::refresh`).
+///
+/// The sources are read at once, on scoped threads, each chain in the order its reads depend on: git; the pins
+/// (tuteur per repository, 8 at a time); pot's runs, then the landing plans and the releases, which need both; the
+/// host reports, then the hosts and `pot doctor`; the forges. Their drafts are put together in one fixed order, so
+/// the result does not depend on which finishes first.
 pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mode) -> Result<Inbox> {
-    let (mut drafts, git, folds) = git::items(ctx, setup);
-    let sources = crate::sources::Sources::load();
-    let (run_drafts, pot) = runs::items(ctx, setup, &sources);
+    let (git_read, pins_read, pot_read, hosts_read, forge_read) = std::thread::scope(|scope| {
+        let git = scope.spawn(|| git::items(ctx, setup));
+        let pins = scope.spawn(|| pins::items(ctx, setup));
+        let pot = scope.spawn(|| {
+            let sources = crate::sources::Sources::load();
+            let (run_drafts, pot) = runs::items(ctx, setup, &sources);
+            let (plans, landing) = plans::load(ctx, setup);
+            let plan_drafts = plans::items(ctx, &plans);
+            let release_drafts = release::items(ctx, setup, &sources, &plans);
+            (run_drafts, pot, plan_drafts, landing, release_drafts)
+        });
+        let hosts = scope.spawn(|| {
+            let reports = crate::hosts::reports(ctx);
+            (hosts::items(ctx, setup, &reports), doctor::items(ctx, &reports))
+        });
+        let forge = scope.spawn(|| forge::items(ctx, setup, forge));
+        (
+            git.join().expect("the git reader does not panic"),
+            pins.join().expect("the pins reader does not panic"),
+            pot.join().expect("the pot reader does not panic"),
+            hosts.join().expect("the hosts reader does not panic"),
+            forge.join().expect("the forge reader does not panic"),
+        )
+    });
+    let (mut drafts, git, folds) = git_read;
+    let (run_drafts, pot, plan_drafts, landing, release_drafts) = pot_read;
+    let ((host_drafts, hosts), (doctor_drafts, doctor)) = hosts_read;
+    let (forge_drafts, forge, forge_at) = forge_read;
     drafts.extend(run_drafts);
-    let (pin_drafts, tuteur) = pins::items(ctx, setup)?;
+    let (pin_drafts, tuteur) = pins_read?;
     drafts.extend(pin_drafts);
-    let reports = crate::hosts::reports(ctx);
-    let (host_drafts, hosts) = hosts::items(ctx, setup, &reports);
     drafts.extend(host_drafts);
-    let (doctor_drafts, doctor) = doctor::items(ctx, &reports);
     drafts.extend(doctor_drafts);
-    let (plans, landing) = plans::load(ctx, setup);
-    drafts.extend(plans::items(ctx, &plans));
-    drafts.extend(release::items(ctx, setup, &sources, &plans)?);
-    let (forge_drafts, forge, forge_at) = forge::items(ctx, setup, forge);
+    drafts.extend(plan_drafts);
+    drafts.extend(release_drafts?);
     drafts.extend(forge_drafts);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
@@ -680,6 +725,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     let mut inbox = Inbox {
         host: ctx.host.clone(),
         observed_at: crate::observe::Time(ctx.now),
+        cached: false,
         hidden: HiddenCount::of(&items),
         items,
         summary,
@@ -695,22 +741,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
 /// Mark the hidden items, and drop the entries that are spent (best effort: hiding is only a preference).
 fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
     let dir = ctx.state_dir();
-    let hidden = crate::hide::load(&dir);
-    for item in items.iter_mut() {
-        item.hidden = hidden
-            .items
-            .get(&item.id)
-            .filter(|e| e.hides(&item.rev, ctx.now))
-            .cloned()
-            .or_else(|| {
-                in_scratch(ctx, item).then(|| crate::hide::Entry {
-                    how: crate::hide::SCRATCH.into(),
-                    rev: item.rev.clone(),
-                    until: None,
-                    at: time(ctx.now),
-                })
-            });
-    }
+    let hidden = mark_hidden(ctx, items);
     let revs: BTreeMap<&str, &str> = items.iter().map(|i| (i.id.as_str(), i.rev.as_str())).collect();
     let source_ok = |id: &str| {
         let state = match id.split(':').next().unwrap_or_default() {
@@ -736,6 +767,29 @@ fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
             h.items.len() != before
         });
     }
+}
+
+/// Mark the hidden items: by an entry of `hidden.json` that still hides the item's rev, else by the scratch rule.
+/// Returns what `hidden.json` holds. It writes nothing, so it also serves grove's saved inbox, whose items may be
+/// older than the entries.
+pub(crate) fn mark_hidden(ctx: &Context, items: &mut [Item]) -> crate::hide::Hidden {
+    let hidden = crate::hide::load(&ctx.state_dir());
+    for item in items.iter_mut() {
+        item.hidden = hidden
+            .items
+            .get(&item.id)
+            .filter(|e| e.hides(&item.rev, ctx.now))
+            .cloned()
+            .or_else(|| {
+                in_scratch(ctx, item).then(|| crate::hide::Entry {
+                    how: crate::hide::SCRATCH.into(),
+                    rev: item.rev.clone(),
+                    until: None,
+                    at: time(ctx.now),
+                })
+            });
+    }
+    hidden
 }
 
 /// Whether an item is a pot run in a scratch workspace: one under a temporary directory (`/tmp`, `/var/tmp` or
@@ -1190,6 +1244,7 @@ mod tests {
         let inbox = Inbox {
             host: "h".into(),
             observed_at: crate::observe::Time(SystemTime::UNIX_EPOCH),
+            cached: false,
             items,
             hidden: HiddenCount::default(),
             summary: Summary {

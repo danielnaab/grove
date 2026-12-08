@@ -264,6 +264,40 @@ test("the picker's title carries the host and the count", function()
   eq(grove.pick_title({ host = "h", summary = { needs_you = 1 } }), "grove inbox · h · 1 needs you")
 end)
 
+-- the saved inbox's age
+
+test("parse_time reads grove's UTC times, and nothing else", function()
+  eq(grove.parse_time("1970-01-01T00:00:00Z"), 0)
+  eq(grove.parse_time("2000-03-01T00:00:00Z"), 951868800)
+  eq(grove.parse_time("2024-02-29T23:59:59Z"), 1709251199)
+  eq(grove.parse_time("2026-12-07T10:00:00Z"), 1796637600)
+  eq(grove.parse_time("2026-12-07T10:00:00+01:00"), nil)
+  eq(grove.parse_time("yesterday"), nil)
+  eq(grove.parse_time(nil), nil)
+end)
+
+test("age says it as grove does", function()
+  local t = 1796637600
+  eq(grove.age("2026-12-07T10:00:00Z", t + 12), "12s ago")
+  eq(grove.age("2026-12-07T10:00:00Z", t + 5 * 60 + 59), "5m ago")
+  eq(grove.age("2026-12-07T10:00:00Z", t + 3 * 3600), "3h ago")
+  eq(grove.age("2026-12-07T10:00:00Z", t + 2 * 86400 + 5), "2d ago")
+  eq(grove.age("2026-12-07T10:00:00Z", t - 30), "0s ago", "a clock behind grove's")
+  eq(grove.age("not a time", t), nil)
+  eq(grove.age("2026-12-07T10:00:00Z", nil), nil)
+end)
+
+test("a saved inbox's title says how old it is; a fresh read's does not", function()
+  local doc = fixture_doc()
+  local now = grove.parse_time(doc.observed_at) + 125
+  eq(grove.pick_title(doc, now), "grove inbox · testhost · 11 need you")
+  doc.cached = true
+  eq(grove.pick_title(doc, now), "grove inbox · testhost · 11 need you · saved 2m ago")
+  eq(grove.pick_title(doc), "grove inbox · testhost · 11 need you", "no clock")
+  doc.sources = { pot = { state = "failed", detail = "x" } }
+  eq(grove.pick_title(doc, now), "grove inbox · testhost · 11 need you · saved 2m ago · unread: pot")
+end)
+
 -- layer_spec, host_argv, shq
 
 test("a Rex server without prompts (no rex.ui, or no rex.ui.pick) gets a sentence that says to update it", function()
@@ -288,6 +322,11 @@ end)
 
 test("host_argv puts the tool behind HOST_SH", function()
   eq(grove.host_argv({ "grove", "inbox", "--json" }), { "/bin/sh", "-c", grove.HOST_SH, "sh", "grove", "inbox", "--json" })
+end)
+
+test("the inbox is read by INBOX_SH, through sh", function()
+  eq(grove.inbox_argv(), { "sh", "-c", grove.INBOX_SH, "sh" })
+  eq(grove.host_argv(grove.inbox_argv()), { "/bin/sh", "-c", grove.HOST_SH, "sh", "sh", "-c", grove.INBOX_SH, "sh" })
 end)
 
 test("shq quotes for a POSIX shell", function()
@@ -325,7 +364,22 @@ end)
 local stub_dir = tmp .. "/.nix-profile/bin"
 assert(os.execute("mkdir -p " .. grove.shq(stub_dir)) == 0)
 local stub = assert(io.open(stub_dir .. "/grove", "w"))
-stub:write("#!/bin/sh\nprintf 'stub grove:'\nfor a; do printf ' [%s]' \"$a\"; done\necho\nexit ${STUB_RC:-0}\n")
+-- With STUB_LOG set, it logs its arguments and plays the inbox: `--help` names --cached (unless STUB_OLD), `--cached`
+-- prints STUB_OUT, and a full read sleeps STUB_SLEEP seconds, then logs `done`.
+stub:write([[#!/bin/sh
+if [ -n "$STUB_LOG" ]; then
+  echo "$*" >>"$STUB_LOG"
+  case "$*" in
+  "inbox --help") [ -n "$STUB_OLD" ] || echo "      --cached  Print the inbox the last full read saved"; exit 0 ;;
+  "inbox --cached --json") printf '%s\n' "$STUB_OUT"; exit "${STUB_RC:-0}" ;;
+  "inbox --json"|"inbox --no-wait --json") [ -z "$STUB_SLEEP" ] || sleep "$STUB_SLEEP"; echo done >>"$STUB_LOG"; echo full; exit "${STUB_RC:-0}" ;;
+  esac
+fi
+printf 'stub grove:'
+for a; do printf ' [%s]' "$a"; done
+echo
+exit ${STUB_RC:-0}
+]])
 stub:close()
 assert(os.execute("chmod +x " .. grove.shq(stub_dir .. "/grove")) == 0)
 
@@ -371,6 +425,81 @@ test("HOST_SH runs the tool from PATH, or exits 127 with a sentence on stderr", 
   out, rc = sh(in_tmp(argv_line(grove.host_argv({ "no-such-tool-here" })) .. " 2>&1"))
   eq(rc, 127)
   assert(out:find("no-such-tool-here is not installed on ", 1, true), out)
+end)
+
+-- INBOX_SH needs grep, sleep and setsid or nohup; HOST_SH's PATH may have none of them (the Nix build's sandbox has
+-- only /bin/sh), so they go next to the stub.
+local linked = {}
+for _, tool in ipairs({ "grep", "sleep", "setsid", "nohup", "cat" }) do
+  local path = io.popen("command -v " .. tool):read("*l")
+  if path and path:match("^/") then
+    assert(os.execute("ln -s " .. grove.shq(path) .. " " .. grove.shq(stub_dir .. "/" .. tool)) == 0)
+    linked[#linked + 1] = tool
+  end
+end
+
+local function read_log(path)
+  local f = io.open(path, "r")
+  if f == nil then return "" end
+  local text = f:read("*a")
+  f:close()
+  return text
+end
+
+local function wait_for(path, text)
+  for _ = 1, 50 do
+    if read_log(path):find(text, 1, true) then return true end
+    sh("sleep 0.1")
+  end
+  return false
+end
+
+local function inbox_sh(env)
+  local words = {}
+  for k, v in pairs(env) do words[#words + 1] = k .. "=" .. grove.shq(v) end
+  table.sort(words)
+  return sh(in_tmp(table.concat(words, " ") .. " " .. argv_line(grove.host_argv(grove.inbox_argv()))) .. " 2>&1")
+end
+
+test("INBOX_SH prints the saved inbox and its exit, and starts a full read it does not wait for", function()
+  local log = tmp .. "/log1"
+  local out, rc = inbox_sh({ STUB_LOG = log, STUB_RC = "10", STUB_SLEEP = "1",
+    STUB_OUT = '{"schema": "grove/1", "command": "inbox", "cached": true, "items": []}' })
+  eq(rc, 10)
+  eq(out, '{"schema": "grove/1", "command": "inbox", "cached": true, "items": []}\n')
+  assert(not read_log(log):find("done", 1, true), "it waited for the full read: " .. read_log(log))
+  assert(wait_for(log, "done"), "the full read never finished: " .. read_log(log))
+  eq(read_log(log), "inbox --help\ninbox --cached --json\ninbox --no-wait --json\ndone\n")
+  os.remove(log)
+end)
+
+test("INBOX_SH starts no second read when grove just read in full (nothing was saved)", function()
+  local log = tmp .. "/log2"
+  local out, rc = inbox_sh({ STUB_LOG = log, STUB_OUT = '{"schema": "grove/1", "command": "inbox", "items": []}' })
+  eq(rc, 0)
+  eq(out, '{"schema": "grove/1", "command": "inbox", "items": []}\n')
+  sh("sleep 0.3")
+  eq(read_log(log), "inbox --help\ninbox --cached --json\n")
+  os.remove(log)
+end)
+
+test("INBOX_SH with a grove before --cached reads in full, in the foreground", function()
+  local log = tmp .. "/log3"
+  local out, rc = inbox_sh({ STUB_LOG = log, STUB_OLD = "1", STUB_RC = "3" })
+  eq(rc, 3)
+  eq(out, "full\n")
+  eq(read_log(log), "inbox --help\ninbox --json\ndone\n")
+  os.remove(log)
+end)
+
+for _, tool in ipairs(linked) do os.remove(stub_dir .. "/" .. tool) end
+
+test("INBOX_SH without grove says so and exits 127", function()
+  os.rename(stub_dir .. "/grove", stub_dir .. "/grove.off")
+  local out, rc = inbox_sh({})
+  os.rename(stub_dir .. "/grove.off", stub_dir .. "/grove")
+  eq(rc, 127)
+  assert(out:find("grove is not installed on ", 1, true), out)
 end)
 
 os.execute("rm -f " .. grove.shq(stub_dir .. "/grove") .. " && rmdir " .. grove.shq(stub_dir) .. " "

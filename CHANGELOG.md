@@ -4,6 +4,41 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 ## Unreleased
 
+### Added
+
+- **`grove inbox --cached`** prints the inbox the last full read saved, without reading any source, in milliseconds
+  instead of seconds. Every `grove inbox` now saves what it read in `~/.local/state/grove/inbox.json` (`0600`,
+  written atomically); `--cached` marks snoozed, dismissed and unhidden items as they are now, says `"cached": true`
+  with the saved read's `observed_at` (the human list ends with its age), keeps the exit codes, and reads in full when
+  nothing is saved. `grove do ID --rev REV` still derives the inbox again, so a stale list cannot run a changed item. Inside a pot run
+  the saved inbox (which holds forge facts) is neither printed nor replaced.
+- **One full `grove inbox` at a time**: a full read holds `inbox.lock` in grove's state (`flock`, released when the
+  process ends) while it reads and saves. Another waits for it; **`grove inbox --no-wait`** prints the saved inbox
+  instead when a read is running.
+- **`grove: Inbox…` in Rex opens at once**: it shows the saved inbox (`grove inbox --cached --json`), says how old it
+  is in the picker's title (`saved 2m ago`), and starts a full read in the background, detached, that saves the next
+  one (`--no-wait`: none starts while one is running). `exec` now gets `grove.inbox_argv()` (`sh -c INBOX_SH sh`)
+  instead of `grove inbox --json`; an `exec` that runs its argv behind the Home Manager `PATH`, as the guide's sketch
+  does, needs no change. A grove before `--cached` is read in full, as before.
+- **`[sources] timeout`** in grove.toml (seconds, default 20): one run of `tuteur status`, `tuteur release
+  verify`/`check`, `pot runs` or `pot doctor` that takes longer (until its output closes, so a child that keeps
+  it open counts) is killed with everything it started (its process
+  group, so a `git remote-https` waiting on the network goes too), and its source is partial (exit 3):
+  `? pins: tuteur status in ~/src/app did not finish in 20s (sources.timeout in grove.toml)`. When several
+  repositories fail, the note names the first and counts the rest. Before, one hung tuteur held the inbox (and Rex's
+  background read) forever.
+- **Ctrl-C (SIGINT), SIGTERM or SIGHUP while grove reads** kills the tools it started (each runs in a process group of
+  its own, for the timeout, so the terminal's Ctrl-C no longer reaches them) with everything they started, then grove
+  dies of the signal as before (a shell reports 130 for Ctrl-C). The dashboard restores the terminal on the same
+  signals, after the kill; `grove do` steps still get the terminal's Ctrl-C themselves.
+
+### Changed
+
+- **`grove inbox` reads its sources at once** (git; the pins; pot's runs, then landing plans and releases; host
+  reports, then hosts and `pot doctor`; the forges), on scoped threads, instead of one after another. The output is
+  the same; on platform-vm a full read went from about 4.4 s to about 3.4 s (median of five), now bounded by
+  `tuteur status` (run 8 repositories at a time, as before).
+
 ### Fixed
 
 - `grove: Inbox…` on a Rex server without prompts (before 18 Nov 2026, API revision 7 and older; Rex for Mac before

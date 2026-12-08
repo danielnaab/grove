@@ -541,6 +541,7 @@ dependencies = [
  "crossterm",
  "glob",
  "ratatui",
+ "rustix",
  "serde",
  "serde_json",
  "sha2",

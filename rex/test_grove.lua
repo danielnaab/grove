@@ -372,7 +372,7 @@ if [ -n "$STUB_LOG" ]; then
   case "$*" in
   "inbox --help") [ -n "$STUB_OLD" ] || echo "      --cached  Print the inbox the last full read saved"; exit 0 ;;
   "inbox --cached --json") printf '%s\n' "$STUB_OUT"; exit "${STUB_RC:-0}" ;;
-  "inbox --json") [ -z "$STUB_SLEEP" ] || sleep "$STUB_SLEEP"; echo done >>"$STUB_LOG"; echo full; exit "${STUB_RC:-0}" ;;
+  "inbox --json"|"inbox --no-wait --json") [ -z "$STUB_SLEEP" ] || sleep "$STUB_SLEEP"; echo done >>"$STUB_LOG"; echo full; exit "${STUB_RC:-0}" ;;
   esac
 fi
 printf 'stub grove:'
@@ -469,7 +469,7 @@ test("INBOX_SH prints the saved inbox and its exit, and starts a full read it do
   eq(out, '{"schema": "grove/1", "command": "inbox", "cached": true, "items": []}\n')
   assert(not read_log(log):find("done", 1, true), "it waited for the full read: " .. read_log(log))
   assert(wait_for(log, "done"), "the full read never finished: " .. read_log(log))
-  eq(read_log(log), "inbox --help\ninbox --cached --json\ninbox --json\ndone\n")
+  eq(read_log(log), "inbox --help\ninbox --cached --json\ninbox --no-wait --json\ndone\n")
   os.remove(log)
 end)
 

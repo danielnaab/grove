@@ -69,8 +69,9 @@ A full `grove inbox` reads git, pot, tuteur and the forges for every repository,
 estate (7-8 s on platform-vm in December 2026). So the picker opens on the inbox the last full read saved (`grove
 inbox --cached`, [the saved inbox](../reference/cli/inbox.md#the-saved-inbox)), which prints in milliseconds, and the
 title says how old it is: `grove inbox · platform-vm · 18 need you · saved 2m ago`. Snoozes and dismissals since that
-read are already applied. In the same command, a full `grove inbox --json` starts in the background (detached, its
-output discarded), so the next ⌃⌘G shows a list as fresh as that read. When nothing is saved yet, `--cached` reads in
+read are already applied. In the same command, a full `grove inbox --no-wait --json` starts in the background
+(detached, its output discarded), so the next ⌃⌘G shows a list as fresh as that read. One full read runs at a time
+(grove's `inbox.lock`): when one is already running, `--no-wait` ends at once instead of starting another. When nothing is saved yet, `--cached` reads in
 full first, and no second read starts. A grove before `--cached` (0.7.4 and older) is read in full, as before.
 
 **A stale list is safe.** Picking an item opens `grove do ID --rev REV`, and `grove do` derives the inbox again before

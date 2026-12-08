@@ -84,7 +84,8 @@ exit "$rc"
 
 -- Run through HOST_SH as `sh -c INBOX_SH sh`: print grove's saved inbox (`--cached` reads no source, or reads in full
 -- when nothing is saved), then, when what it printed was the saved one, start a full read that saves the next. That
--- read is detached (its own session where setsid exists, else nohup) with every stream on /dev/null, so neither the
+-- read is `--no-wait`: when another full read is running, it prints the saved inbox and ends at once, so pressing the
+-- key again never stacks reads. It is detached (its own session where setsid exists, else nohup) with every stream on /dev/null, so neither the
 -- exec, nor ssh, nor the end of the action waits for it or stops it. Exit: grove's, for the printed inbox; 127 with a
 -- sentence on stderr when grove is not installed. A grove without --cached reads in full, in the foreground.
 M.INBOX_SH = [[
@@ -99,9 +100,9 @@ printf '%s\n' "$out"
 case $out in
 *'"cached": true'*)
   if command -v setsid >/dev/null 2>&1; then
-    setsid grove inbox --json </dev/null >/dev/null 2>&1 &
+    setsid grove inbox --no-wait --json </dev/null >/dev/null 2>&1 &
   else
-    nohup grove inbox --json </dev/null >/dev/null 2>&1 &
+    nohup grove inbox --no-wait --json </dev/null >/dev/null 2>&1 &
   fi
   ;;
 esac

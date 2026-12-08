@@ -16,7 +16,7 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   instead when a read is running.
 - **`grove: Inbox…` in Rex opens at once**: it shows the saved inbox (`grove inbox --cached --json`), says how old it
   is in the picker's title (`saved 2m ago`), and starts a full read in the background, detached, that saves the next
-  one. `exec` now gets `grove.inbox_argv()` (`sh -c INBOX_SH sh`) instead of `grove inbox --json`; an `exec` that runs
+  one (`--no-wait`: none starts while one is running). `exec` now gets `grove.inbox_argv()` (`sh -c INBOX_SH sh`) instead of `grove inbox --json`; an `exec` that runs
   its argv behind the Home Manager `PATH`, as the guide's sketch does, needs no change. A grove before `--cached` is
   read in full, as before.
 

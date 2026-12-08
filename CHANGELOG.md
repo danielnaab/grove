@@ -25,6 +25,10 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   `? pins: tuteur status in ~/src/app did not finish in 20s (sources.timeout in grove.toml)`. When several
   repositories fail, the note names the first and counts the rest. Before, one hung tuteur held the inbox (and Rex's
   background read) forever.
+- **Ctrl-C (SIGINT), SIGTERM or SIGHUP while grove reads** kills the tools it started (each runs in a process group of
+  its own, for the timeout, so the terminal's Ctrl-C no longer reaches them) with everything they started, then grove
+  dies of the signal as before (a shell reports 130 for Ctrl-C). The dashboard restores the terminal on the same
+  signals, after the kill; `grove do` steps still get the terminal's Ctrl-C themselves.
 
 ### Changed
 

@@ -329,21 +329,19 @@ pub fn set_timeout(timeout: Duration) {
     TIMEOUT.store(timeout.as_secs().max(1), Ordering::Relaxed);
 }
 
-/// Run `cmd` with stdin closed and its output captured, in a process group of its own, for at most
+/// Run `cmd` with stdin closed and its output captured, in a process group of its own (killed if grove is told to
+/// stop: `children`), for at most
 /// `sources.timeout`. Past it, the whole group is killed (a tool's children too: `git remote-https` waiting on the
 /// network) and the run is an error that says so: `WHAT did not finish in 20s`.
 fn capture(mut cmd: Command, what: &str) -> std::result::Result<Output, String> {
     use std::io::Read;
-    use std::os::unix::process::CommandExt;
     let timeout = Duration::from_secs(TIMEOUT.load(Ordering::Relaxed));
-    let mut child = cmd
-        .stdin(Stdio::null())
+    cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .process_group(0)
-        .spawn()
-        .map_err(|e| format!("{what} could not start: {e}"))?;
-    let group = rustix::process::Pid::from_child(&child);
+        .stderr(Stdio::piped());
+    // Kept while it runs: grove kills the group if it is told to stop (`children`).
+    let (mut child, group) =
+        crate::children::spawn(&mut cmd).map_err(|e| format!("{what} could not start: {e}"))?;
     let drain = |pipe: Option<Box<dyn Read + Send>>| {
         std::thread::spawn(move || {
             let mut out = Vec::new();
@@ -360,7 +358,7 @@ fn capture(mut cmd: Command, what: &str) -> std::result::Result<Output, String> 
         let _ = done.send(child.wait());
     });
     let Ok(status) = finished.recv_timeout(timeout) else {
-        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        group.kill();
         // Reap it; the readers are left to end with the group (a child that left the group keeps them).
         let _ = finished.recv_timeout(Duration::from_secs(1));
         return Err(format!(

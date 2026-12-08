@@ -21,18 +21,19 @@ ureq = { version = "3.5", default-features = false, features = ["native-tls-no-d
 # kills only the child): safe wrappers of the system calls, already in the tree through crossterm; calling libc
 # directly would need `unsafe`.
 rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
+# On SIGINT, SIGTERM and SIGHUP: kill the tools grove started (and restore the dashboard's terminal), then die of the
+# signal (`children`). Already in the tree through crossterm (which uses it for SIGWINCH); std has no signal handling,
+# and doing it by hand would need `unsafe`.
+signal-hook = "0.3"
 # The dashboard (`grove` at a terminal), behind the default `tui` feature: a build without it is the CLI alone.
 # ratatui without its default widgets, macros or layout cache; crossterm for raw mode, the alternate screen and keys
 # (the version ratatui's crossterm backend uses, so there is one crossterm).
 ratatui = { version = "0.30", default-features = false, features = ["crossterm"], optional = true }
 crossterm = { version = "0.29", optional = true }
-# Restore the terminal on SIGTERM, SIGHUP and SIGINT, then die of the signal. Already in the tree through crossterm
-# (which uses it for SIGWINCH); std has no signal handling, and doing it by hand would need `unsafe`.
-signal-hook = { version = "0.3", optional = true }
 
 [features]
 default = ["tui"]
-tui = ["dep:ratatui", "dep:crossterm", "dep:signal-hook"]
+tui = ["dep:ratatui", "dep:crossterm"]
 
 [dev-dependencies]
 trycmd = "0.15"                                     # Markdown CLI transcripts (docs/reference/cli)

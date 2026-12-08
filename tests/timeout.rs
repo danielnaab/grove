@@ -1,21 +1,21 @@
 //! A tool that does not finish: `tuteur status` past `sources.timeout` is killed with everything it started, and the
-//! pins source is partial (exit 3), naming the repository.
+//! pins source is partial (exit 3), naming the repository. When grove is told to stop (SIGINT, SIGTERM) while it
+//! runs, grove kills it too, then dies of the signal.
 
 mod common;
 
 use common::{World, run, which};
 
-#[test]
-fn a_tuteur_status_past_the_timeout_is_killed_with_its_children_and_the_pins_are_partial() {
+/// The estate with `sources.timeout = SECONDS`, and a tuteur that hangs in ~/src/app with a child of its own (as git
+/// remote-https would be), writing both pids to the returned file; elsewhere it is the fixture's.
+fn hanging_tuteur(seconds: u32) -> (World, std::path::PathBuf) {
     let world = World::estate();
     let ws = world.home.join(".workstation");
     let toml = ws.join("grove/grove.toml");
-    let mut text = std::fs::read_to_string(&toml).unwrap();
-    text.push_str("\n[sources]\ntimeout = 1\n");
-    std::fs::write(&toml, text).unwrap();
-    world.git(&ws, &["commit", "-q", "-am", "sources.timeout = 1"]);
+    let text = std::fs::read_to_string(&toml).unwrap();
+    std::fs::write(&toml, format!("{text}\n[sources]\ntimeout = {seconds}\n")).unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "sources.timeout"]);
 
-    // tuteur hangs in ~/src/app, with a child of its own (as git remote-https would be); elsewhere it is the fixture's.
     let pids = world.root.join("pids");
     std::fs::remove_file(world.bin.join("tuteur")).unwrap();
     world.stub(
@@ -27,7 +27,27 @@ fn a_tuteur_status_past_the_timeout_is_killed_with_its_children_and_the_pins_are
             stub = world.root.join("stubs/tuteur").display(),
         ),
     );
+    (world, pids)
+}
 
+/// Every process the stub started is gone (or a zombie no one has reaped yet).
+fn all_gone(pids: &std::path::Path) {
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    let pids = std::fs::read_to_string(pids).unwrap();
+    assert_ne!(pids.trim(), "");
+    for pid in pids.split_whitespace() {
+        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
+        let state = stat.rsplit(')').next().unwrap_or("").trim_start().chars().next();
+        assert!(
+            stat.is_empty() || state == Some('Z'),
+            "process {pid} is still running: {stat}"
+        );
+    }
+}
+
+#[test]
+fn a_tuteur_status_past_the_timeout_is_killed_with_its_children_and_the_pins_are_partial() {
+    let (world, pids) = hanging_tuteur(1);
     let started = std::time::Instant::now();
     let out = run(world.grove(&["inbox", "--json"]));
     assert!(
@@ -53,16 +73,44 @@ fn a_tuteur_status_past_the_timeout_is_killed_with_its_children_and_the_pins_are
         human.stdout
     );
 
-    // Every process the stub started is gone.
-    std::thread::sleep(std::time::Duration::from_millis(300));
-    let pids = std::fs::read_to_string(&pids).unwrap();
-    assert_ne!(pids.trim(), "");
-    for pid in pids.split_whitespace() {
-        let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap_or_default();
-        let state = stat.rsplit(')').next().unwrap_or("").trim_start().chars().next();
-        assert!(
-            stat.is_empty() || state == Some('Z'),
-            "process {pid} is still running: {stat}"
-        );
+    all_gone(&pids);
+}
+
+/// grove is sent `signal` while tuteur hangs: it kills tuteur's group and dies of the signal, at once.
+fn stopped_by(signal: rustix::process::Signal, number: i32) {
+    use std::os::unix::process::ExitStatusExt;
+    let (world, pids) = hanging_tuteur(60);
+    let mut grove = world
+        .grove(&["inbox", "--json"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let started = std::time::Instant::now();
+    while std::fs::read_to_string(&pids).unwrap_or_default().lines().count() < 2 {
+        assert!(started.elapsed().as_secs() < 30, "tuteur never started");
+        std::thread::sleep(std::time::Duration::from_millis(50));
     }
+    let pid = rustix::process::Pid::from_child(&grove);
+    rustix::process::kill_process(pid, signal).unwrap();
+    let sent = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = grove.try_wait().unwrap() {
+            break status;
+        }
+        assert!(sent.elapsed().as_secs() < 5, "grove did not stop");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    assert_eq!(status.signal(), Some(number), "{status:?}");
+    all_gone(&pids);
+}
+
+#[test]
+fn sigint_kills_the_running_tools_and_grove_dies_of_it() {
+    stopped_by(rustix::process::Signal::INT, 2);
+}
+
+#[test]
+fn sigterm_kills_the_running_tools_and_grove_dies_of_it() {
+    stopped_by(rustix::process::Signal::TERM, 15);
 }

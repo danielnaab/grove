@@ -17,6 +17,13 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   its argv behind the Home Manager `PATH`, as the guide's sketch does, needs no change. A grove before `--cached` is
   read in full, as before.
 
+### Changed
+
+- **`grove inbox` reads its sources at once** (git; the pins; pot's runs, then landing plans and releases; host
+  reports, then hosts and `pot doctor`; the forges), on scoped threads, instead of one after another. The output is
+  the same; on platform-vm a full read went from about 4.4 s to about 3.4 s (median of five), now bounded by
+  `tuteur status` (run 8 repositories at a time, as before).
+
 ### Fixed
 
 - `grove: Inbox…` on a Rex server without prompts (before 18 Nov 2026, API revision 7 and older; Rex for Mac before

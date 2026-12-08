@@ -651,22 +651,47 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
 
 /// `collect`, reading the forges as `forge` says: the dashboard reads the cache alone (`Mode::Cached`) and
 /// refreshes it on a thread of its own (`forge::refresh`).
+///
+/// The sources are read at once, on scoped threads, each chain in the order its reads depend on: git; the pins
+/// (tuteur per repository, 8 at a time); pot's runs, then the landing plans and the releases, which need both; the
+/// host reports, then the hosts and `pot doctor`; the forges. Their drafts are put together in one fixed order, so
+/// the result does not depend on which finishes first.
 pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mode) -> Result<Inbox> {
-    let (mut drafts, git, folds) = git::items(ctx, setup);
-    let sources = crate::sources::Sources::load();
-    let (run_drafts, pot) = runs::items(ctx, setup, &sources);
+    let (git_read, pins_read, pot_read, hosts_read, forge_read) = std::thread::scope(|scope| {
+        let git = scope.spawn(|| git::items(ctx, setup));
+        let pins = scope.spawn(|| pins::items(ctx, setup));
+        let pot = scope.spawn(|| {
+            let sources = crate::sources::Sources::load();
+            let (run_drafts, pot) = runs::items(ctx, setup, &sources);
+            let (plans, landing) = plans::load(ctx, setup);
+            let plan_drafts = plans::items(ctx, &plans);
+            let release_drafts = release::items(ctx, setup, &sources, &plans);
+            (run_drafts, pot, plan_drafts, landing, release_drafts)
+        });
+        let hosts = scope.spawn(|| {
+            let reports = crate::hosts::reports(ctx);
+            (hosts::items(ctx, setup, &reports), doctor::items(ctx, &reports))
+        });
+        let forge = scope.spawn(|| forge::items(ctx, setup, forge));
+        (
+            git.join().expect("the git reader does not panic"),
+            pins.join().expect("the pins reader does not panic"),
+            pot.join().expect("the pot reader does not panic"),
+            hosts.join().expect("the hosts reader does not panic"),
+            forge.join().expect("the forge reader does not panic"),
+        )
+    });
+    let (mut drafts, git, folds) = git_read;
+    let (run_drafts, pot, plan_drafts, landing, release_drafts) = pot_read;
+    let ((host_drafts, hosts), (doctor_drafts, doctor)) = hosts_read;
+    let (forge_drafts, forge, forge_at) = forge_read;
     drafts.extend(run_drafts);
-    let (pin_drafts, tuteur) = pins::items(ctx, setup)?;
+    let (pin_drafts, tuteur) = pins_read?;
     drafts.extend(pin_drafts);
-    let reports = crate::hosts::reports(ctx);
-    let (host_drafts, hosts) = hosts::items(ctx, setup, &reports);
     drafts.extend(host_drafts);
-    let (doctor_drafts, doctor) = doctor::items(ctx, &reports);
     drafts.extend(doctor_drafts);
-    let (plans, landing) = plans::load(ctx, setup);
-    drafts.extend(plans::items(ctx, &plans));
-    drafts.extend(release::items(ctx, setup, &sources, &plans)?);
-    let (forge_drafts, forge, forge_at) = forge::items(ctx, setup, forge);
+    drafts.extend(plan_drafts);
+    drafts.extend(release_drafts?);
     drafts.extend(forge_drafts);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();

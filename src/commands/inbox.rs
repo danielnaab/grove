@@ -69,8 +69,8 @@ pub enum Read {
 }
 
 /// The inbox, saved or read as `how` says. A full read holds grove's inbox lock (`inbox::saved::Lock`) while it reads
-/// and saves, so two never run at once: a second waits for the first (`Full`, and `Cached` with nothing saved, which
-/// then prints what the first saved), or prints the saved inbox instead (`NoWait`).
+/// and saves, so two never run at once: a second waits for the first (`Full`; `Cached` and `NoWait` with nothing saved,
+/// which then print what the first saved), or prints the saved inbox instead (`NoWait`).
 fn obtain(ctx: &Context, setup: &mut Option<Setup>, how: Read) -> Result<Inbox> {
     use inbox::saved::{self, Lock};
     // Inside a pot run grove reads no forge cache, and the saved inbox holds forge facts; what it reads there (every
@@ -91,8 +91,10 @@ fn obtain(ctx: &Context, setup: &mut Option<Setup>, how: Read) -> Result<Inbox> 
             if let Some(saved) = saved_if(how == Read::NoWait) {
                 return Ok(saved);
             }
+            // Nothing saved yet: wait for the running read. `--cached` and `--no-wait` then print what it saved;
+            // a plain `grove inbox` reads in full itself.
             let lock = Lock::take(ctx);
-            if let Some(saved) = saved_if(how == Read::Cached) {
+            if let Some(saved) = saved_if(how != Read::Full) {
                 return Ok(saved);
             }
             lock

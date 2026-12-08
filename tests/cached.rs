@@ -281,3 +281,25 @@ fn inside_a_pot_run_the_saved_inbox_is_neither_printed_nor_written() {
         );
     }
 }
+
+#[test]
+fn no_wait_with_nothing_saved_waits_for_the_running_read_and_prints_what_it_saved() {
+    // Nothing to print instead of waiting: it waits, then prints what that read saved rather than read again.
+    let world = World::estate();
+    run(world.grove(&["inbox", "--json"]));
+    let saved = saved(&world);
+    let aside = world.root.join("inbox.json.aside");
+    std::fs::rename(&saved, &aside).unwrap();
+
+    let lock = hold_lock(&world);
+    let mut child = spawn(&world, &["inbox", "--no-wait", "--json"]);
+    assert!(still_waiting(&mut child), "it did not wait for the lock");
+    std::fs::rename(&aside, &saved).unwrap();
+    drop(lock);
+    let (code, json) = finish(child);
+    assert_eq!(code, 10);
+    assert_eq!(
+        json["cached"], true,
+        "it printed what the read it waited for saved"
+    );
+}

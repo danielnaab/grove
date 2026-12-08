@@ -6,9 +6,13 @@
 --
 -- Guide: docs/guides/rex.md in grove's repository. Two actions, in the palette under "grove":
 --
---   grove_inbox      "grove: Inbox…"   runs `grove inbox --json`, shows its items in rex.ui.pick (grove's order:
---                                      what needs you, then housekeeping), and opens the chosen one in a floating
+--   grove_inbox      "grove: Inbox…"   prints grove's saved inbox (`grove inbox --cached --json`, no source read),
+--                                      starts a full read in the background that saves the next one, shows the
+--                                      items in rex.ui.pick (grove's order: what needs you, then housekeeping; the
+--                                      title says how old the list is), and opens the chosen one in a floating
 --                                      layer: `grove do ID --rev REV`, or `grove show ID` when it cannot run here.
+--                                      A stale list cannot run a changed item: `grove do` reads it again and refuses
+--                                      one that ended or whose rev changed.
 --   grove_dashboard  "grove: Dashboard" bare `grove` (the dashboard) in a floating layer.
 --
 -- Ground rules (the Rex modules design, 2026-12-06): an action opens a block on the session's host instead of acting
@@ -25,7 +29,8 @@
 
 local M = { VERSION = 1 }
 
--- Seconds `grove inbox --json` may take (an action has 30 s outside its prompts; the inbox takes a few).
+-- Seconds reading the inbox may take (an action has 30 s outside its prompts). The saved inbox prints in
+-- milliseconds; a full read, when nothing is saved yet, takes a few seconds.
 M.INBOX_TIMEOUT = 20
 -- The layer's place in its window: x, y, width, height as fractions, as the `axel` launcher uses.
 M.BOUNDS = { 0.15, 0.10, 0.70, 0.80 }
@@ -76,6 +81,37 @@ if [ "$when" = always ] || [ "$rc" -ne 0 ]; then
 fi
 exit "$rc"
 ]]
+
+-- Run through HOST_SH as `sh -c INBOX_SH sh`: print grove's saved inbox (`--cached` reads no source, or reads in full
+-- when nothing is saved), then, when what it printed was the saved one, start a full read that saves the next. That
+-- read is detached (its own session where setsid exists, else nohup) with every stream on /dev/null, so neither the
+-- exec, nor ssh, nor the end of the action waits for it or stops it. Exit: grove's, for the printed inbox; 127 with a
+-- sentence on stderr when grove is not installed. A grove without --cached reads in full, in the foreground.
+M.INBOX_SH = [[
+command -v grove >/dev/null 2>&1 || {
+  echo "grove is not installed on $(uname -n) (/etc/profiles/per-user/${USER:-$(id -un)}/bin, ~/.nix-profile/bin)" >&2
+  exit 127; }
+# A grove before --cached (0.7.4 and older) reads in full, as it always did.
+grove inbox --help 2>/dev/null | grep -q -e --cached || exec grove inbox --json
+out=$(grove inbox --cached --json)
+rc=$?
+printf '%s\n' "$out"
+case $out in
+*'"cached": true'*)
+  if command -v setsid >/dev/null 2>&1; then
+    setsid grove inbox --json </dev/null >/dev/null 2>&1 &
+  else
+    nohup grove inbox --json </dev/null >/dev/null 2>&1 &
+  fi
+  ;;
+esac
+exit "$rc"
+]]
+
+-- The argv grove_inbox gives exec: INBOX_SH by `sh` (exec puts it behind HOST_SH, which sets PATH).
+function M.inbox_argv()
+  return { "sh", "-c", M.INBOX_SH, "sh" }
+end
 
 -- Quote one word for a POSIX shell, for an exec that goes through ssh.
 function M.shq(s)
@@ -198,13 +234,47 @@ function M.pick_items(doc)
   return rows, by_id
 end
 
--- The picker's title: grove's host, its own count of what needs you, and the sources it could not read (exit 3).
-function M.pick_title(doc)
+-- Seconds since the Unix epoch of a time as grove writes it (`2026-12-07T10:00:00Z`, UTC), or nil.
+function M.parse_time(s)
+  if type(s) ~= "string" then return nil end
+  local y, mo, d, h, mi, se = s:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)T(%d%d):(%d%d):(%d%d)Z$")
+  if y == nil then return nil end
+  y, mo, d = tonumber(y), tonumber(mo), tonumber(d)
+  -- Days from 1970-01-01 to the date (Howard Hinnant's days_from_civil), without os.time's local time zone.
+  if mo <= 2 then y = y - 1 end
+  local era = math.floor(y / 400)
+  local yoe = y - era * 400
+  local mp = (mo + 9) % 12
+  local doy = math.floor((153 * mp + 2) / 5) + d - 1
+  local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
+  local days = era * 146097 + doe - 719468
+  return days * 86400 + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(se)
+end
+
+-- How long ago `observed_at` was at `now` (seconds since the epoch), as grove says it: `12s ago`, `5m ago`, `3h ago`,
+-- `2d ago`; nil when observed_at is not a time.
+function M.age(observed_at, now)
+  local t = M.parse_time(observed_at)
+  if t == nil or type(now) ~= "number" then return nil end
+  local secs = math.max(0, math.floor(now - t))
+  if secs < 60 then return secs .. "s ago" end
+  if secs < 3600 then return math.floor(secs / 60) .. "m ago" end
+  if secs < 86400 then return math.floor(secs / 3600) .. "h ago" end
+  return math.floor(secs / 86400) .. "d ago"
+end
+
+-- The picker's title: grove's host, its own count of what needs you, how old a saved inbox is (`saved 5m ago`, at
+-- `now`, seconds since the epoch), and the sources it could not read (exit 3).
+function M.pick_title(doc, now)
   local s = type(doc.summary) == "table" and doc.summary or {}
   local title = "grove inbox"
   if type(doc.host) == "string" then title = title .. " · " .. doc.host end
   if type(s.needs_you) == "number" then
     title = title .. " · " .. s.needs_you .. " need" .. (s.needs_you == 1 and "s" or "") .. " you"
+  end
+  if doc.cached == true then
+    local age = M.age(doc.observed_at, now)
+    if age ~= nil then title = title .. " · saved " .. age end
   end
   local failed = {}
   for name, src in pairs(type(doc.sources) == "table" and doc.sources or {}) do
@@ -258,9 +328,10 @@ local function open_layer(ctx, label, args, when)
   return rex.session.new_layer(M.layer_spec(ctx.session_id, label, args, when))
 end
 
--- Read the inbox with `exec` and return the decoded document; raise a sentence for the person otherwise.
+-- Read the saved inbox with `exec` (M.inbox_argv, which also starts a full read in the background) and return the
+-- decoded document; raise a sentence for the person otherwise.
 function M.read_inbox(ctx, exec)
-  local r, err = (exec or M.default_exec)(ctx, { "grove", "inbox", "--json" }, M.INBOX_TIMEOUT)
+  local r, err = (exec or M.default_exec)(ctx, M.inbox_argv(), M.INBOX_TIMEOUT)
   if r == nil then
     error("grove: " .. tostring(err), 0)
   end
@@ -271,7 +342,8 @@ function M.read_inbox(ctx, exec)
   return doc
 end
 
--- Register the actions. opts.exec(ctx, argv, timeout) runs argv (`grove inbox --json`) and returns a result shaped like
+-- Register the actions. opts.exec(ctx, argv, timeout) runs argv (a tool and its arguments: M.inbox_argv(), `sh -c
+-- INBOX_SH sh`) on the session's host with the Home Manager profiles on PATH, and returns a result shaped like
 -- rex.exec's (ok, code, stdout, stderr, timed_out), or nil and a message; default M.default_exec.
 function M.setup(opts)
   opts = opts or {}
@@ -290,7 +362,7 @@ function M.setup(opts)
       end
       local doc = M.read_inbox(ctx, exec)
       local rows, by_id = M.pick_items(doc)
-      local id, why = rex.ui.pick { title = M.pick_title(doc), placeholder = "Filter items", items = rows }
+      local id, why = rex.ui.pick { title = M.pick_title(doc, os.time()), placeholder = "Filter items", items = rows }
       if id == nil then
         if why ~= nil and why ~= "cancelled" and why ~= "timeout" then
           error("grove: the picker could not open (" .. tostring(why) .. ")", 0)

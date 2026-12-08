@@ -34,6 +34,7 @@ pub struct Setup {
 impl Setup {
     pub fn load(ctx: &Context) -> Result<Setup> {
         let config = Config::load(&ctx.home)?;
+        crate::sources::set_timeout(config.tool_timeout);
         let repos = discover::discover(ctx, &config)?;
         let groups = Memberships::new(ctx, &config, &repos);
         Ok(Setup {

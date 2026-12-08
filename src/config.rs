@@ -9,7 +9,8 @@
 //!   and `{version}` filled in; Decision 3 of the inbox note) and `[release] plans = "DIR"` (where landing plans
 //!   live, in a checkout; Decision 5), and `[forges.NAME]` (a forge grove reads, read only: `kind`, `url`, `hosts`,
 //!   `owners`, `skip`, `credential`; forge note §5 and §6), and `[theme]` (the dashboard's colors by role: `ROLE`
-//!   and `class.CLASS` = a paint, `theme` module; inbox note §15). Unknown keys are errors that name the key and its
+//!   and `class.CLASS` = a paint, `theme` module; inbox note §15), and `[sources] timeout` (seconds one run of a
+//!   tool grove reads may take, default 20). Unknown keys are errors that name the key and its
 //!   line.
 //! - Every value keeps its line, so `config check` can say which file and line set it.
 //! - Order: TOML syntax, then the secret scan (`secrets`), then the schema. A secret is reported even inside an
@@ -29,6 +30,8 @@ use crate::git;
 use crate::theme::Theme;
 
 pub const DEFAULT_SCAN: &[&str] = &["~/src/*", "~/src/worktrees/*/*"];
+/// `sources.timeout` when grove.toml does not set it.
+pub const DEFAULT_TOOL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
 const DERIVED_GROUPS: &[&str] = &["behind", "dirty", "unpushed"];
 /// Where grove.toml lives inside the config repository.
 pub const REPO_PATH: &str = "grove/grove.toml";
@@ -144,6 +147,8 @@ pub struct Config {
     pub forges: Vec<ForgeConfig>,
     /// `theme`: the dashboard's colors, the defaults with what `[theme]` sets on top.
     pub theme: Theme,
+    /// `sources.timeout`: how long one run of a tool grove reads (tuteur, graft, pot) may take.
+    pub tool_timeout: std::time::Duration,
     /// Every value, in file order, for `config check`.
     pub entries: Vec<Entry>,
 }
@@ -207,6 +212,7 @@ impl Config {
             plans: None,
             forges: Vec::new(),
             theme: Theme::default(),
+            tool_timeout: DEFAULT_TOOL_TIMEOUT,
             entries: Vec::new(),
         }
     }
@@ -453,12 +459,14 @@ impl Schema<'_> {
                 "release" => self.release(value),
                 "forges" => self.forges(value),
                 "theme" => self.theme(value),
+                "sources" => self.sources(value),
                 other => self.unknown(
                     &key.span(),
                     "",
                     other,
                     &[
                         "version", "discover", "tags", "hosts", "aliases", "release", "forges", "theme",
+                        "sources",
                     ],
                 ),
             }
@@ -683,6 +691,33 @@ impl Schema<'_> {
         }
     }
 
+    /// `sources`: `timeout = SECONDS`, how long one run of a tool grove reads may take (1 to 600).
+    fn sources(&mut self, value: &Spanned<DeValue<'_>>) {
+        let Some(table) = self.table(value, "sources") else {
+            return;
+        };
+        for (key, value) in in_order(table) {
+            let line = self.line(&key.span());
+            if key.get_ref() != "timeout" {
+                self.unknown(&key.span(), "sources", key.get_ref(), &["timeout"]);
+                continue;
+            }
+            let seconds = match value.get_ref() {
+                DeValue::Integer(i) => i.as_str().parse::<u64>().ok().filter(|n| (1..=600).contains(n)),
+                _ => None,
+            };
+            let Some(seconds) = seconds else {
+                self.problem(
+                    &value.span(),
+                    "sources.timeout must be a number of seconds from 1 to 600".into(),
+                );
+                continue;
+            };
+            self.entry("sources.timeout".into(), json!(seconds), line);
+            self.config.tool_timeout = std::time::Duration::from_secs(seconds);
+        }
+    }
+
     /// `theme`: `ROLE = "PAINT"` and `class.CLASS = "PAINT"` (`theme` module).
     fn theme(&mut self, value: &Spanned<DeValue<'_>>) {
         let Some(table) = self.table(value, "theme") else {
@@ -858,6 +893,31 @@ mod tests {
         assert_eq!(
             err.message,
             "t.toml:3: unknown key hosts.h.prodution (did you mean hosts.h.production?)"
+        );
+    }
+
+    #[test]
+    fn sources_timeout() {
+        assert_eq!(check("version = 1\n").unwrap().tool_timeout, DEFAULT_TOOL_TIMEOUT);
+        let config = check("version = 1\n[sources]\ntimeout = 45\n").unwrap();
+        assert_eq!(config.tool_timeout, std::time::Duration::from_secs(45));
+        assert!(
+            config
+                .entries
+                .iter()
+                .any(|e| e.key == "sources.timeout" && e.line == 3)
+        );
+        for bad in ["0", "601", "\"20s\"", "1.5"] {
+            let err = check(&format!("version = 1\n[sources]\ntimeout = {bad}\n")).unwrap_err();
+            assert_eq!(
+                err.message, "t.toml:3: sources.timeout must be a number of seconds from 1 to 600",
+                "{bad}"
+            );
+        }
+        let err = check("version = 1\n[sources]\ntimout = 5\n").unwrap_err();
+        assert_eq!(
+            err.message,
+            "t.toml:3: unknown key sources.timout (did you mean sources.timeout?)"
         );
     }
 

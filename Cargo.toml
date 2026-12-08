@@ -17,9 +17,10 @@ sha2 = "0.10"                                       # SHA-256 for inbox item ids
 # Blocking HTTP for forge reads (GET only), TLS by the platform: no async runtime, and nothing outside deny.toml's
 # licenses (forge note §13, decision 7).
 ureq = { version = "3.5", default-features = false, features = ["native-tls-no-default"] }
-# flock for grove inbox's lock (std's File::lock needs Rust 1.89): a safe wrapper of the system call, already in the
-# tree through crossterm; std has none at 1.85, and calling libc directly would need `unsafe`.
-rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
+# flock for grove inbox's lock (std's File::lock needs Rust 1.89), and killing a timed-out tool's process group (std
+# kills only the child): safe wrappers of the system calls, already in the tree through crossterm; calling libc
+# directly would need `unsafe`.
+rustix = { version = "1.1", default-features = false, features = ["std", "fs", "process"] }
 # The dashboard (`grove` at a terminal), behind the default `tui` feature: a build without it is the CLI alone.
 # ratatui without its default widgets, macros or layout cache; crossterm for raw mode, the alternate screen and keys
 # (the version ratatui's crossterm backend uses, so there is one crossterm).

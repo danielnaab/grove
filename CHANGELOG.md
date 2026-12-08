@@ -16,9 +16,15 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   instead when a read is running.
 - **`grove: Inbox…` in Rex opens at once**: it shows the saved inbox (`grove inbox --cached --json`), says how old it
   is in the picker's title (`saved 2m ago`), and starts a full read in the background, detached, that saves the next
-  one (`--no-wait`: none starts while one is running). `exec` now gets `grove.inbox_argv()` (`sh -c INBOX_SH sh`) instead of `grove inbox --json`; an `exec` that runs
-  its argv behind the Home Manager `PATH`, as the guide's sketch does, needs no change. A grove before `--cached` is
-  read in full, as before.
+  one (`--no-wait`: none starts while one is running). `exec` now gets `grove.inbox_argv()` (`sh -c INBOX_SH sh`)
+  instead of `grove inbox --json`; an `exec` that runs its argv behind the Home Manager `PATH`, as the guide's sketch
+  does, needs no change. A grove before `--cached` is read in full, as before.
+- **`[sources] timeout`** in grove.toml (seconds, default 20): one run of `tuteur status`, `tuteur release
+  verify`/`check`, `pot runs` or `pot doctor` that takes longer is killed with everything it started (its process
+  group, so a `git remote-https` waiting on the network goes too), and its source is partial (exit 3):
+  `? pins: tuteur status in ~/src/app did not finish in 20s (sources.timeout in grove.toml)`. When several
+  repositories fail, the note names the first and counts the rest. Before, one hung tuteur held the inbox (and Rex's
+  background read) forever.
 
 ### Changed
 

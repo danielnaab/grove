@@ -5,6 +5,8 @@ sources:
   - grove inbox note (docs/concepts/inbox.md), Decisions 3 and 5 (Daniel, 2026-12-01): release.prepare, release.plans
   - "G2.1 UX pass, slice 3: color by role, [theme], NO_COLOR (Daniel, 2026-12-01; docs/concepts/inbox.md §15)"
   - "Gruvbox values: the palette header of ~/.workstation/modules/shell-enhancements.nix"
+  - "sources.timeout: a tuteur status hung for minutes on platform-vm (2026-12-07, git remote-https to github);
+    Daniel asked for a per-call timeout that kills the process group"
 ---
 
 # grove.toml
@@ -29,6 +31,7 @@ from the working tree. Unknown keys are errors.
 | `forges.NAME.owners` | list of owners, required | only repositories of these owners are read; no wildcard. Review requests in other owners' repositories are dropped |
 | `forges.NAME.skip` | list of addresses | repositories never read: `@tag`, a name, or `owner/name` |
 | `theme.ROLE`, `theme.class.CLASS` | string (a paint) | the dashboard's colors, by role: see [Theme](#theme) |
+| `sources.timeout` | integer, 1 to 600 | seconds one run of a tool grove reads may take: `tuteur status` (or `graft status`), `tuteur release verify` and `release check`, `pot runs`, `pot doctor`. Default `20`. Past it, grove kills the run with everything it started (its process group: a `git remote-https` waiting on the network too), and the source is `failed` with `TOOL did not finish in Ns`, so the command exits 3 (partial). git, the forge client (its own timeouts) and the steps `grove do` runs are not bound by it |
 | `forges.NAME.credential` | list of strings (an argv) | the command that prints a **read** credential, run without a shell (`~` expanded), stdin closed, 10 seconds, once per refresh: `["gh", "auth", "token"]`, `["cat", "~/.config/grove-forge/forgejo"]`. Its first line is held in memory and sent only in the `Authorization` header to the forge's API over HTTPS; it is never printed, logged or cached. Without it, or when the program is not installed, forge facts are unknown and the exit code stays 0. The key is not `token_command`: the secret scan rejects any key whose name contains `token` |
 
 A forge grove reads, as committed (the credential is a command, never a value):

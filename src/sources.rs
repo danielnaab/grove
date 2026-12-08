@@ -27,7 +27,9 @@ pub mod release_check;
 mod tuteur;
 
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
@@ -159,10 +161,12 @@ impl Sources {
         if self.pins.is_none() {
             return State::Absent(NO_PINS_TOOL.into());
         }
-        facts
-            .into_iter()
-            .find_map(|p| p.value.as_ref().err())
-            .map_or(State::Ok, |reason| State::Failed(reason.clone()))
+        let failed: Vec<&String> = facts.into_iter().filter_map(|p| p.value.as_ref().err()).collect();
+        match failed.as_slice() {
+            [] => State::Ok,
+            [one] => State::Failed((*one).clone()),
+            [first, rest @ ..] => State::Failed(format!("{first} (and {} more)", rest.len())),
+        }
     }
 
     /// A provider's release `tag` at `commit`, as `tuteur release verify -C CHECKOUT --json TAG` checks it. tuteur
@@ -317,6 +321,61 @@ pub fn doctor(ctx: &Context) -> (HostPot, State) {
     }
 }
 
+/// Seconds one run of a tool may take (`sources.timeout`); `Setup::load` sets it from the config.
+static TIMEOUT: AtomicU64 = AtomicU64::new(crate::config::DEFAULT_TOOL_TIMEOUT.as_secs());
+
+/// How long one run of a tool may take from now on (`sources.timeout`).
+pub fn set_timeout(timeout: Duration) {
+    TIMEOUT.store(timeout.as_secs().max(1), Ordering::Relaxed);
+}
+
+/// Run `cmd` with stdin closed and its output captured, in a process group of its own, for at most
+/// `sources.timeout`. Past it, the whole group is killed (a tool's children too: `git remote-https` waiting on the
+/// network) and the run is an error that says so: `WHAT did not finish in 20s`.
+fn capture(mut cmd: Command, what: &str) -> std::result::Result<Output, String> {
+    use std::io::Read;
+    use std::os::unix::process::CommandExt;
+    let timeout = Duration::from_secs(TIMEOUT.load(Ordering::Relaxed));
+    let mut child = cmd
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .process_group(0)
+        .spawn()
+        .map_err(|e| format!("{what} could not start: {e}"))?;
+    let group = rustix::process::Pid::from_child(&child);
+    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+        std::thread::spawn(move || {
+            let mut out = Vec::new();
+            if let Some(mut pipe) = pipe {
+                let _ = pipe.read_to_end(&mut out);
+            }
+            out
+        })
+    };
+    let stdout = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let stderr = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
+    let (done, finished) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = done.send(child.wait());
+    });
+    let Ok(status) = finished.recv_timeout(timeout) else {
+        let _ = rustix::process::kill_process_group(group, rustix::process::Signal::KILL);
+        // Reap it; the readers are left to end with the group (a child that left the group keeps them).
+        let _ = finished.recv_timeout(Duration::from_secs(1));
+        return Err(format!(
+            "{what} did not finish in {}s (sources.timeout in grove.toml)",
+            timeout.as_secs()
+        ));
+    };
+    let status = status.map_err(|e| format!("{what} could not be waited for: {e}"))?;
+    Ok(Output {
+        status,
+        stdout: stdout.join().unwrap_or_default(),
+        stderr: stderr.join().unwrap_or_default(),
+    })
+}
+
 /// Run a tool for a document it prints whatever its exit code: its stdout, and its first stderr line (for the
 /// reason, when stdout is empty).
 fn output_of(
@@ -325,16 +384,14 @@ fn output_of(
     cwd: Option<&Path>,
 ) -> std::result::Result<(Vec<u8>, String), String> {
     let mut cmd = Command::new(program);
-    cmd.args(args).stdin(Stdio::null());
+    cmd.args(args);
     if let Some(dir) = cwd {
         cmd.current_dir(dir);
     }
     let name = program
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let out = cmd
-        .output()
-        .map_err(|e| format!("{name} {} could not start: {e}", args[0]))?;
+    let out = capture(cmd, &format!("{name} {}", args[0]))?;
     let stderr = String::from_utf8_lossy(&out.stderr);
     let first = stderr
         .lines()
@@ -345,11 +402,9 @@ fn output_of(
 
 /// Run a tool and return its stdout, or why it failed.
 fn run(program: &Path, args: &[&str], what: &str) -> std::result::Result<Vec<u8>, String> {
-    let out = Command::new(program)
-        .args(args)
-        .stdin(Stdio::null())
-        .output()
-        .map_err(|e| format!("{what} could not start: {e}"))?;
+    let mut cmd = Command::new(program);
+    cmd.args(args);
+    let out = capture(cmd, what)?;
     if out.status.success() {
         return Ok(out.stdout);
     }

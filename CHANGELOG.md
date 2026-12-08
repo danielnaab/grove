@@ -20,7 +20,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   instead of `grove inbox --json`; an `exec` that runs its argv behind the Home Manager `PATH`, as the guide's sketch
   does, needs no change. A grove before `--cached` is read in full, as before.
 - **`[sources] timeout`** in grove.toml (seconds, default 20): one run of `tuteur status`, `tuteur release
-  verify`/`check`, `pot runs` or `pot doctor` that takes longer is killed with everything it started (its process
+  verify`/`check`, `pot runs` or `pot doctor` that takes longer (until its output closes, so a child that keeps
+  it open counts) is killed with everything it started (its process
   group, so a `git remote-https` waiting on the network goes too), and its source is partial (exit 3):
   `? pins: tuteur status in ~/src/app did not finish in 20s (sources.timeout in grove.toml)`. When several
   repositories fail, the note names the first and counts the rest. Before, one hung tuteur held the inbox (and Rex's

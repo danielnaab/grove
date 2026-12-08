@@ -38,7 +38,8 @@ pub fn spawn(cmd: &mut std::process::Command) -> std::io::Result<(std::process::
     Ok((child, Group(id)))
 }
 
-/// A process group grove started; dropping it stops keeping it (once the run is over).
+/// A process group grove started; dropping it stops keeping it. Drop it before reaping the group's leader: once the
+/// leader is reaped its pid, which is the group's id, may be given to another process.
 #[derive(Debug)]
 pub struct Group(i32);
 

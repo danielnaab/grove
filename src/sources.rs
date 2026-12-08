@@ -330,47 +330,97 @@ pub fn set_timeout(timeout: Duration) {
 }
 
 /// Run `cmd` with stdin closed and its output captured, in a process group of its own (killed if grove is told to
-/// stop: `children`), for at most
-/// `sources.timeout`. Past it, the whole group is killed (a tool's children too: `git remote-https` waiting on the
-/// network) and the run is an error that says so: `WHAT did not finish in 20s`.
+/// stop: `children`), for at most `sources.timeout`, its output included. Past it, the whole group is killed (a tool's
+/// children too: `git remote-https` waiting on the network, or one that keeps the tool's output open after the tool
+/// ends) and the run is an error that says so: `WHAT did not finish in 20s`.
+///
+/// The tool is not reaped until its group is no longer kept: until then its pid, and so its group's id, cannot be
+/// given to another process, so neither the timeout's kill nor a signal's can reach a group that is not the tool's.
 fn capture(mut cmd: Command, what: &str) -> std::result::Result<Output, String> {
     use std::io::Read;
+    use std::sync::mpsc::RecvTimeoutError;
+    enum Event {
+        Exited(std::io::Result<()>),
+        Stdout(Vec<u8>),
+        Stderr(Vec<u8>),
+    }
     let timeout = Duration::from_secs(TIMEOUT.load(Ordering::Relaxed));
+    let deadline = std::time::Instant::now() + timeout;
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     // Kept while it runs: grove kills the group if it is told to stop (`children`).
     let (mut child, group) =
         crate::children::spawn(&mut cmd).map_err(|e| format!("{what} could not start: {e}"))?;
-    let drain = |pipe: Option<Box<dyn Read + Send>>| {
+    let (send, events) = std::sync::mpsc::channel();
+    let drain = |pipe: Option<Box<dyn Read + Send>>, event: fn(Vec<u8>) -> Event| {
+        let send = send.clone();
         std::thread::spawn(move || {
             let mut out = Vec::new();
             if let Some(mut pipe) = pipe {
                 let _ = pipe.read_to_end(&mut out);
             }
-            out
-        })
+            let _ = send.send(event(out));
+        });
     };
-    let stdout = drain(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let stderr = drain(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let (done, finished) = std::sync::mpsc::channel();
+    drain(
+        child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        Event::Stdout,
+    );
+    drain(
+        child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>),
+        Event::Stderr,
+    );
+    let pid = rustix::process::Pid::from_child(&child);
     std::thread::spawn(move || {
-        let _ = done.send(child.wait());
+        use rustix::process::{WaitIdOptions, waitid};
+        // Wait for it to end, but leave it a zombie (NOWAIT): `child.wait()` reaps it below.
+        let exited = loop {
+            match waitid(
+                rustix::process::WaitId::Pid(pid),
+                WaitIdOptions::EXITED | WaitIdOptions::NOWAIT,
+            ) {
+                Err(e) if e == rustix::io::Errno::INTR => {}
+                other => break other.map(|_| ()).map_err(std::io::Error::from),
+            }
+        };
+        let _ = send.send(Event::Exited(exited));
     });
-    let Ok(status) = finished.recv_timeout(timeout) else {
-        group.kill();
-        // Reap it; the readers are left to end with the group (a child that left the group keeps them).
-        let _ = finished.recv_timeout(Duration::from_secs(1));
-        return Err(format!(
-            "{what} did not finish in {}s (sources.timeout in grove.toml)",
-            timeout.as_secs()
-        ));
+    let (mut exited, mut stdout, mut stderr) = (None, None, None);
+    let failed = loop {
+        if exited.is_some() && stdout.is_some() && stderr.is_some() {
+            break None;
+        }
+        let left = deadline.saturating_duration_since(std::time::Instant::now());
+        match events.recv_timeout(left) {
+            Ok(Event::Exited(Ok(()))) => exited = Some(()),
+            Ok(Event::Exited(Err(e))) => break Some(format!("{what} could not be waited for: {e}")),
+            Ok(Event::Stdout(out)) => stdout = Some(out),
+            Ok(Event::Stderr(out)) => stderr = Some(out),
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                break Some(format!(
+                    "{what} did not finish in {}s (sources.timeout in grove.toml)",
+                    timeout.as_secs()
+                ));
+            }
+        }
     };
-    let status = status.map_err(|e| format!("{what} could not be waited for: {e}"))?;
+    if let Some(failed) = failed {
+        group.kill();
+        drop(group);
+        // Reaped on a thread of its own: a process in uninterruptible sleep dies only when it wakes. The readers end
+        // with the group (a child that left it keeps them).
+        std::thread::spawn(move || child.wait());
+        return Err(failed);
+    }
+    drop(group);
+    let status = child
+        .wait()
+        .map_err(|e| format!("{what} could not be waited for: {e}"))?;
     Ok(Output {
         status,
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
+        stdout: stdout.unwrap_or_default(),
+        stderr: stderr.unwrap_or_default(),
     })
 }
 

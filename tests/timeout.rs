@@ -9,6 +9,12 @@ use common::{World, run, which};
 /// The estate with `sources.timeout = SECONDS`, and a tuteur that hangs in ~/src/app with a child of its own (as git
 /// remote-https would be), writing both pids to the returned file; elsewhere it is the fixture's.
 fn hanging_tuteur(seconds: u32) -> (World, std::path::PathBuf) {
+    tuteur_in_app(seconds, "exec {sleep} 60")
+}
+
+/// The estate with `sources.timeout = SECONDS`, and a tuteur that, in ~/src/app, starts a child of its own that keeps
+/// its stdout (`{sleep} 60 &`), writes both pids to the returned file, then runs `then` (`{sleep}` is sleep's path).
+fn tuteur_in_app(seconds: u32, then: &str) -> (World, std::path::PathBuf) {
     let world = World::estate();
     let ws = world.home.join(".workstation");
     let toml = ws.join("grove/grove.toml");
@@ -21,7 +27,8 @@ fn hanging_tuteur(seconds: u32) -> (World, std::path::PathBuf) {
     world.stub(
         "tuteur",
         &format!(
-            "#!/bin/sh\ncase \"$3\" in\n*/src/app)\n  {sleep} 60 &\n  echo $! >>{pids}\n  echo $$ >>{pids}\n  exec {sleep} 60 ;;\nesac\nexec {stub} \"$@\"\n",
+            "#!/bin/sh\ncase \"$3\" in\n*/src/app)\n  {sleep} 60 &\n  echo $! >>{pids}\n  echo $$ >>{pids}\n  {then} ;;\nesac\nexec {stub} \"$@\"\n",
+            then = then.replace("{sleep}", &which("sleep").display().to_string()),
             sleep = which("sleep").display(),
             pids = pids.display(),
             stub = world.root.join("stubs/tuteur").display(),
@@ -113,4 +120,27 @@ fn sigint_kills_the_running_tools_and_grove_dies_of_it() {
 #[test]
 fn sigterm_kills_the_running_tools_and_grove_dies_of_it() {
     stopped_by(rustix::process::Signal::TERM, 15);
+}
+
+#[test]
+fn a_tool_that_exits_but_leaves_a_child_holding_its_output_is_killed_at_the_timeout() {
+    // tuteur ends at once, but a child it started keeps its stdout open: grove waited for that to close, with no
+    // timeout. Now the timeout covers the whole run, output included.
+    let (world, pids) = tuteur_in_app(1, "exit 0");
+    let started = std::time::Instant::now();
+    let out = run(world.grove(&["inbox", "--json"]));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(15),
+        "it waited for the child holding tuteur's output"
+    );
+    assert_eq!(out.code, 3, "{}", out.stderr);
+    let detail = out.json()["sources"]["tuteur"]["detail"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(
+        detail.starts_with("tuteur status in ~/src/app did not finish in 1s"),
+        "{detail}"
+    );
+    all_gone(&pids);
 }

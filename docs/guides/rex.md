@@ -32,8 +32,8 @@ Rex's command palette, under **grove**:
 The module follows the ground rules of the Rex modules design (sources above):
 
 - **An action opens a block; it never acts in the background.** Both actions open a floating pane on the session's
-  host, so you see what runs. The one thing that runs in the background is a read: `grove inbox --json`, which
-  writes nothing but grove's own state (its saved inbox and forge cache).
+  host, so you see what runs. The one thing that runs in the background is a read: `grove inbox --no-wait --json`,
+  which writes nothing but grove's own state (its saved inbox and forge cache).
 - **Confirmation stays in the terminal.** The picker only chooses an item. `grove do` then shows host, class and
   steps in the pane and asks there, as at any terminal: `read` and `local` run at once, `push`, `sign`, `merge` and
   `host` only on a typed `y`. No Rex button ever answers for `grove do`. Opening the pane with `--rev` means an item
@@ -71,8 +71,8 @@ inbox --cached`, [the saved inbox](../reference/cli/inbox.md#the-saved-inbox)), 
 title says how old it is: `grove inbox · platform-vm · 18 need you · saved 2m ago`. Snoozes and dismissals since that
 read are already applied. In the same command, a full `grove inbox --no-wait --json` starts in the background
 (detached, its output discarded), so the next ⌃⌘G shows a list as fresh as that read. One full read runs at a time
-(grove's `inbox.lock`): when one is already running, `--no-wait` ends at once instead of starting another. When nothing is saved yet, `--cached` reads in
-full first, and no second read starts. A grove before `--cached` (0.7.4 and older) is read in full, as before.
+(grove's `inbox.lock`): when one is already running, `--no-wait` ends at once instead of starting another. When
+nothing is saved yet, `--cached` reads in full first, and no second read starts. A grove before `--cached` (0.7.4 and older) is read in full, as before.
 
 **A stale list is safe.** Picking an item opens `grove do ID --rev REV`, and `grove do` derives the inbox again before
 it runs anything. An item that has ended since the list was saved is not found, and one whose facts changed is shown
@@ -159,7 +159,8 @@ grove.setup { exec = function(ctx, argv, timeout) ... end }
 arguments, to run with the Home Manager profiles on `PATH`) and a timeout in seconds (20: an action may spend 30 s
 outside its prompts; the saved inbox prints at once, and a full read, when nothing is saved, takes a few).
 `INBOX_SH` prints `grove inbox --cached --json`, then starts the background read detached, with every stream on
-`/dev/null`, so neither `exec` nor ssh waits for it, and the end of the action does not stop it. It returns what `rex.exec` returns: a result with
+`/dev/null`, so neither `exec` nor ssh waits for it, and the end of the action does not stop it. `exec` returns what
+`rex.exec` returns: a result with
 `ok`, `code`, `stdout`, `stderr` and `timed_out`, or `nil` and a message. The module treats exit 10 (items need
 you), 0 (none do) and 3 (partial) as success. A sketch that reads it over ssh when the session's server is another host:
 

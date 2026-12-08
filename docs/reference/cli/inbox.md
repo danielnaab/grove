@@ -257,8 +257,9 @@ neither printed nor replaced, since it holds forge facts: every `grove inbox` th
 **One full read at a time.** A full read holds `inbox.lock` in the same directory (an exclusive `flock`, which the
 system lets go when the process ends, however it ends) while it reads and saves. Another `grove inbox` waits for it,
 then reads in full itself; `--cached` with nothing saved waits for it, then prints what it saved. **`--no-wait`**
-prints the saved inbox instead of waiting (as `--cached` does) when a full read is running (with nothing saved yet, it waits
-and prints what that read saved), and reads in full when none is: the Rex picker's background read uses it, so pressing the key again never stacks reads.
+prints the saved inbox instead of waiting (as `--cached` does) when a full read is running (with nothing saved yet,
+it waits and prints what that read saved), and reads in full when none is: the Rex picker's background read uses it,
+so pressing the key again never stacks reads.
 
 A stale list is only a view: [`grove do ID --rev REV`](do.md) derives the inbox again before it runs anything, and
 refuses an item that has ended or whose rev changed. The [Rex picker](../../guides/rex.md) opens on `--cached` and

@@ -266,6 +266,14 @@ end)
 
 -- layer_spec, host_argv, shq
 
+test("a Rex server without prompts (no rex.ui, or no rex.ui.pick) gets a sentence that says to update it", function()
+  local why = grove.no_prompts(nil)
+  assert(why ~= nil and why:find("no prompts (rex.ui)", 1, true), show(why))
+  assert(why:find("Settings → Server", 1, true), why)
+  eq(grove.no_prompts({}), why)
+  eq(grove.no_prompts({ pick = function() end }), nil)
+end)
+
 test("the layer runs grove through LAYER_SH in the session", function()
   local spec = grove.layer_spec("session:1", "grove do a16105", { "do", "plan:x", "--rev", "c5c6" }, "always")
   eq(spec.session_id, "session:1")

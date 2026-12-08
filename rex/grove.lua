@@ -217,6 +217,13 @@ function M.pick_title(doc)
   return title
 end
 
+-- Why the picker cannot open, given `rex.ui`: a sentence when this Rex server has no prompts (servers before
+-- 18 Nov 2026, API revision 7 and older), nil when it has rex.ui.pick.
+function M.no_prompts(ui)
+  if type(ui) == "table" and ui.pick ~= nil then return nil end
+  return "grove: this Rex server has no prompts (rex.ui); update the Rex server (Rex for Mac: Settings → Server)"
+end
+
 -- The argument to rex.session.new_layer: one terminal block in a floating layer, running `grove ARGS` on the session's
 -- host (LAYER_SH), focused, closed when grove (and the wait after it) ends.
 function M.layer_spec(session_id, label, args, when)
@@ -277,6 +284,10 @@ function M.setup(opts)
     category = "grove",
     keywords = "grove inbox needs you items do show git push release plan host",
     run = function(ctx)
+      local missing = M.no_prompts(rex.ui)
+      if missing ~= nil then
+        error(missing, 0)
+      end
       local doc = M.read_inbox(ctx, exec)
       local rows, by_id = M.pick_items(doc)
       local id, why = rex.ui.pick { title = M.pick_title(doc), placeholder = "Filter items", items = rows }

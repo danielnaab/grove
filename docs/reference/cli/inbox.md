@@ -11,7 +11,7 @@ sources:
 
 # grove inbox
 
-`grove inbox [ADDRESS] [--all] [--housekeeping] [--cached] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
+`grove inbox [ADDRESS] [--all] [--housekeeping] [--cached | --no-wait] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
 it (`next`). The inbox is derived from facts each time it runs; nothing marks an item done. An item ends when the
 facts that produced it change (the branch is pushed, the run is fetched).
 
@@ -252,6 +252,12 @@ shown as they are now, but nothing else changes: an item that ended since is sti
 the next full read. `observed_at` is the time of the saved read, and the JSON says `"cached": true`; the human list
 ends with how old it is. With nothing saved (or a save from another host), `--cached` reads in full and saves, as
 `grove inbox` does. The exit codes are the same, computed from what is printed.
+
+**One full read at a time.** A full read holds `inbox.lock` in the same directory (an exclusive `flock`, which the
+system lets go when the process ends, however it ends) while it reads and saves. Another `grove inbox` waits for it,
+then reads in full itself; `--cached` with nothing saved waits for it, then prints what it saved. **`--no-wait`**
+prints the saved inbox instead of waiting (as `--cached` does) when a full read is running, and reads in full when
+none is: the Rex picker's background read uses it, so pressing the key again never stacks reads.
 
 A stale list is only a view: [`grove do ID --rev REV`](do.md) derives the inbox again before it runs anything, and
 refuses an item that has ended or whose rev changed. The [Rex picker](../../guides/rex.md) opens on `--cached` and

@@ -34,6 +34,7 @@ fn main() -> ExitCode {
         all: false,
         housekeeping: false,
         cached: false,
+        no_wait: false,
     });
     let name = command.name();
     let result = Context::from_env(cli.json).and_then(|ctx| run(&ctx, command));
@@ -71,7 +72,15 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
             all,
             housekeeping,
             cached,
-        } => commands::inbox::run(ctx, address.as_deref(), all, housekeeping, cached),
+            no_wait,
+        } => {
+            let how = match (cached, no_wait) {
+                (true, _) => commands::inbox::Read::Cached,
+                (false, true) => commands::inbox::Read::NoWait,
+                (false, false) => commands::inbox::Read::Full,
+            };
+            commands::inbox::run(ctx, address.as_deref(), all, housekeeping, how)
+        }
         Command::Snooze { item, duration } => commands::hide::snooze(ctx, &item, &duration),
         Command::Dismiss { item } => commands::hide::dismiss(ctx, &item),
         Command::Unhide { item } => commands::hide::unhide(ctx, &item),

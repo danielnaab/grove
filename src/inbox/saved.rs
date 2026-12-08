@@ -8,6 +8,8 @@
 //!   request titles, as the forge cache does. It is safe to delete; losing it costs one full read.
 //! - Reading it marks the hidden items again, from `hidden.json` as it is now, so a snooze or dismissal after the
 //!   read still applies. It never prunes `hidden.json`: the saved items may be older than its entries.
+//! - A full read holds `inbox.lock` (an exclusive `flock`, never removed) while it reads and saves, so one runs at a
+//!   time per state directory. The kernel releases it when the process ends, however it ends: no stale lock.
 //! - It is only a view. `grove do ID --rev REV` derives the inbox again and refuses an item that ended or changed.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -15,6 +17,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
 
+use rustix::fs::FlockOperation;
 use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{HiddenCount, Inbox};
@@ -22,9 +25,50 @@ use crate::context::Context;
 
 pub const SCHEMA: &str = "grove-inbox-cache/1";
 const FILE: &str = "inbox.json";
+const LOCK: &str = "inbox.lock";
 
 pub fn path(state_dir: &Path) -> PathBuf {
     state_dir.join(FILE)
+}
+
+/// grove's inbox lock, held by a full read while it reads and saves.
+#[derive(Debug)]
+pub enum Lock {
+    /// Held by this process until dropped.
+    Held(std::fs::File),
+    /// Another process holds it (`try_take` only).
+    Busy,
+    /// The lock file could not be opened (no state directory can be made): the read goes on without it.
+    Unavailable,
+}
+
+impl Lock {
+    fn file(ctx: &Context) -> Option<std::fs::File> {
+        let dir = ctx.state_dir();
+        std::fs::create_dir_all(&dir).ok()?;
+        crate::forge::cache::private_file_keep(&dir.join(LOCK)).ok()
+    }
+
+    /// Take the lock if no other process holds it.
+    pub fn try_take(ctx: &Context) -> Lock {
+        Lock::flock(ctx, FlockOperation::NonBlockingLockExclusive)
+    }
+
+    /// Take the lock, waiting for the process that holds it.
+    pub fn take(ctx: &Context) -> Lock {
+        Lock::flock(ctx, FlockOperation::LockExclusive)
+    }
+
+    fn flock(ctx: &Context, how: FlockOperation) -> Lock {
+        let Some(file) = Lock::file(ctx) else {
+            return Lock::Unavailable;
+        };
+        match rustix::fs::flock(&file, how) {
+            Ok(()) => Lock::Held(file),
+            Err(e) if e == rustix::io::Errno::WOULDBLOCK => Lock::Busy,
+            Err(_) => Lock::Unavailable,
+        }
+    }
 }
 
 #[derive(Serialize)]

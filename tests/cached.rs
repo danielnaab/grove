@@ -166,3 +166,94 @@ fn cached_keeps_the_exit_codes_the_address_and_the_human_view() {
         "{repos:?}"
     );
 }
+
+/// grove's inbox lock, taken by the test as another full read would hold it.
+fn hold_lock(world: &World) -> std::fs::File {
+    let dir = world.home.join(".local/state/grove");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("inbox.lock"))
+        .unwrap();
+    rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).expect("the lock is free");
+    file
+}
+
+fn spawn(world: &World, args: &[&str]) -> std::process::Child {
+    world
+        .grove(args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap()
+}
+
+/// The child is still running after a moment: it waits for the lock.
+fn still_waiting(child: &mut std::process::Child) -> bool {
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    child.try_wait().unwrap().is_none()
+}
+
+fn finish(child: std::process::Child) -> (i32, Value) {
+    let out = child.wait_with_output().unwrap();
+    let json = serde_json::from_slice(&out.stdout)
+        .unwrap_or_else(|e| panic!("not JSON ({e}): {}", String::from_utf8_lossy(&out.stderr)));
+    (out.status.code().unwrap(), json)
+}
+
+#[test]
+fn a_full_read_releases_the_lock_and_no_wait_prints_the_saved_inbox_while_one_runs() {
+    let world = World::estate();
+    run(world.grove(&["inbox", "--json"]));
+    drop(hold_lock(&world)); // free again after grove exited
+
+    let lock = hold_lock(&world);
+    let out = run(world.grove(&["inbox", "--no-wait", "--json"]));
+    assert_eq!(out.code, 10, "{}", out.stderr);
+    assert_eq!(
+        out.json()["cached"],
+        true,
+        "another read is running: the saved inbox"
+    );
+    drop(lock);
+
+    let out = run(world.grove(&["inbox", "--no-wait", "--json"]));
+    assert_eq!(out.code, 10, "{}", out.stderr);
+    assert_eq!(out.json().get("cached"), None, "no read is running: a full read");
+}
+
+#[test]
+fn a_full_read_waits_for_the_one_running() {
+    let world = World::estate();
+    let lock = hold_lock(&world);
+    let mut child = spawn(&world, &["inbox", "--json"]);
+    assert!(still_waiting(&mut child), "it did not wait for the lock");
+    drop(lock);
+    let (code, json) = finish(child);
+    assert_eq!(code, 10);
+    assert_eq!(json.get("cached"), None);
+}
+
+#[test]
+fn cached_with_nothing_saved_waits_for_the_running_read_and_prints_what_it_saved() {
+    let world = World::estate();
+    run(world.grove(&["inbox", "--json"]));
+    let saved = saved(&world);
+    let aside = world.root.join("inbox.json.aside");
+    std::fs::rename(&saved, &aside).unwrap();
+
+    let lock = hold_lock(&world);
+    let mut child = spawn(&world, &["inbox", "--cached", "--json"]);
+    assert!(still_waiting(&mut child), "it did not wait for the lock");
+    // The running read saves, then lets go.
+    std::fs::rename(&aside, &saved).unwrap();
+    drop(lock);
+    let (code, json) = finish(child);
+    assert_eq!(code, 10);
+    assert_eq!(
+        json["cached"], true,
+        "it printed what the read it waited for saved"
+    );
+}

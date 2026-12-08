@@ -4,7 +4,8 @@
 //! repository (`--housekeeping` lists that tier in full instead). `--json` has every item, each with its `tier`.
 //!
 //! A full read saves its inbox in grove's state (`inbox::saved`); `--cached` prints that instead of reading, with the
-//! hidden items marked as they are now, and reads in full only when nothing is saved.
+//! hidden items marked as they are now, and reads in full only when nothing is saved. One full read runs at a time:
+//! another waits for it, or with `--no-wait` prints the saved inbox instead.
 //!
 //! Exit: 3 when a source could not be read (the list may be missing items), else 10 when an item that needs you is
 //! visible, else 0: housekeeping alone is 0 (Daniel, 2026-12-02), and `--housekeeping` does not change it.
@@ -18,35 +19,15 @@ use crate::exit::Exit;
 use crate::inbox::{self, GROUPS, HOUSEKEEPING, Inbox, Item, NEEDS_YOU};
 use crate::output::{self, Table, plural};
 
-pub fn run(
-    ctx: &Context,
-    address: Option<&str>,
-    all: bool,
-    housekeeping: bool,
-    cached: bool,
-) -> Result<Exit> {
-    // `--cached` without an address reads nothing but grove's own state: no config, no repository.
-    let saved = cached.then(|| inbox::saved::load(ctx)).flatten();
-    let setup = if saved.is_none() || address.is_some() {
-        Some(Setup::load(ctx)?)
-    } else {
-        None
-    };
-    // Resolve the address first, so a bad one fails before anything is read.
+pub fn run(ctx: &Context, address: Option<&str>, all: bool, housekeeping: bool, how: Read) -> Result<Exit> {
+    // Resolve the address first, so a bad one fails before anything is read. Without one, a saved inbox needs no
+    // setup at all: no config, no repository.
+    let mut setup = address.map(|_| Setup::load(ctx)).transpose()?;
     let target = match (&setup, address) {
         (Some(setup), Some(a)) => Some(setup.target(ctx, Some(a))?),
         _ => None,
     };
-    let mut inbox = match (saved, &setup) {
-        (Some(saved), _) => saved,
-        (None, Some(setup)) => {
-            let inbox = inbox::collect(ctx, setup)?;
-            // Best effort: what was read is printed even when it cannot be saved.
-            let _ = inbox::saved::save(ctx, &inbox);
-            inbox
-        }
-        (None, None) => unreachable!("the setup is loaded when nothing is saved"),
-    };
+    let mut inbox = obtain(ctx, &mut setup, how)?;
     if let (Some(target), Some(setup)) = (&target, &setup) {
         let which = match target {
             crate::address::Target::Derived(_) => setup.observed(&setup.observer(ctx), target).0,
@@ -74,6 +55,50 @@ pub fn run(
         print_human(ctx, &inbox);
     }
     Ok(exit)
+}
+
+/// How `grove inbox` gets its inbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Read {
+    /// Read in full, after any full read already running (one at a time per state directory).
+    Full,
+    /// Read in full, unless one is already running: then print what the last one saved (`--no-wait`).
+    NoWait,
+    /// The saved inbox; a full read only when nothing is saved (`--cached`).
+    Cached,
+}
+
+/// The inbox, saved or read as `how` says. A full read holds grove's inbox lock (`inbox::saved::Lock`) while it reads
+/// and saves, so two never run at once: a second waits for the first (`Full`, and `Cached` with nothing saved, which
+/// then prints what the first saved), or prints the saved inbox instead (`NoWait`).
+fn obtain(ctx: &Context, setup: &mut Option<Setup>, how: Read) -> Result<Inbox> {
+    use inbox::saved::{self, Lock};
+    let saved_if = |wanted: bool| if wanted { saved::load(ctx) } else { None };
+    if let Some(saved) = saved_if(how == Read::Cached) {
+        return Ok(saved);
+    }
+    let lock = match Lock::try_take(ctx) {
+        Lock::Busy => {
+            if let Some(saved) = saved_if(how == Read::NoWait) {
+                return Ok(saved);
+            }
+            let lock = Lock::take(ctx);
+            if let Some(saved) = saved_if(how == Read::Cached) {
+                return Ok(saved);
+            }
+            lock
+        }
+        lock => lock,
+    };
+    let setup = match setup {
+        Some(setup) => setup,
+        None => setup.insert(Setup::load(ctx)?),
+    };
+    let inbox = inbox::collect(ctx, setup)?;
+    // Best effort: what was read is printed even when it cannot be saved.
+    let _ = saved::save(ctx, &inbox);
+    drop(lock);
+    Ok(inbox)
 }
 
 pub fn exit(inbox: &Inbox) -> Exit {

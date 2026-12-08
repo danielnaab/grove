@@ -11,6 +11,9 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   written atomically); `--cached` marks snoozed, dismissed and unhidden items as they are now, says `"cached": true`
   with the saved read's `observed_at` (the human list ends with its age), keeps the exit codes, and reads in full when
   nothing is saved. `grove do ID --rev REV` still derives the inbox again, so a stale list cannot run a changed item.
+- **One full `grove inbox` at a time**: a full read holds `inbox.lock` in grove's state (`flock`, released when the
+  process ends) while it reads and saves. Another waits for it; **`grove inbox --no-wait`** prints the saved inbox
+  instead when a read is running.
 - **`grove: Inbox…` in Rex opens at once**: it shows the saved inbox (`grove inbox --cached --json`), says how old it
   is in the picker's title (`saved 2m ago`), and starts a full read in the background, detached, that saves the next
   one. `exec` now gets `grove.inbox_argv()` (`sh -c INBOX_SH sh`) instead of `grove inbox --json`; an `exec` that runs

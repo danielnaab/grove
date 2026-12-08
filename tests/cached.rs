@@ -257,3 +257,27 @@ fn cached_with_nothing_saved_waits_for_the_running_read_and_prints_what_it_saved
         "it printed what the read it waited for saved"
     );
 }
+
+#[test]
+fn inside_a_pot_run_the_saved_inbox_is_neither_printed_nor_written() {
+    // The saved inbox holds forge facts, and inside a pot run grove reads no forge cache (AGENTS.md); a read there,
+    // with every forge fact unknown, must not replace it either.
+    let world = World::estate();
+    run(world.grove(&["inbox", "--json"]));
+    let before = std::fs::read(saved(&world)).unwrap();
+    for args in [
+        &["inbox", "--cached", "--json"][..],
+        &["inbox", "--no-wait", "--json"],
+        &["inbox", "--json"],
+    ] {
+        let mut cmd = world.grove(args);
+        cmd.env("POT_POLICY", "/nonexistent/policy.json");
+        let out = run(cmd);
+        assert_eq!(out.json().get("cached"), None, "{args:?}: a full read");
+        assert_eq!(
+            std::fs::read(saved(&world)).unwrap(),
+            before,
+            "{args:?}: the saved inbox is untouched"
+        );
+    }
+}

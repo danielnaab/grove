@@ -10,6 +10,8 @@
 //!   read still applies. It never prunes `hidden.json`: the saved items may be older than its entries.
 //! - A full read holds `inbox.lock` (an exclusive `flock`, never removed) while it reads and saves, so one runs at a
 //!   time per state directory. The kernel releases it when the process ends, however it ends: no stale lock.
+//! - Inside a pot run (`POT_POLICY` set) it is neither read nor written, nor is the lock taken: it holds forge
+//!   facts, and grove reads no forge cache there (`commands::inbox::obtain`).
 //! - It is only a view. `grove do ID --rev REV` derives the inbox again and refuses an item that ended or changed.
 
 use std::collections::{BTreeMap, BTreeSet};

@@ -73,6 +73,15 @@ pub enum Read {
 /// then prints what the first saved), or prints the saved inbox instead (`NoWait`).
 fn obtain(ctx: &Context, setup: &mut Option<Setup>, how: Read) -> Result<Inbox> {
     use inbox::saved::{self, Lock};
+    // Inside a pot run grove reads no forge cache, and the saved inbox holds forge facts; what it reads there (every
+    // forge fact unknown) must not replace it either. So there it reads in full, without the lock or the save.
+    if std::env::var_os("POT_POLICY").is_some() {
+        let setup = match setup {
+            Some(setup) => setup,
+            None => setup.insert(Setup::load(ctx)?),
+        };
+        return inbox::collect(ctx, setup);
+    }
     let saved_if = |wanted: bool| if wanted { saved::load(ctx) } else { None };
     if let Some(saved) = saved_if(how == Read::Cached) {
         return Ok(saved);

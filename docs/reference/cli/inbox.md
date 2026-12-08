@@ -251,7 +251,8 @@ instead of reading anything: no git, no pot, no tuteur, no forge. Items you snoo
 shown as they are now, but nothing else changes: an item that ended since is still listed and a new one is not, until
 the next full read. `observed_at` is the time of the saved read, and the JSON says `"cached": true`; the human list
 ends with how old it is. With nothing saved (or a save from another host), `--cached` reads in full and saves, as
-`grove inbox` does. The exit codes are the same, computed from what is printed.
+`grove inbox` does. The exit codes are the same, computed from what is printed. Inside a pot run (`POT_POLICY` set) the saved inbox is
+neither printed nor replaced, since it holds forge facts: every `grove inbox` there reads in full.
 
 **One full read at a time.** A full read holds `inbox.lock` in the same directory (an exclusive `flock`, which the
 system lets go when the process ends, however it ends) while it reads and saves. Another `grove inbox` waits for it,

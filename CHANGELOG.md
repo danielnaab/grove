@@ -4,6 +4,14 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 ## Unreleased
 
+### Added
+
+- **`grove inbox --cached`** prints the inbox the last full read saved, without reading any source, in milliseconds
+  instead of seconds. Every `grove inbox` now saves what it read in `~/.local/state/grove/inbox.json` (`0600`,
+  written atomically); `--cached` marks snoozed, dismissed and unhidden items as they are now, says `"cached": true`
+  with the saved read's `observed_at` (the human list ends with its age), keeps the exit codes, and reads in full when
+  nothing is saved. `grove do ID --rev REV` still derives the inbox again, so a stale list cannot run a changed item.
+
 ### Fixed
 
 - `grove: Inbox…` on a Rex server without prompts (before 18 Nov 2026, API revision 7 and older; Rex for Mac before

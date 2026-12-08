@@ -29,7 +29,7 @@ mod tuteur;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 pub use doctor::{HostPot, Mark};
 pub use pot::{Run, Runs, Stop, Thread};
@@ -40,7 +40,7 @@ use crate::context::Context;
 use crate::fact::Fact;
 use crate::pins::Pin;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", content = "detail", rename_all = "lowercase")]
 pub enum State {
     Ok,

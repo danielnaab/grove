@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
-use serde::{Serialize, Serializer};
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::address::Memberships;
 use crate::config::Config;
@@ -25,6 +25,15 @@ pub struct Time(pub SystemTime);
 impl Serialize for Time {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         serializer.serialize_str(&output::timestamp(self.0))
+    }
+}
+
+impl<'de> Deserialize<'de> for Time {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        output::parse_timestamp(&text)
+            .map(Time)
+            .ok_or_else(|| serde::de::Error::custom(format!("not a timestamp: {text}")))
     }
 }
 

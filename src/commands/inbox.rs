@@ -3,6 +3,9 @@
 //! Two tiers (`docs/concepts/inbox.md` §12): what needs you, listed in full, then the housekeeping, one line per
 //! repository (`--housekeeping` lists that tier in full instead). `--json` has every item, each with its `tier`.
 //!
+//! A full read saves its inbox in grove's state (`inbox::saved`); `--cached` prints that instead of reading, with the
+//! hidden items marked as they are now, and reads in full only when nothing is saved.
+//!
 //! Exit: 3 when a source could not be read (the list may be missing items), else 10 when an item that needs you is
 //! visible, else 0: housekeeping alone is 0 (Daniel, 2026-12-02), and `--housekeeping` does not change it.
 
@@ -15,12 +18,36 @@ use crate::exit::Exit;
 use crate::inbox::{self, GROUPS, HOUSEKEEPING, Inbox, Item, NEEDS_YOU};
 use crate::output::{self, Table, plural};
 
-pub fn run(ctx: &Context, address: Option<&str>, all: bool, housekeeping: bool) -> Result<Exit> {
-    let setup = Setup::load(ctx)?;
+pub fn run(
+    ctx: &Context,
+    address: Option<&str>,
+    all: bool,
+    housekeeping: bool,
+    cached: bool,
+) -> Result<Exit> {
+    // `--cached` without an address reads nothing but grove's own state: no config, no repository.
+    let saved = cached.then(|| inbox::saved::load(ctx)).flatten();
+    let setup = if saved.is_none() || address.is_some() {
+        Some(Setup::load(ctx)?)
+    } else {
+        None
+    };
     // Resolve the address first, so a bad one fails before anything is read.
-    let target = address.map(|a| setup.target(ctx, Some(a))).transpose()?;
-    let mut inbox = inbox::collect(ctx, &setup)?;
-    if let Some(target) = &target {
+    let target = match (&setup, address) {
+        (Some(setup), Some(a)) => Some(setup.target(ctx, Some(a))?),
+        _ => None,
+    };
+    let mut inbox = match (saved, &setup) {
+        (Some(saved), _) => saved,
+        (None, Some(setup)) => {
+            let inbox = inbox::collect(ctx, setup)?;
+            // Best effort: what was read is printed even when it cannot be saved.
+            let _ = inbox::saved::save(ctx, &inbox);
+            inbox
+        }
+        (None, None) => unreachable!("the setup is loaded when nothing is saved"),
+    };
+    if let (Some(target), Some(setup)) = (&target, &setup) {
         let which = match target {
             crate::address::Target::Derived(_) => setup.observed(&setup.observer(ctx), target).0,
             _ => setup.indices(target),
@@ -97,6 +124,17 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
     for note in inbox.source_notes() {
         crate::outln!("{note}");
     }
+    print_cached(ctx, inbox);
+}
+
+/// Under a saved inbox (`--cached`), how old it is and what reads it again.
+fn print_cached(ctx: &Context, inbox: &Inbox) {
+    if inbox.cached {
+        crate::outln!(
+            "saved {} (grove inbox reads it again)",
+            output::age(ctx.now, inbox.observed_at.0)
+        );
+    }
 }
 
 /// `grove inbox --housekeeping`: that tier in full, by repository. Items folded into a cleanup item are listed
@@ -149,6 +187,7 @@ fn print_housekeeping(ctx: &Context, inbox: &Inbox) {
     for note in inbox.source_notes() {
         crate::outln!("{note}");
     }
+    print_cached(ctx, inbox);
 }
 
 fn item_row(ctx: &Context, item: &Item) -> [String; 4] {

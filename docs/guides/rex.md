@@ -101,7 +101,7 @@ there, without ssh. Its command is a small `/bin/sh` script that puts the Home M
 home directory.
 
 - After `grove do`, `grove show`, `grove here` or `grove rollout`, it prints the exit status and what it means (`0`
-  done, `10` not run: a person has to decide, `3` partial: some sources were unreadable, otherwise failed) and waits
+  done, `10` not run: a person has to decide, `3` partial: some sources or items failed, otherwise failed) and waits
   for Enter, so the result stays until you have read it.
 - The dashboard pane closes when you quit the dashboard, and waits for Enter only when grove failed.
 - Where grove is not installed, the pane says so and waits for Enter.

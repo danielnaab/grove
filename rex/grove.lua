@@ -84,7 +84,7 @@ rc=$?
 if [ "$when" = always ] || [ "$rc" -ne 0 ]; then
   case $rc in
     0) what="done" ;;
-    3) what="partial: some sources were unreadable" ;;
+    3) what="partial: some sources or items failed" ;;
     10) what="not run: a person has to decide" ;;
     *) what="failed" ;;
   esac
@@ -427,7 +427,11 @@ local function open_layer(ctx, label, args, when)
   if ctx == nil or ctx.session_id == nil then
     error("grove: no session to open a layer in", 0)
   end
-  return rex.session.new_layer(M.layer_spec(ctx.session_id, label, args, when))
+  local layer, err = rex.session.new_layer(M.layer_spec(ctx.session_id, label, args, when))
+  if layer == nil then
+    error("grove: the pane could not open (" .. tostring(err) .. ")", 0)
+  end
+  return layer
 end
 
 -- Start `grove watch` in a small split of a session, unless the session has one. target: a session id, an action's

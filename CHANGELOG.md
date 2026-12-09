@@ -2,6 +2,15 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Fixed
+
+- **`grove.start_watchers` works from a `rex do` script**: it now attaches to every session first
+  (`rex.call("session.attach_all", { event_scope = "all" })`). A `rex do` script's stream is attached only to its own
+  session, so in 0.9.0 and 0.10.0 opening a watcher in any other session failed with 409 `stream is not attached to session`.
+  The guide's script says so; the Lua tests' stub refuses the same way.
+
 ## 0.10.0
 
 ### Added

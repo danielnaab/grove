@@ -1,6 +1,7 @@
 ---
 status: draft
 sources:
+  - "Read your writes and marked acted items (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
   - "Rex modules from the tools: a roadmap addition (2026-12-06), potting-shed notebook,
     records/sessions/2026-12/2026-12-06-axel-and-rex-agents/rex-modules.md: grove's module is the hub (Dashboard,
     Inbox…), and its ground rules"
@@ -67,7 +68,10 @@ beta: main 2 ahead of origin/main                                             9c
 housekeeping · push · Push
 ```
 
-The second line is `[housekeeping ·] CLASS · VERB [· on HOST] [· show only: WHY]`. **show only** marks an item that
+The second line is `[done N ago · confirming ·] [housekeeping ·] CLASS · VERB [· on HOST] [· show only: WHY]`.
+**done N ago · confirming** marks an item grove ran a step on after the saved read (`grove/1`'s `acted`): the row
+may show the state before that step until the next full read. `grove do` updates the saved inbox for what it
+touched, so you see this only when that could not happen (a full read was running) or for what it did not touch. **show only** marks an item that
 opens `grove show` instead of `grove do`: another host's item, a `manual` step, a step that would change a
 production repository, or an item with nothing to run (`runs_here` false, class `manual` or `none`, or no `next`).
 `grove do` would refuse those; `grove show` says why, in full.

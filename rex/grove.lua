@@ -194,9 +194,15 @@ function M.grove_args(item)
   return { "show", item.id }
 end
 
--- The picker's second line: [housekeeping ·] class · verb [· on HOST] [· show only: WHY]
-function M.subtitle(item, host)
+-- The picker's second line: [done N ago · confirming ·] [housekeeping ·] class · verb [· on HOST] [· show only: WHY]
+-- "done N ago · confirming" (at `now`, seconds since the epoch) marks an item grove ran a step on after the saved
+-- read (grove/1's `acted`): what the row shows may be the state before that step, until the next full read.
+function M.subtitle(item, host, now)
   local parts = {}
+  if type(item.acted) == "table" then
+    local ago = M.age(item.acted.at, now)
+    parts[#parts + 1] = (ago and ("done " .. ago) or "done") .. " · confirming"
+  end
   if item.tier == "housekeeping" then parts[#parts + 1] = "housekeeping" end
   parts[#parts + 1] = tostring(item.class or "?")
   if type(item.verb) == "string" and item.verb ~= "" then parts[#parts + 1] = item.verb end
@@ -214,7 +220,7 @@ end
 -- first, then housekeeping, each in the order grove printed it. Hidden items are left out, and so are items folded
 -- into a cleanup item (`folded_into`: its steps name each old worktree), as the dashboard does. When nothing needs you,
 -- the first row says so (id M.NOTHING_ID, no grove item).
-function M.pick_items(doc)
+function M.pick_items(doc, now)
   local host = doc.host
   local needs, rest = {}, {}
   for _, item in ipairs(doc.items or {}) do
@@ -237,7 +243,7 @@ function M.pick_items(doc)
     rows[#rows + 1] = {
       id = item.id,
       title = tostring(item.title or item.id),
-      subtitle = M.subtitle(item, host),
+      subtitle = M.subtitle(item, host, now),
       detail = type(item.short) == "string" and item.short or nil,
     }
     by_id[item.id] = item
@@ -515,8 +521,9 @@ function M.setup(opts)
         error(missing, 0)
       end
       local doc = M.read_inbox(ctx, exec)
-      local rows, by_id = M.pick_items(doc)
-      local id, why = rex.ui.pick { title = M.pick_title(doc, os.time()), placeholder = "Filter items", items = rows }
+      local now = os.time()
+      local rows, by_id = M.pick_items(doc, now)
+      local id, why = rex.ui.pick { title = M.pick_title(doc, now), placeholder = "Filter items", items = rows }
       if id == nil then
         if why ~= nil and why ~= "cancelled" and why ~= "timeout" then
           error("grove: the picker could not open (" .. tostring(why) .. ")", 0)

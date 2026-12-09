@@ -16,6 +16,7 @@ sources:
   - "tuteur release-check/1: contracts/release-check-1.md, its schema and fixtures (tuteur PR #10, branch agent/release-check, c6b29bf); the lead's decision that grove reads the owner's shape, 2026-12-02 (§14)"
   - "G2.1 UX pass, slice 3 (potting-shed: task grove-ux-pass, Decisions 2026-12-01): color by role in the terminal's ANSI colors, [theme], NO_COLOR, the mouse (§15)"
   - "G2.1 UX pass, slice 4 (potting-shed: task grove-ux-pass; Daniel, 2026-12-02, modeled on gh-dash, lazygit and k9s): rows as columns, z layouts, the status line, narrow terminals (§16)"
+  - "Read your writes, marked acted items and Write plan (§18): Daniel's report after Prepare release for tuteur and knowledge-base-kit and the landing of tuteur v0.5.0 through the Rex picker (\"after acting on an item, it seems the old state is still cached\"), and the design he agreed, 2026-12-08"
 ---
 
 # The inbox: items, identity and actions (G2 design)
@@ -235,7 +236,9 @@ key touch, a passphrase or `gh`'s prompts work). It is the only command that cha
    path from `git config user.signingkey` (Decision 4).
 6. **Run** steps in order; stop at the first non-zero exit. Each step's start and end go to the log (§6). Output
    is not captured, so nothing secret reaches grove's state.
-7. **Re-derive** the inbox and show whether the item ended.
+7. **Read your writes, and re-derive** the inbox to show whether the item ended: the forge facts of the
+   repositories the steps touched are read again past the cache's time first, and the saved inbox takes the new
+   items of those repositories (§18).
 
 Exit codes, within the family table:
 
@@ -630,6 +633,39 @@ from. Three things follow in the inbox, for `run.review` and `run.stopped`:
   another session: grove does not know which app you are looking at.
 
 **Not here:** running runs, which are no items (nothing needs you). A live view by thread is G2 v2's.
+
+## 18. Read your writes (2026-12-08)
+
+After Prepare release for tuteur and knowledge-base-kit, and after signing and landing tuteur v0.5.0 from the Rex
+picker, grove kept showing the old state. Three causes: `grove do` never updated the saved inbox the picker opens
+on; it read the forges from their cache (fresh for 5 minutes), so a pull request it had just landed stayed open;
+and a prepared release kept its "needs you" row with a text-only "ask the lead" step. Daniel agreed all three
+changes, and two things not to do.
+
+- **Read your writes.** After a step runs (`grove do`, and the dashboard's run), grove reads again what it touched:
+  the forge facts of the item's repository, and of each repository a landing plan's entries name, past the cache's
+  time. That is a narrowed refresh (forge note §7): it asks only for those repositories, updates their cache entries
+  and leaves the cache's refresh time alone. Then it derives the inbox again, as step 7 always did, and the saved
+  inbox takes that read's items of the touched repositories in place of its own: an item that ended leaves, one that
+  changed is replaced, and it records when each was read (`read_again`). The rest of the saved inbox stays as the
+  last full read left it. While a full read holds `inbox.lock`, grove leaves the save to it.
+- **Mark acted items.** A saved inbox, and the dashboard's forge items (as old as the cache), may predate a step.
+  The picker, `grove inbox --cached` and the dashboard overlay the action log: an item whose newest run ended after
+  its facts were read shows **done N ago · confirming** until a fresh read ends it, or brings it back as it really is.
+  It counts a run whose every step exited 0 and that has a step above `read`: a read changes nothing, and a failed
+  step may have done nothing. In `grove/1` the mark is the item's `acted` (`at`, `action`, `class`), an added field;
+  it is never saved.
+- **Write plan.** A prepared release's next step writes its landing plan, as the lead did by hand for tuteur
+  v0.5.0 and knowledge-base-kit v3.0.2: `asst land plan OWNER/NAME#PR OWNER/NAME@vX.Y.Z --id DATE-NAME-vX.Y.Z
+  --out PLANS/YYYY-MM`, class `local` (it writes a file and publishes nothing), with the pull request from the
+  forge facts (the open one whose head is the prepared branch) and `PLANS` from `release.plans`. So the flow is
+  Prepare release, Write plan, Sign plan, Land plan. Plans are read at `HEAD` (Decision 5), so between Write plan
+  and Sign plan the item says **Commit plan** (manual: the commit is the person's). A step owned by someone else is
+  labelled **Waiting on …** and kept out of "needs you": while the forge has no open pull request from the branch,
+  the item is **Waiting on PR**, manual, in the housekeeping tier. Without forge facts or `release.plans`, Write plan
+  is manual text with the command.
+- **Not:** a shorter forge cache time (forge load and rate limits), or a full read when the picker opens (the 7-8 s
+  the saved inbox was added to avoid).
 
 ## Decisions (Daniel, 2026-12-01)
 

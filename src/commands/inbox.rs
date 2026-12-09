@@ -246,6 +246,9 @@ pub fn print_steps(ctx: &Context, item: &Item) {
     if let Some(hidden) = &item.hidden {
         crate::outln!("    hidden: {}", hidden.display());
     }
+    if let Some(acted) = &item.acted {
+        crate::outln!("    {}", acted.display(ctx.now));
+    }
 }
 
 /// `grove inbox`'s summary line for an inbox (hidden items already left out), as `grove watch` shows it.

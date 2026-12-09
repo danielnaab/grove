@@ -2,8 +2,11 @@
 //! open landing plan or a prepared branch, and no `release.prepare`.
 
 mod common;
+#[path = "support/fake_forge.rs"]
+mod fake_forge;
 
 use common::{World, run};
+use fake_forge::FakeForge;
 use serde_json::Value;
 
 const KIT: &str = "release:git.example.org/daniel/kit";
@@ -150,9 +153,8 @@ fn an_open_plan_for_it_ends_the_item() {
     assert!(item(&world).is_none());
 }
 
-#[test]
-fn a_prepared_branch_makes_the_step_manual() {
-    let world = World::estate();
+/// kit's release branch `agent/release-1.2.1`, as Prepare release leaves it (fetched).
+fn prepared(world: &World) {
     let kit = world.src("kit");
     let head = world.git(&kit, &["rev-parse", "origin/main"]);
     world.git(
@@ -163,12 +165,151 @@ fn a_prepared_branch_makes_the_step_manual() {
             head.trim(),
         ],
     );
-    let item = item(&world).unwrap();
+}
+
+/// The estate's `git.example.org/daniel` on a fake GitHub forge (`[forges.github]`), whose kit has the open pull
+/// requests `pulls` (head branch, number). The other repositories are not on the fake forge (404): unknown.
+fn kit_on_a_forge(world: &World, pulls: &[(&str, u64)]) -> FakeForge {
+    let forge = FakeForge::start("github", "Bearer", "fixture-credential", true);
+    world.stub("cred", "#!/bin/sh\necho fixture-credential\n");
+    let ws = world.home.join(".workstation");
+    let toml = ws.join("grove/grove.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    let _ = std::fmt::Write::write_fmt(
+        &mut text,
+        format_args!(
+            "\n[forges.github]\nkind = \"github\"\nurl = \"{}\"\nhosts = [\"git.example.org\"]\nowners = [\"daniel\"]\n\
+         credential = [\"cred\"]\n",
+            forge.url()
+        ),
+    );
+    std::fs::write(&toml, text).unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "grove: a forge"]);
+    let body: Vec<Value> = pulls
+        .iter()
+        .map(|(head, number)| {
+            serde_json::json!({
+                "base": {"ref": "main", "sha": "0".repeat(40)},
+                "draft": false,
+                "head": {"label": format!("daniel:{head}"), "ref": head, "sha": "a".repeat(40)},
+                "html_url": format!("https://git.example.org/daniel/kit/pull/{number}"),
+                "id": 700 + number,
+                "number": number,
+                "requested_reviewers": [],
+                "state": "open",
+                "title": format!("kit: release {head}"),
+                "updated_at": "2026-12-08T09:00:00Z",
+                "user": {"login": "agent", "type": "User"}
+            })
+        })
+        .collect();
+    forge.put(
+        "/api/v3/repos/daniel/kit/pulls?state=open&per_page=100",
+        &Value::Array(body),
+    );
+    forge
+}
+
+fn release_item(world: &World, forge: &FakeForge) -> Value {
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let id = format!("release:{}/daniel/kit", forge.host());
+    json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == id.as_str())
+        .cloned()
+        .unwrap_or_else(|| panic!("no {id} in {json:#}"))
+}
+
+#[test]
+fn a_prepared_release_with_its_pull_request_offers_write_plan() {
+    let world = World::estate();
+    prepared(&world);
+    let forge = kit_on_a_forge(&world, &[("agent/release-1.2.1", 7), ("agent/other", 8)]);
+    let item = release_item(&world, &forge);
+    assert_eq!(item["verb"], "Write plan", "{item:#}");
+    assert_eq!(item["class"], "local");
+    assert_eq!(item["tier"], "needs_you");
+    let argv: Vec<&str> = item["next"][0]["argv"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|w| w.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        argv[..6],
+        [
+            "asst",
+            "land",
+            "plan",
+            "daniel/kit#7",
+            "daniel/kit@v1.2.1",
+            "--id"
+        ]
+    );
+    // DATE-NAME-vX.Y.Z, written to the plans directory's month: release.plans is ~/records/landing.
+    let id = argv[6];
+    assert_eq!(id.len(), "2026-12-08-kit-v1.2.1".len(), "{id}");
+    assert!(id.ends_with("-kit-v1.2.1"), "{id}");
+    assert_eq!(argv[7], "--out");
+    let out = world.home.join("records/landing").join(&id[..7]);
+    assert_eq!(argv[8], out.display().to_string());
+    assert_eq!(argv.len(), 9);
+    assert_eq!(item["facts"]["hand_off"]["value"]["pull"], 7);
+    assert!(
+        item["sentence"].as_str().unwrap().contains("pull request #7"),
+        "{}",
+        item["sentence"]
+    );
+
+    // Written, not yet committed: committing it is yours, and Sign plan offers it once it is.
+    std::fs::create_dir_all(&out).unwrap();
+    std::fs::write(out.join(format!("{id}.md")), "a plan\n").unwrap();
+    let item = release_item(&world, &forge);
+    assert_eq!(item["verb"], "Commit plan", "{item:#}");
     assert_eq!(item["class"], "manual");
+    let text = item["next"][0]["manual"].as_str().unwrap();
+    assert!(
+        text.starts_with(&format!("commit ~/records/landing/{}/{id}.md", &id[..7])),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_prepared_release_without_its_pull_request_is_waiting_not_needs_you() {
+    let world = World::estate();
+    prepared(&world);
+    let forge = kit_on_a_forge(&world, &[("agent/other", 8)]);
+    let item = release_item(&world, &forge);
+    assert_eq!(item["verb"], "Waiting on PR", "{item:#}");
+    assert_eq!(item["class"], "manual");
+    assert_eq!(item["tier"], "housekeeping");
     assert_eq!(
         item["next"][0]["manual"],
-        "origin/agent/release-1.2.1 is prepared: ask the lead for its landing plan"
+        "waiting on a pull request from agent/release-1.2.1 (whoever prepared it opens it)"
     );
+    let human = run(world.grove(&["inbox", "--housekeeping"]));
+    assert!(human.stdout.contains("kit  1 waiting"), "{}", human.stdout);
+}
+
+#[test]
+fn a_prepared_branch_without_a_forge_says_how_to_write_its_plan() {
+    let world = World::estate();
+    prepared(&world);
+    let item = item(&world).unwrap();
+    assert_eq!(item["verb"], "Write plan");
+    assert_eq!(item["class"], "manual");
+    assert_eq!(item["tier"], "needs_you");
+    let text = item["next"][0]["manual"].as_str().unwrap();
+    assert!(
+        text.starts_with(
+            "write its landing plan with agent/release-1.2.1's pull request number as PR: asst land plan \
+             daniel/kit#PR daniel/kit@v1.2.1 --id "
+        ),
+        "{text}"
+    );
+    assert!(text.contains(" --out ~/records/landing/"), "{text}");
 }
 
 #[test]

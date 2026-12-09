@@ -34,6 +34,24 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   it keeps one in every session. A grove without `grove watch` leaves no error pane. The palette's **grove: Watch**
   opens one, or focuses it.
 
+- **Read your writes.** After its steps, `grove do` (and the dashboard's run) reads again what they touched: the
+  forge facts of the item's repository, and of each repository a landing plan names, past the forge cache's 5
+  minutes and for those repositories alone; then it updates the saved inbox with those repositories' items, so an
+  item a step ended leaves it at once and one that changed is replaced. A pull request `grove do` merged or landed
+  is no longer listed as open. While a full read holds `inbox.lock`, the save is left to it.
+- **`acted`** on an item in `grove/1` (an added field), and **done N ago · confirming** in `grove inbox --cached`,
+  Rex's picker and the dashboard (a forge item's row says `confirming`): a step from the action log ended after the
+  item's facts were read, so it may show the state before the step, until a fresh read. Only runs whose steps all
+  exited 0 and that have a step above `read` count.
+
+- **Write plan** for a prepared release: with a release branch prepared and its pull request open on the forge, the
+  `release.unreleased` item's next step is `asst land plan OWNER/NAME#PR OWNER/NAME@vX.Y.Z --id DATE-NAME-vX.Y.Z
+  --out PLANS/YYYY-MM` (local; `PLANS` is `release.plans`), so the flow is Prepare release, Write plan, Sign plan,
+  Land plan. Once the plan file is written and not yet committed, the step is **Commit plan** (manual). While the
+  forge has no pull request from the branch, the item is **Waiting on PR**: manual and in the housekeeping tier
+  (`N waiting`), not "needs you". The fact `hand_off` says which. This replaces the text-only "ask the lead for its
+  landing plan".
+
 ### Fixed
 
 - The tests drop the `POT_*` variables of the environment they run in, so `cargo test` inside a pot run behaves as on

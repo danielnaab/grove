@@ -27,14 +27,19 @@ use crate::forge::read::{self, Mode, PullView, RepoView, Report};
 use crate::sources::State;
 use crate::step::{Class, Step};
 
-/// The forge items, the forge source's state, and when the forges' facts were last refreshed (the oldest of them;
-/// none when a forge has no successful refresh).
-pub fn items(ctx: &Context, setup: &Setup, mode: Mode) -> (Vec<Draft>, State, Option<SystemTime>) {
+/// Each repository's open pull requests as the forge facts have them, by the repository's identity: its head
+/// branch and number. A repository whose pull requests are unknown is not in it.
+pub type OpenPulls = BTreeMap<String, Vec<(String, u64)>>;
+
+/// The forge items, the forge source's state, when the forges' facts were last refreshed (the oldest of them; none
+/// when a forge has no successful refresh), and the open pull requests (for a prepared release's Write plan).
+pub fn items(ctx: &Context, setup: &Setup, mode: Mode) -> (Vec<Draft>, State, Option<SystemTime>, OpenPulls) {
     if setup.config.forges.is_empty() {
         return (
             Vec::new(),
             State::Absent("no [forges] in grove.toml".into()),
             None,
+            OpenPulls::new(),
         );
     }
     let report = read::read(ctx, setup, None, mode);
@@ -44,7 +49,21 @@ pub fn items(ctx: &Context, setup: &Setup, mode: Mode) -> (Vec<Draft>, State, Op
         .map(|f| f.refresh.get().map(|_| f.refresh.observed_at))
         .collect::<Option<Vec<_>>>()
         .and_then(|at| at.into_iter().min());
-    (drafts(ctx, setup, &report), report.state(), refreshed)
+    let open = report
+        .repos
+        .iter()
+        .filter_map(|r| {
+            let pulls = r.pulls.get()?;
+            Some((
+                r.id.clone(),
+                pulls
+                    .iter()
+                    .map(|p| (p.pull.head.clone(), p.pull.number))
+                    .collect(),
+            ))
+        })
+        .collect();
+    (drafts(ctx, setup, &report), report.state(), refreshed, open)
 }
 
 /// Refresh the forges' cache (`Mode::Refresh` now, `Mode::Auto` when stale) and return the source's state. The

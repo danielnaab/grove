@@ -73,6 +73,7 @@ fn item(id: &str, kind: &'static str, group: &'static str, title: &str, next: Ve
         folded_into: None,
         repo_name: None,
         chosen: None,
+        acted: None,
     }
 }
 
@@ -1893,4 +1894,103 @@ fn clicks_find_their_rows_in_every_layout() {
     let z = spot(&app, "⏎ run", "z layout");
     click(&mut app, z, t + Duration::from_secs(1));
     assert_eq!(app.split, Split::Balanced);
+}
+
+/// A step on a forge item after the forge cache was read marks it `confirming` on its row and in the detail; a local
+/// item read after the step is not marked, nor is one whose step was a read.
+#[test]
+fn a_forge_item_acted_on_since_the_cache_is_confirming() {
+    let cached = now() - Duration::from_secs(240);
+    let mut pr = item(
+        "pr:git.example.org/daniel/alpha#4",
+        "forge.pr",
+        "forge",
+        "alpha #4: fix the build",
+        vec![Step::run(
+            ["git", "push"],
+            Path::new("/home/u/src/alpha"),
+            Class::Push,
+        )],
+    );
+    for fact in pr.facts.values_mut() {
+        fact.observed_at = cached;
+    }
+    let local = item(
+        "git.unpushed:testhost:/home/u/src/beta:main",
+        "git.unpushed",
+        "git",
+        "beta: main 1 ahead",
+        vec![Step::run(
+            ["git", "push"],
+            Path::new("/home/u/src/beta"),
+            Class::Push,
+        )],
+    );
+    let step = |id: &str, n: u64, class: &str, at: &str| Action {
+        action: format!("{}-7-{n}", at.replace(['-', ':'], "")),
+        item: id.into(),
+        short: String::new(),
+        rev: None,
+        at: at.into(),
+        who: None,
+        via: Some("tui".into()),
+        host: Some("testhost".into()),
+        class: Some(class.into()),
+        confirmed: Some("answer".into()),
+        step: Some(n),
+        of: Some(1),
+        argv: vec!["git".into(), "push".into()],
+        cwd: None,
+        signs: None,
+        end: Some(Outcome {
+            exit: Some(0),
+            signal: None,
+            ms: Some(1),
+            error: None,
+            ended_at: at.into(),
+        }),
+    };
+    // Two minutes ago: after the cache (4 minutes ago), before the local read (3 seconds ago).
+    let at = "2026-12-01T15:58:00Z";
+    let actions = vec![step(&pr.id, 1, "push", at), step(&local.id, 1, "push", at)];
+    let mut items = vec![pr, local];
+    let read = now() - Duration::from_secs(3);
+    grove::inbox::overlay(&mut items, &actions, |_| read);
+    assert_eq!(items[0].acted.as_ref().map(|a| a.at.as_str()), Some(at));
+    assert!(items[1].acted.is_none());
+
+    let mut ctx = ctx();
+    ctx.now = read;
+    let inbox = Inbox::new(&ctx, items, sources(), Some(cached));
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        ctx,
+        inbox,
+        actions: Vec::new(),
+    }));
+    let screen = render(&app, 120, 30);
+    let row = screen
+        .lines()
+        .find(|l| l.contains("▸ Open  alpha"))
+        .unwrap_or_else(|| panic!("{screen}"));
+    assert!(row.contains("confirming"), "{screen}");
+    assert!(screen.contains("done 1m ago · confirming"), "{screen}");
+
+    // A read step changes nothing: no mark.
+    let mut items = vec![item(
+        "pr:git.example.org/daniel/alpha#5",
+        "forge.pr",
+        "forge",
+        "alpha #5",
+        Vec::new(),
+    )];
+    for fact in items[0].facts.values_mut() {
+        fact.observed_at = cached;
+    }
+    grove::inbox::overlay(
+        &mut items,
+        &[step("pr:git.example.org/daniel/alpha#5", 1, "read", at)],
+        |_| read,
+    );
+    assert!(items[0].acted.is_none());
 }

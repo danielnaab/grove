@@ -34,7 +34,7 @@ pub fn verb(kind: &str) -> &'static str {
 
 /// Each verb's short form, for the dashboard's verb column (`docs/concepts/inbox.md` §16): one word of at most six
 /// characters, so the column stays narrow. The full verb is in the detail pane, the status line and `grove inbox`.
-pub const WORDS: [(&str, &str); 19] = [
+pub const WORDS: [(&str, &str); 22] = [
     ("Push", "Push"),
     ("Fast-forward", "Sync"),
     ("See changes", "Look"),
@@ -46,6 +46,9 @@ pub const WORDS: [(&str, &str); 19] = [
     ("Report", "Report"),
     ("Fix", "Fix"),
     ("Prepare release", "Prep"),
+    ("Write plan", "Write"),
+    ("Commit plan", "Commit"),
+    ("Waiting on PR", "Wait"),
     ("Sign plan", "Sign"),
     ("Land plan", "Land"),
     ("Open PR", "Open"),
@@ -176,6 +179,25 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
             "This host's report is not verified, or is old. Make a fresh one on that host.".to_string()
         }
         "pot.doctor" => "pot doctor marks a check. Do what it says, then it clears.".to_string(),
+        "release.unreleased" if fact(facts, "hand_off").is_some() => {
+            let hand_off = fact(facts, "hand_off").unwrap_or(&Value::Null);
+            let branch = hand_off["branch"].as_str().unwrap_or("its release branch");
+            let plan = hand_off["plan"].as_str().unwrap_or("its plan");
+            match (hand_off["state"].as_str(), hand_off["pull"].as_u64()) {
+                (Some("commit"), _) => format!(
+                    "Its landing plan {plan} is written. Commit it in the plans checkout; then sign it and land it."
+                ),
+                (Some("waiting"), _) => format!(
+                    "{branch} is prepared; its pull request is not open yet. Nothing to do until it is."
+                ),
+                (_, Some(n)) => format!(
+                    "{branch} is prepared as pull request #{n}. Write its landing plan; then sign it and land it."
+                ),
+                _ => format!(
+                    "{branch} is prepared. Write its landing plan from its pull request; then sign it and land it."
+                ),
+            }
+        }
         "release.unreleased" => {
             let commits = fact(facts, "unreleased")
                 .and_then(|u| u["commits"].as_u64())

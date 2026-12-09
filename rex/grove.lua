@@ -1,10 +1,10 @@
--- grove's Rex module: the inbox as a native picker, and the dashboard in a floating layer.
+-- grove's Rex module: the inbox as a native picker, and the dashboard, here and rollout in floating layers.
 --
 --   local ok, grove = pcall(require, "grove")
 --   if ok then grove.setup() end
 --   rex.bind("cmd+shift+g", "grove_inbox")   -- the config owns keys; this module binds none
 --
--- Guide: docs/guides/rex.md in grove's repository. Three actions, in the palette under "grove":
+-- Guide: docs/guides/rex.md in grove's repository. Five actions, in the palette under "grove":
 --
 --   grove_inbox      "grove: Inbox…"   prints grove's saved inbox (`grove inbox --cached --json`, no source read),
 --                                      starts a full read in the background that saves the next one, shows the
@@ -14,6 +14,9 @@
 --                                      A stale list cannot run a changed item: `grove do` reads it again and refuses
 --                                      one that ended or whose rev changed.
 --   grove_dashboard  "grove: Dashboard" bare `grove` (the dashboard) in a floating layer.
+--   grove_here       "grove: Here"      `grove here` (what the session's host owes) in a floating layer, until Enter.
+--   grove_rollout    "grove: Rollout"   `grove rollout` (each release against its consumers) in a floating layer,
+--                                      until Enter.
 --   grove_watch      "grove: Watch"     opens `grove watch` in a small pane of the session (M.start_watcher), or
 --                                      focuses the one already there.
 --
@@ -81,7 +84,7 @@ rc=$?
 if [ "$when" = always ] || [ "$rc" -ne 0 ]; then
   case $rc in
     0) what="done" ;;
-    3) what="partial: some items failed" ;;
+    3) what="partial: some sources were unreadable" ;;
     10) what="not run: a person has to decide" ;;
     *) what="failed" ;;
   esac
@@ -534,6 +537,29 @@ function M.setup(opts)
     keywords = "grove dashboard inbox tui",
     run = function(ctx)
       return { layer = open_layer(ctx, "grove", {}, "failure") }
+    end,
+  }
+
+  -- Two views that change nothing, in a layer that stays on screen until Enter.
+  rex.action {
+    name = "grove_here",
+    title = "grove: Here",
+    description = "Open grove here (what this host owes: pull, bump, switch) in a floating pane on the session's host",
+    category = "grove",
+    keywords = "grove here host owes pull bump switch activated home-manager",
+    run = function(ctx)
+      return { layer = open_layer(ctx, "grove here", { "here" }, "always") }
+    end,
+  }
+
+  rex.action {
+    name = "grove_rollout",
+    title = "grove: Rollout",
+    description = "Open grove rollout (each provider's latest release against its consumers and hosts) in a floating pane",
+    category = "grove",
+    keywords = "grove rollout release provider consumers pins hosts convergence",
+    run = function(ctx)
+      return { layer = open_layer(ctx, "grove rollout", { "rollout" }, "always") }
     end,
   }
 

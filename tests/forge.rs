@@ -486,11 +486,27 @@ fn a_corrupt_cache_is_empty_and_rewritten() {
     assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok());
 }
 
+/// "At once" means both refreshes are in flight together: one waits for the other's lock, then serves its cache. A
+/// refresh that starts after the other has finished refreshes again, as an explicit `--refresh` should. So the test
+/// holds both forges' locks itself until both processes have started, rather than hoping they overlap: under load,
+/// the first could finish before the second had read the cache.
 #[test]
 fn two_refreshes_at_once_make_one_refresh_of_requests() {
     let fw = forge_world(&["cred"]);
+    let dir = fw.state().join("forge");
+    std::fs::create_dir_all(&dir).unwrap();
+    let locks = [dir.join("forgejo.lock"), dir.join("github.lock")];
+    for lock in &locks {
+        std::fs::write(lock, "0\n").unwrap();
+    }
     let a = fw.world.grove(&["forge", "--refresh", "--json"]).spawn().unwrap();
     let b = fw.world.grove(&["forge", "--refresh", "--json"]).spawn().unwrap();
+    // Well within the refresh deadline (30 s), and long enough for both to reach the lock on a loaded machine.
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(fw.forgejo.log().is_empty() && fw.github.log().is_empty());
+    for lock in &locks {
+        std::fs::remove_file(lock).unwrap();
+    }
     let (a, b) = (a.wait_with_output().unwrap(), b.wait_with_output().unwrap());
     assert!(a.status.success() && b.status.success());
     assert_eq!(fw.forgejo.log().len(), 14, "{:#?}", paths(&fw.forgejo));

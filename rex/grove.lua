@@ -468,10 +468,17 @@ function M.start_watcher(target, opts)
 end
 
 -- start_watcher for every session the Rex server has now (`session.list`), for a `rex do` script to call when it
--- starts, before it waits for session_created. Returns the number started; a session that fails is skipped, and
--- its sentence passed to opts.on_error(session_id, message) when given.
+-- starts, before it waits for session_created. A `rex do` script's stream is attached only to its own session, and
+-- the server refuses new_split in any other with 409 "stream is not attached to session" (platform-vm, 2026-12-08),
+-- so this first attaches to all of them (`session.attach_all`, event_scope "all", which also delivers
+-- session_created to the script's handlers). Returns the number started; a session that fails is skipped, and its
+-- sentence passed to opts.on_error(session_id, message) when given.
 function M.start_watchers(opts)
   opts = opts or {}
+  local attached, why = rex.call("session.attach_all", { event_scope = "all" })
+  if attached == nil then
+    error("grove: could not attach to every session (" .. tostring(why) .. ")", 0)
+  end
   local r, err = rex.call("session.list", {})
   if r == nil then
     error("grove: could not list the sessions (" .. tostring(err) .. ")", 0)

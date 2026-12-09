@@ -143,7 +143,8 @@ local grove = require("grove")
 
 local function report(session_id, err) print("grove watch in " .. tostring(session_id) .. ": " .. tostring(err)) end
 
--- The sessions there are now (`session.list`; `rex.session.list` is not a function, the server's method is).
+-- Attaches to every session first (`session.attach_all`): a `rex do` script's stream is attached only to its own
+-- session, and new_split in another is refused (409) until then. Then the sessions there are now (`session.list`).
 grove.start_watchers({ on_error = report })
 
 rex.on("session_created", function(ctx, ev)
@@ -286,7 +287,7 @@ profiles; `grove.shq` quotes a word for the remote shell. The workstation's `ope
 |---|---|
 | `setup(opts)` | registers `grove_inbox`, `grove_dashboard`, `grove_here`, `grove_rollout` and `grove_watch`. `opts.exec` as above. Returns the module |
 | `start_watcher(session, opts)` | one `grove watch` per session, in a small split: [A watcher per session](#a-watcher-per-session). Returns `{ block, started }` |
-| `start_watchers(opts)` | `start_watcher` for each session the server has (`rex.call("session.list", {})`); returns how many it started. `opts.on_error(session_id, message)` hears the ones that failed |
+| `start_watchers(opts)` | attaches to every session (`rex.call("session.attach_all", { event_scope = "all" })`), then `start_watcher` for each session the server has (`rex.call("session.list", {})`); returns how many it started. `opts.on_error(session_id, message)` hears the ones that failed |
 | `default_exec(ctx, argv, timeout)` | `rex.exec` of `host_argv(argv)` on this machine |
 | `host_argv(argv)`, `shq(s)` | the `PATH`-setting `/bin/sh -c` wrapper, and POSIX quoting, for your own `exec` |
 | `read_inbox(ctx, exec)` | the decoded `grove inbox --cached --json` document; raises a sentence otherwise |

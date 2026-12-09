@@ -7,7 +7,7 @@ sources:
   - "G2.1 UX pass, slice 1: two tiers, decided by Daniel 2026-12-01 (docs/concepts/inbox.md §12)"
   - "G2.1 UX pass, slice 2: verbs, sentences and alternatives, decided by Daniel 2026-12-01/02 (docs/concepts/inbox.md §13)"
   - "The saved inbox (--cached), for Rex's picker, asked for by Daniel 2026-12-07: a read took 7-8 s on platform-vm"
-  - "Read your writes and marked acted items (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
+  - "Read your writes, marked acted items and Write plan (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
 ---
 
 # grove inbox
@@ -29,7 +29,7 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `pin.behind` | `tuteur status --json` (status/1), `flake.lock` | pin behind its provider's latest release, or off release (as `grove rollout`) | `tuteur upgrade …` or `nix flake update …` (local); a flake input that names its tag is manual |
 | `host.step` | `~/.config/grove/activated/REPO` (this host), host reports (others) | host and config repository whose activated commit is not the repository's `HEAD` here | `hosts.HOST.after` as `sh -c` in the repository (host) |
 | `host.report` | host reports | report not verified, or older than 2 days | on that host, `grove here --report`, signed and copied (manual) |
-| `release.unreleased` | git (local tags, `origin/main` as of the last fetch, remote `agent/release-*`), `tuteur release verify --json` (release/1), the release conventions | repository with a signed `vX.Y.Z` tag and commits on `origin/main` after the latest, that no open landing plan names | `release.prepare` from grove.toml with `{repo}`, `{path}`, `{version}` filled in (push); without it, or with a release branch already prepared, manual |
+| `release.unreleased` | git (local tags, `origin/main` as of the last fetch, remote `agent/release-*`), `tuteur release verify --json` (release/1), the release conventions | repository with a signed `vX.Y.Z` tag and commits on `origin/main` after the latest, that no open landing plan names | `release.prepare` from grove.toml with `{repo}`, `{path}`, `{version}` filled in (push); without it, manual. With a release branch already prepared: **Write plan**, `asst land plan OWNER/NAME#PR OWNER/NAME@vX.Y.Z --id DATE-NAME-vX.Y.Z --out PLANS/YYYY-MM` (local); **Commit plan** once written (manual); **Waiting on PR** while it has no pull request (manual, housekeeping) |
 | `plan.sign` | landing plans (`landing-plan/1`) under `release.plans`, at its checkout's `HEAD` | plan with no `ID.md.sig` beside it, not expired | `ssh-keygen -Y sign -f KEY -n landing-plan ID.md` (sign), then the lander's preflight `asst land --plan ID.md --dry-run --sign-tags --json` (read) |
 | `plan.land` | landing plans, their `.sig` and the lander's `ID.outcome.json` | signed plan the lander has not landed in full; or an expired plan not landed | `asst land --plan ID.md --sign-tags` (merge); expired: ask the lead for a new plan (manual) |
 | `pot.doctor` | `pot doctor --json` (doctor/1) here, and each host report | row `pot doctor` marks, on a host | pot's `fix`, or "run `pot doctor`" (manual) |
@@ -49,6 +49,19 @@ patch after the latest release; a version already tagged is passed over (tags ne
 release, the one the title names ("since v1.1.0"), never from the highest version tag: tuteur's history holds
 graft's `v2.x` tags and changelog sections below its own `v0.4`, and an unsigned `v1.2.0` is no release. An open landing plan
 that names the repository ends the item: the plan's items carry it from there.
+
+**A prepared release is handed on** (the [inbox note](../../concepts/inbox.md) §18): Prepare release, Write plan,
+Sign plan, Land plan. With a prepared branch, the forge facts give its open pull request, and the next step writes
+the landing plan: `asst land plan OWNER/NAME#PR OWNER/NAME@vX.Y.Z --id DATE-NAME-vX.Y.Z --out PLANS/YYYY-MM`
+(class `local`, in the checkout), where `OWNER/NAME` is the repository's forge slug, `X.Y.Z` the branch's version,
+`DATE` today (UTC), `NAME` the repository's name on the forge, and `PLANS` is `release.plans`. The fact
+`hand_off` says which step it is (`state`: `write`, `commit` or `waiting`), with the branch, the pull request and
+the plan's id. Plans are read at their checkout's `HEAD`, so once the plan file is written (any day's
+`PLANS/*/*-NAME-vX.Y.Z.md`), the step is **Commit plan** (manual: committing is yours), and once it is committed
+the item ends and the plan's Sign plan takes over. While the forge has no open pull request from the branch, the
+step is someone else's: **Waiting on PR**, manual, and in the housekeeping tier (`N waiting` on the repository's
+line), not "needs you". Without the forge's facts for the repository, or without `release.plans`, Write plan is
+manual and its text is the command, with what is missing to fill in.
 
 Every item has:
 

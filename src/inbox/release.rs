@@ -15,14 +15,21 @@
 //!   the latest release and not already tagged, else the next patch after the latest release that is not already tagged (tags never
 //!   move). Never the highest version tag: tuteur's history holds graft's v2.x tags under its own v0.4.
 //!
-//! The next step is `release.prepare` from grove.toml (Decision 3), class `push`, in the checkout. Without it, or
-//! when a release branch is already prepared (one open release branch per repository), the step is manual:
-//! choosing a version makes promises, so grove offers a prepare only on the person's key press.
+//! The next step is `release.prepare` from grove.toml (Decision 3), class `push`, in the checkout. Without it, the
+//! step is manual: choosing a version makes promises, so grove offers a prepare only on the person's key press.
+//!
+//! When a release branch is already prepared (one open release branch per repository), the release is handed off
+//! (`hand_off`, after the forges are read; `docs/concepts/inbox.md` §18): **Write plan**, `asst land plan
+//! OWNER/NAME#PR OWNER/NAME@vX.Y.Z --id DATE-NAME-vX.Y.Z --out PLANS/YYYY-MM` (local), with the branch's open pull
+//! request from the forge facts and `release.plans`; **Commit plan** (manual) once that file is written and not yet
+//! committed (plans are read at `HEAD`); **Waiting on PR** (manual, housekeeping) while the forge has no open pull
+//! request from the branch. Without the forge's facts or `release.plans`, Write plan is manual text with the command.
 
 use std::collections::BTreeMap;
 
 use serde_json::json;
 
+use super::forge::OpenPulls;
 use super::{Alt, Draft, repo_identity, time};
 use crate::commands::Setup;
 use crate::context::Context;
@@ -208,7 +215,8 @@ fn prepare(
     prepared: &[String],
 ) -> Step {
     if let Some(branch) = prepared.first() {
-        return Step::manual(format!("{branch} is prepared: ask the lead for its landing plan"));
+        // `hand_off` replaces it, once the forge's pull requests are known.
+        return Step::manual(format!("{branch} is prepared: write its landing plan"));
     }
     let Some(argv) = &setup.config.prepare else {
         return Step::manual(format!(
@@ -310,6 +318,139 @@ fn changelog_versions(text: &str) -> Vec<Version> {
             pins::version(&format!("v{}", &rest[..end]))
         })
         .collect()
+}
+
+/// Hand a prepared release on (module docs): set each prepared release's next step, verb, `hand_off` fact and rev
+/// from its branch's pull request (`open`, the forge facts; a repository missing from it is unknown) and
+/// `release.plans`.
+#[allow(clippy::too_many_lines)] // the hand-off's four cases, side by side
+pub fn hand_off(ctx: &Context, setup: &Setup, drafts: &mut [Draft], open: &OpenPulls) {
+    for draft in drafts.iter_mut() {
+        let branch = draft
+            .facts
+            .get("prepared")
+            .and_then(|f| f.value.as_ref().ok())
+            .and_then(serde_json::Value::as_array)
+            .and_then(|a| a.first())
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_string);
+        let (Some(branch), Some(identity)) = (branch, draft.repo.clone()) else {
+            continue;
+        };
+        let Some(repo) = setup.repos.iter().find(|r| repo_identity(ctx, r) == identity) else {
+            continue;
+        };
+        let head = branch.strip_prefix("origin/").unwrap_or(&branch).to_string();
+        let version = head
+            .rsplit_once("release-")
+            .map(|(_, v)| v.trim_start_matches('v').to_string())
+            .unwrap_or_default();
+        let slug = identity
+            .split_once('/')
+            .map_or(identity.as_str(), |(_, s)| s)
+            .to_string();
+        let name = slug.rsplit('/').next().unwrap_or(&slug).to_string();
+        let today = time(ctx.now);
+        let (day, month) = (&today[..10], &today[..7]);
+        let plan = format!("{day}-{name}-v{version}");
+        let plans = setup.config.plans.as_deref().map(|p| ctx.expand(p));
+        let out = plans.as_ref().map(|p| p.join(month));
+        let shown_out = out.as_ref().map_or_else(
+            || format!("PLANS/{month} (set [release] plans in grove.toml)"),
+            |o| ctx.tilde(o),
+        );
+        // None: the forge's pull requests for it are unknown; Some(None): known, none from the branch.
+        let pull: Option<Option<u64>> = open
+            .get(&identity)
+            .map(|pulls| pulls.iter().find(|(h, _)| *h == head).map(|(_, n)| *n));
+        let written = plans.as_deref().and_then(|p| written_plan(p, &name, &version));
+        let command =
+            |pr: &str| format!("asst land plan {slug}#{pr} {slug}@v{version} --id {plan} --out {shown_out}");
+
+        let (state, verb, step) = match (&written, pull, &out) {
+            (Some(file), _, _) => (
+                "commit",
+                "Commit plan",
+                Step::manual(format!(
+                    "commit {} in its checkout; then Sign plan offers it",
+                    ctx.tilde(file)
+                )),
+            ),
+            (None, Some(Some(n)), Some(out)) => (
+                "write",
+                "Write plan",
+                Step::run(
+                    [
+                        "asst".to_string(),
+                        "land".into(),
+                        "plan".into(),
+                        format!("{slug}#{n}"),
+                        format!("{slug}@v{version}"),
+                        "--id".into(),
+                        plan.clone(),
+                        "--out".into(),
+                        out.display().to_string(),
+                    ],
+                    &repo.path,
+                    Class::Local,
+                ),
+            ),
+            (None, Some(Some(n)), None) => (
+                "write",
+                "Write plan",
+                Step::manual(format!(
+                    "set [release] plans in grove.toml, then write its landing plan: {}",
+                    command(&n.to_string())
+                )),
+            ),
+            (None, Some(None), _) => (
+                "waiting",
+                "Waiting on PR",
+                Step::manual(format!(
+                    "waiting on a pull request from {head} (whoever prepared it opens it)"
+                )),
+            ),
+            (None, None, _) => (
+                "write",
+                "Write plan",
+                Step::manual(format!(
+                    "write its landing plan with {head}'s pull request number as PR: {}",
+                    command("PR")
+                )),
+            ),
+        };
+        let pull_number = pull.flatten();
+        let source = if pull.is_some() { "forge" } else { "git" };
+        draft.facts.insert(
+            "hand_off".into(),
+            Draft::fact(
+                json!({
+                    "state": state,
+                    "branch": head,
+                    "pull": pull_number,
+                    "plan": plan,
+                    "file": written,
+                }),
+                source,
+                ctx.now,
+            ),
+        );
+        draft.rev["hand_off"] = json!({ "state": state, "pull": pull_number });
+        draft.verb = Some(verb);
+        draft.next = vec![step];
+    }
+}
+
+/// A plan for NAME vVERSION already written under the plans directory (`MONTH/DATE-NAME-vVERSION.md`), whatever its
+/// day: Write plan wrote it, and it waits to be committed (plans are read at `HEAD`, where it would end the item).
+fn written_plan(plans: &std::path::Path, name: &str, version: &str) -> Option<std::path::PathBuf> {
+    let pattern = format!(
+        "{}/*/*-{}-v{}.md",
+        glob::Pattern::escape(&plans.display().to_string()),
+        glob::Pattern::escape(name),
+        glob::Pattern::escape(version)
+    );
+    glob::glob(&pattern).ok()?.filter_map(Result::ok).max()
 }
 
 #[cfg(test)]

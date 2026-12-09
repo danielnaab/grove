@@ -104,6 +104,9 @@ pub fn list_title(ctx: &Context, item: &Item) -> String {
     }
 }
 
+/// How a verb starts when the next step is someone else's (`Waiting on PR`): such an item is housekeeping.
+pub const WAITING_ON: &str = "Waiting on";
+
 /// An item kind's tier (`docs/concepts/inbox.md` §12).
 pub fn tier_of(kind: &str) -> &'static str {
     if kind.starts_with("git.") || kind == "pin.behind" {
@@ -507,8 +510,10 @@ pub fn housekeeping<'a>(items: impl IntoIterator<Item = &'a Item>) -> Vec<(House
                 }
             }
             let n = |kind: &str| counts.get(kind).copied().unwrap_or(0);
+            let waiting = items.iter().filter(|i| i.verb.starts_with(WAITING_ON)).count();
             let parts: Vec<String> = [
                 (worktrees, output::plural(worktrees, "old worktree")),
+                (waiting, format!("{waiting} waiting")),
                 (n("git.unpushed"), format!("{} unpushed", n("git.unpushed"))),
                 (n("git.dirty"), format!("{} dirty", n("git.dirty"))),
                 (n("git.behind"), format!("{} behind", n("git.behind"))),
@@ -826,14 +831,16 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     let (mut drafts, git, folds) = git_read;
     let (run_drafts, pot, plan_drafts, landing, release_drafts) = pot_read;
     let ((host_drafts, hosts), (doctor_drafts, doctor)) = hosts_read;
-    let (forge_drafts, forge, forge_at) = forge_read;
+    let (forge_drafts, forge, forge_at, open_pulls) = forge_read;
     drafts.extend(run_drafts);
     let (pin_drafts, tuteur) = pins_read?;
     drafts.extend(pin_drafts);
     drafts.extend(host_drafts);
     drafts.extend(doctor_drafts);
     drafts.extend(plan_drafts);
-    drafts.extend(release_drafts?);
+    let mut release_drafts = release_drafts?;
+    release::hand_off(ctx, setup, &mut release_drafts, &open_pulls);
+    drafts.extend(release_drafts);
     drafts.extend(forge_drafts);
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
@@ -1002,6 +1009,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         format!("{}:{}", prefix(d.kind, &where_), d.id)
     };
     let class = step::class_of(&d.next);
+    let verb = d.verb.unwrap_or_else(|| words::verb(d.kind));
     let why_not = if d.next.is_empty() {
         None
     } else if inside_pot {
@@ -1020,9 +1028,14 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         rev: digest(d.rev.to_string().as_bytes())[..12].to_string(),
         id,
         kind: d.kind,
-        verb: d.verb.unwrap_or_else(|| words::verb(d.kind)),
+        verb,
         group: d.group,
-        tier: tier_of(d.kind),
+        // A step someone else owns is not yours to do: housekeeping, until it is (§18).
+        tier: if verb.starts_with(WAITING_ON) {
+            HOUSEKEEPING
+        } else {
+            tier_of(d.kind)
+        },
         sentence: words::sentence(d.kind, &d.title, &d.facts),
         title: d.title,
         repo: d.repo,

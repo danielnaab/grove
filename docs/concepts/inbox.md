@@ -655,9 +655,15 @@ changes, and two things not to do.
   It counts a run whose every step exited 0 and that has a step above `read`: a read changes nothing, and a failed
   step may have done nothing. In `grove/1` the mark is the item's `acted` (`at`, `action`, `class`), an added field;
   it is never saved.
-- **Write plan.** A prepared release's next step writes its landing plan (below), so the flow is Prepare release,
-  Write plan, Sign plan, Land plan. A step owned by someone else is labelled **Waiting on …** and kept out of
-  "needs you".
+- **Write plan.** A prepared release's next step writes its landing plan, as the lead did by hand for tuteur
+  v0.5.0 and knowledge-base-kit v3.0.2: `asst land plan OWNER/NAME#PR OWNER/NAME@vX.Y.Z --id DATE-NAME-vX.Y.Z
+  --out PLANS/YYYY-MM`, class `local` (it writes a file and publishes nothing), with the pull request from the
+  forge facts (the open one whose head is the prepared branch) and `PLANS` from `release.plans`. So the flow is
+  Prepare release, Write plan, Sign plan, Land plan. Plans are read at `HEAD` (Decision 5), so between Write plan
+  and Sign plan the item says **Commit plan** (manual: the commit is the person's). A step owned by someone else is
+  labelled **Waiting on …** and kept out of "needs you": while the forge has no open pull request from the branch,
+  the item is **Waiting on PR**, manual, in the housekeeping tier. Without forge facts or `release.plans`, Write plan
+  is manual text with the command.
 - **Not:** a shorter forge cache time (forge load and rate limits), or a full read when the picker opens (the 7-8 s
   the saved inbox was added to avoid).
 

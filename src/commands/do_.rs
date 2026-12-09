@@ -2,7 +2,8 @@
 //! (`docs/reference/cli/do.md`). The only command that changes anything.
 //!
 //! Re-derive the inbox, check every item may run here, show the steps, confirm by class (`act::policy`), run,
-//! and re-derive again to say whether each item ended. Nothing runs when any named item may not: a person
+//! and re-derive again to say whether each item ended: after reading again what the steps touched (their
+//! repositories' forge facts past the cache's time), which also updates grove's saved inbox (`act::read_again`). Nothing runs when any named item may not: a person
 //! decides first.
 
 use std::io::IsTerminal;
@@ -141,8 +142,8 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         ran.push(act::run(ctx, item, *how, act::Via::Cli, &mut counter, ctx.json)?);
     }
 
-    // Re-derive: did each item end?
-    let after = inbox::collect(ctx, &setup).ok();
+    // Read your writes, and re-derive: did each item end?
+    let after = act::read_again(ctx, &setup, &items, inbox::ForgeMode::Auto);
     let ended = |item: &Item| after.as_ref().map(|a| a.items.iter().all(|i| i.id != item.id));
     let failed = ran.iter().filter(|steps| !steps.iter().all(Ran::ok)).count();
     let mut results = Vec::new();

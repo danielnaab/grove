@@ -1101,3 +1101,54 @@ fn a_missing_credential_is_an_item_until_it_works() {
         "{json:#}"
     );
 }
+
+#[test]
+fn a_pull_request_merged_by_a_step_leaves_the_inbox_and_the_saved_inbox_at_once() {
+    let fw = forge_world(&["cred"]);
+    let id = format!("pr:{}/daniel/wiki#41", fw.forgejo.host());
+    let item = inbox_item(&fw, &id); // a full read: refreshes the forge, and saves the inbox
+    let short = item["short"].as_str().unwrap().to_string();
+    assert_eq!(argv(&item["next"]), [["grove", "open", ".", "--pr", "41"]]);
+
+    // The forge merges it while grove's cache is still fresh (5 minutes): no open pull request in wiki any more.
+    fw.forgejo.put(
+        "/api/v1/repos/daniel/wiki/pulls?state=open&limit=50",
+        &serde_json::json!([]),
+    );
+    fw.forgejo.put(
+        "/api/v1/repos/issues/search?type=pulls&state=open&review_requested=true&limit=50",
+        &serde_json::json!([]),
+    );
+    fw.world.stub("grove", "#!/bin/sh\nexit 0\n"); // the step, `grove open . --pr 41`
+    fw.forgejo.take_log();
+    let out = fw.grove(&["do", &short, "--execute"]);
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    // Read your writes: wiki's forge facts are read again past the cache time, and only wiki's.
+    let asked = paths(&fw.forgejo);
+    assert!(
+        asked
+            .iter()
+            .any(|p| p.starts_with("/api/v1/repos/daniel/wiki/pulls")),
+        "{asked:?}"
+    );
+    assert!(!asked.iter().any(|p| p.contains("/daniel/alpha/")), "{asked:?}");
+    assert!(
+        out.stdout.contains(&format!("ended: forge.pr {short}")),
+        "{}",
+        out.stdout
+    );
+
+    let saved = fw.grove(&["inbox", "--cached", "--json"]).json();
+    assert_eq!(saved["cached"], true);
+    let ids: Vec<&str> = saved["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["id"].as_str().unwrap())
+        .collect();
+    assert!(!ids.contains(&id.as_str()), "{ids:?}");
+    assert!(
+        ids.contains(&format!("pr:{}/daniel/alpha#4", fw.forgejo.host()).as_str()),
+        "other repositories' items stay: {ids:?}"
+    );
+}

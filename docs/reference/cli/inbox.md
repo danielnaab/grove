@@ -7,6 +7,7 @@ sources:
   - "G2.1 UX pass, slice 1: two tiers, decided by Daniel 2026-12-01 (docs/concepts/inbox.md §12)"
   - "G2.1 UX pass, slice 2: verbs, sentences and alternatives, decided by Daniel 2026-12-01/02 (docs/concepts/inbox.md §13)"
   - "The saved inbox (--cached), for Rex's picker, asked for by Daniel 2026-12-07: a read took 7-8 s on platform-vm"
+  - "Read your writes and marked acted items (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
 ---
 
 # grove inbox
@@ -260,6 +261,16 @@ then reads in full itself; `--cached` with nothing saved waits for it, then prin
 prints the saved inbox instead of waiting (as `--cached` does) when a full read is running (with nothing saved yet,
 it waits and prints what that read saved), and reads in full when none is: the Rex picker's background read uses it,
 so pressing the key again never stacks reads.
+
+**`grove do` updates it.** After its steps, [`grove do`](do.md) reads again what they touched (that repository's git
+facts, and its forge facts past the cache's time) and rewrites those repositories' items in the saved inbox: an
+item that ended leaves, one that changed is replaced. It does not touch the save while a full read holds the lock;
+that read saves when it is done.
+
+**Acted items are marked.** An item with a step in the [action log](log.md) that ended after the item was read
+shows `done N ago · confirming` under it (in JSON, `"acted": {"at", "action", "class"}`), until a fresh read ends
+it or shows it as it is. Only a run whose steps all exited 0 and that changed something counts (a step above
+`read`). A full read marks nothing: it reads every item afresh.
 
 A stale list is only a view: [`grove do ID --rev REV`](do.md) derives the inbox again before it runs anything, and
 refuses an item that has ended or whose rev changed. The [Rex picker](../../guides/rex.md) opens on `--cached` and

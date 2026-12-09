@@ -556,8 +556,8 @@ impl Columns {
     }
 }
 
-/// The right edge of an item's row: `elsewhere` (unless its reference names the host), `hidden`, and the class as a
-/// short tag.
+/// The right edge of an item's row: `elsewhere` (unless its reference names the host), `hidden`, `confirming` (a
+/// step ran on it after its facts were read), and the class as a short tag.
 fn right_text(ctx: &Context, item: &Item, cells: &Cells) -> String {
     let mut right = String::new();
     if item.where_ != ctx.host && cells.reference != item.where_ {
@@ -565,6 +565,9 @@ fn right_text(ctx: &Context, item: &Item, cells: &Cells) -> String {
     }
     if item.hidden.is_some() {
         right.push_str("hidden  ");
+    }
+    if item.acted.is_some() {
+        right.push_str("confirming  ");
     }
     let _ = write!(right, "{:>6}", item.class.name());
     right

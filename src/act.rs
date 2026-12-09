@@ -197,6 +197,49 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
     Ok(item)
 }
 
+/// Read your writes: after `acted`'s steps ran, read again what they touched and update grove's saved inbox. The
+/// forges' facts of the repositories the steps touched (`Item::touches`) are refreshed past the cache's time (a
+/// narrowed refresh: only those repositories, and it leaves the rest of the cache as it was); then the inbox is
+/// derived again as of now (`forge` says how the rest of the forges are read), and the saved inbox takes the touched
+/// repositories' items from it (`inbox::saved::update`). The new inbox, or none when it could not be derived.
+pub fn read_again(
+    ctx: &Context,
+    setup: &crate::commands::Setup,
+    acted: &[&Item],
+    forge: crate::inbox::ForgeMode,
+) -> Option<crate::inbox::Inbox> {
+    let ctx = Context {
+        now: std::time::SystemTime::now(),
+        ..ctx.clone()
+    };
+    let repos: Vec<String> = acted.iter().flat_map(|i| i.touches()).collect();
+    let which: Vec<usize> = setup
+        .repos
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| repos.contains(&crate::inbox::repo_identity(&ctx, r)))
+        .map(|(i, _)| i)
+        .collect();
+    if !setup.config.forges.is_empty() && !which.is_empty() {
+        crate::forge::read::read(&ctx, setup, Some(&which), crate::forge::read::Mode::Refresh);
+    }
+    let after = crate::inbox::collect_with(&ctx, setup, forge).ok()?;
+    if std::env::var_os("POT_POLICY").is_none() {
+        let _ = crate::inbox::saved::update(&ctx, acted, &after);
+    }
+    Some(after)
+}
+
+/// `read_again`, loading the setup first (the dashboard's form).
+pub fn read_again_loaded(
+    ctx: &Context,
+    acted: &[&Item],
+    forge: crate::inbox::ForgeMode,
+) -> Option<crate::inbox::Inbox> {
+    let setup = crate::commands::Setup::load(ctx).ok()?;
+    read_again(ctx, &setup, acted, forge)
+}
+
 /// Which front end started an action, for the log's `via`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Via {

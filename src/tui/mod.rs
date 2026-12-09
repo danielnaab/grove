@@ -10,6 +10,7 @@
 //! - **Refresh:** a thread re-derives the inbox (forges from the cache alone) on start, after every action, on
 //!   `r` and every 10 s; another refreshes the forges' cache on start when it is stale, on `r` (now), and every
 //!   5 minutes (forge decision 5). Keys never wait for either: the screen draws the latest snapshot, with its age.
+//!   A forge item a step ran on since the cache was refreshed is marked `confirming` (`inbox::overlay`).
 //! - **Running:** the dashboard leaves the alternate screen, re-derives the item and runs it only if it is still
 //!   what was shown (`act::prepare`), prints what `grove do` prints, runs the steps with the terminal attached,
 //!   waits for a key and comes back to a fresh refresh. Inside a pot run nothing runs.
@@ -237,10 +238,13 @@ pub fn snapshot(base: &Context) -> std::result::Result<Snapshot, String> {
         now: SystemTime::now(),
         ..base.clone()
     };
-    let inbox = inbox::derive(&ctx, ForgeMode::Cached).map_err(|e| e.message)?;
+    let mut inbox = inbox::derive(&ctx, ForgeMode::Cached).map_err(|e| e.message)?;
     let actions = crate::log::read(&ctx.state_dir())
         .map(|(a, _)| a)
         .unwrap_or_default();
+    // Local facts are read now; a forge item's are as old as the cache: a step on it since then is "confirming".
+    let at = inbox.observed_at.0;
+    inbox::overlay(&mut inbox.items, &actions, |_| at);
     Ok(Snapshot { ctx, inbox, actions })
 }
 
@@ -286,12 +290,12 @@ fn run_one(
         println!("{line}");
     }
     match crate::act::run(&ctx, &item, confirmed, crate::act::Via::Tui, counter, false) {
-        Ok(_) => match inbox::derive(&ctx, ForgeMode::Cached) {
-            Ok(after) if after.items.iter().all(|i| i.id != item.id) => {
+        Ok(_) => match crate::act::read_again_loaded(&ctx, &[&item], ForgeMode::Cached) {
+            Some(after) if after.items.iter().all(|i| i.id != item.id) => {
                 println!("ended: {} {} is no longer in the inbox", item.kind, item.short);
             }
-            Ok(_) => println!("still in the inbox: grove show {}", item.short),
-            Err(_) => println!("? the inbox could not be read again: grove inbox"),
+            Some(_) => println!("still in the inbox: grove show {}", item.short),
+            None => println!("? the inbox could not be read again: grove inbox"),
         },
         Err(e) => eprintln!("{e}"),
     }

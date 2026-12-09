@@ -1,6 +1,7 @@
 ---
 status: draft
 sources:
+  - "Marked acted items (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
   - grove inbox model (docs/concepts/inbox.md, grove#4), §7 CLI parity, §8 The TUI and §9 Code layout, decided by Daniel 2026-12-01
   - grove forge model (docs/concepts/forge.md), decision 5 (the TUI refreshes forge facts every TTL while open)
   - tests/tui.rs (render snapshots in tests/snapshots/tui/, the key table, CLI parity in the estate)
@@ -49,7 +50,7 @@ Each row is **columns** ([§16](../../concepts/inbox.md)), modeled on gh-dash, l
 | reference | `#N` for a pull request, the branch for a checkout or a red branch, the run for a pot run, the host for a host or doctor item, the forge for a missing credential; empty otherwise | the longest listed, at most 10 |
 | CI | a pull request's CI: `✓` success, `✗` failure, `•` pending, `·` none or unknown; `✗` on a red branch | 1, only when a row has one |
 | title | the rest of the title, without what the columns say (the repository, `#N`, the CI state, whose): it takes the remaining width and is cut with `…` | the rest |
-| class | the class as a short tag at the right edge, after `elsewhere` (another host's item, unless the reference names the host) and `hidden` | 6 |
+| class | the class as a short tag at the right edge, after `elsewhere` (another host's item, unless the reference names the host), `hidden` and `confirming` (a step ran on it after its facts were read: a forge item since the cache's refresh; the detail pane says `done N ago · confirming`) | 6 |
 
 A row about no repository and no reference (a landing plan) has its title start in the repository's column. The
 **status line** above the key bar is the selected row in full: `▸`, its repository and reference in the

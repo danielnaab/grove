@@ -13,6 +13,11 @@
 //! - Inside a pot run (`POT_POLICY` set) it is neither read nor written, nor is the lock taken: it holds forge
 //!   facts, and grove reads no forge cache there (`commands::inbox::obtain`).
 //! - It is only a view. `grove do ID --rev REV` derives the inbox again and refuses an item that ended or changed.
+//! - **Read your writes.** After its steps, `grove do` reads the inbox again and rewrites the items of the
+//!   repositories it touched (`update`): an item that ended leaves, one that changed is replaced, and `read_again`
+//!   records when each was read. It does that only when no full read holds the lock: that read saves after it.
+//! - **Acted on.** Loading marks the items with an action newer than their read (`super::overlay`): the save's
+//!   `observed_at`, or the item's `read_again`. The mark is never saved.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -24,6 +29,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{HiddenCount, Inbox};
 use crate::context::Context;
+use crate::observe::Time;
 
 pub const SCHEMA: &str = "grove-inbox-cache/1";
 const FILE: &str = "inbox.json";
@@ -77,6 +83,9 @@ impl Lock {
 struct Out<'a> {
     schema: &'static str,
     names: BTreeMap<&'a str, &'a str>,
+    /// Items `grove do` read again after a step, and when (`update`).
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    read_again: &'a BTreeMap<String, Time>,
     inbox: &'a Inbox,
 }
 
@@ -85,12 +94,18 @@ struct In {
     schema: String,
     #[serde(default)]
     names: BTreeMap<String, String>,
+    #[serde(default)]
+    read_again: BTreeMap<String, Time>,
     inbox: Inbox,
 }
 
 /// Save a full read's inbox (every item, hidden ones too, before any address narrows it). Best effort: a read
 /// that cannot save still printed what it read.
 pub fn save(ctx: &Context, inbox: &Inbox) -> std::io::Result<()> {
+    write(ctx, inbox, &BTreeMap::new())
+}
+
+fn write(ctx: &Context, inbox: &Inbox, read_again: &BTreeMap<String, Time>) -> std::io::Result<()> {
     let dir = ctx.state_dir();
     std::fs::create_dir_all(&dir)?;
     let names = inbox
@@ -101,6 +116,7 @@ pub fn save(ctx: &Context, inbox: &Inbox) -> std::io::Result<()> {
     let json = serde_json::to_vec_pretty(&Out {
         schema: SCHEMA,
         names,
+        read_again,
         inbox,
     })
     .expect("the inbox serializes");
@@ -111,22 +127,74 @@ pub fn save(ctx: &Context, inbox: &Inbox) -> std::io::Result<()> {
     std::fs::rename(&tmp, path(&dir))
 }
 
-/// The saved inbox, with its items' hidden marks as `hidden.json` has them now and counted again; none when there is
-/// none, it cannot be read, or it was saved for another host.
-pub fn load(ctx: &Context) -> Option<Inbox> {
+/// The saved file as written: no marks, no counts.
+fn read(ctx: &Context) -> Option<In> {
     let bytes = std::fs::read(path(&ctx.state_dir())).ok()?;
     let saved: In = serde_json::from_slice(&bytes).ok()?;
     if saved.schema != SCHEMA || saved.inbox.host != ctx.host {
         return None;
     }
-    let mut inbox = saved.inbox;
-    inbox.cached = true;
-    for item in &mut inbox.items {
+    let mut saved = saved;
+    for item in &mut saved.inbox.items {
         item.repo_name = item.repo.as_ref().and_then(|r| saved.names.get(r)).cloned();
     }
+    Some(saved)
+}
+
+/// Read your writes: after `grove do` ran `acted`'s steps and read the inbox again (`after`, read once they
+/// ended), put that read's items of the repositories the steps touched (`Item::touches`), and the acted items
+/// themselves, in place of the saved ones: an item that ended leaves, and one that changed is replaced. Every other
+/// item stays as the last full read saved it. Nothing is saved when nothing was (the next full read saves), or while
+/// a full read holds the lock (it saves when it is done, and the action log marks what it may have missed). Returns
+/// whether it saved.
+pub fn update(ctx: &Context, acted: &[&super::Item], after: &Inbox) -> std::io::Result<bool> {
+    let lock = Lock::try_take(ctx);
+    if matches!(lock, Lock::Busy) {
+        return Ok(false);
+    }
+    let Some(mut saved) = read(ctx) else {
+        return Ok(false);
+    };
+    let ids: BTreeSet<&str> = acted.iter().map(|i| i.id.as_str()).collect();
+    let repos: BTreeSet<String> = acted.iter().flat_map(|i| i.touches()).collect();
+    let touched = |item: &super::Item| {
+        ids.contains(item.id.as_str()) || item.repo.as_ref().is_some_and(|r| repos.contains(r))
+    };
+    let mut items: Vec<super::Item> = std::mem::take(&mut saved.inbox.items);
+    items.retain(|i| !touched(i));
+    for item in after.items.iter().filter(|i| touched(i)) {
+        saved.read_again.insert(item.id.clone(), after.observed_at);
+        items.push(item.clone());
+    }
+    let left: BTreeSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
+    saved.read_again.retain(|id, _| left.contains(id.as_str()));
+    super::assign_shorts(&mut items);
+    super::sort(&mut items);
+    saved.inbox.items = items;
+    saved.inbox.hidden = HiddenCount::of(&saved.inbox.items);
+    saved.inbox.recount();
+    write(ctx, &saved.inbox, &saved.read_again)?;
+    drop(lock);
+    Ok(true)
+}
+
+/// The saved inbox, with its items' hidden marks as `hidden.json` has them now and counted again, and the items an
+/// action ran on since they were read marked (`Item::acted`); none when there is none, it cannot be read, or it was
+/// saved for another host.
+pub fn load(ctx: &Context) -> Option<Inbox> {
+    let saved = read(ctx)?;
+    let mut inbox = saved.inbox;
+    inbox.cached = true;
     super::mark_hidden(ctx, &mut inbox.items);
     inbox.hidden = HiddenCount::of(&inbox.items);
     inbox.recount();
+    let actions = crate::log::read(&ctx.state_dir())
+        .map(|(a, _)| a)
+        .unwrap_or_default();
+    let at = inbox.observed_at.0;
+    super::overlay(&mut inbox.items, &actions, |item| {
+        saved.read_again.get(&item.id).map_or(at, |t| t.0)
+    });
     Some(inbox)
 }
 

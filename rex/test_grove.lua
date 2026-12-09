@@ -213,6 +213,17 @@ test("the second line marks another host's item and why it only shows", function
   eq(sub["git.unpushed:testhost:/home/fixture/src/beta:main"], "housekeeping · push · Push")
 end)
 
+test("an item grove ran a step on since the saved read says so first", function()
+  local doc = fixture_doc()
+  doc.items[1].acted = { at = "2026-12-07T10:00:00Z", action = "20261207T095959Z-7-1", class = "sign" }
+  local now = grove.parse_time("2026-12-07T10:02:30Z")
+  local rows = grove.pick_items(doc, now)
+  eq(rows[1].subtitle, "done 2m ago · confirming · sign · Sign plan")
+  eq(rows[2].subtitle, "merge · Land plan")
+  -- Without a clock, it still says it was done.
+  eq(grove.subtitle(doc.items[1], doc.host), "done · confirming · sign · Sign plan")
+end)
+
 test("hidden items are left out", function()
   local doc = fixture_doc()
   doc.items[1].hidden = { until_ = "later" }

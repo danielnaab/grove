@@ -169,6 +169,111 @@ pub struct Item {
     /// The alternative this item stands for, when it is one (`Item::choose`): its `next` is that alternative's.
     #[serde(skip)]
     pub chosen: Option<&'static str>,
+    /// A step grove ran on it since its facts were read (a saved inbox, or forge facts from the cache): what the
+    /// item shows may be the state before it. Set by `overlay`, never saved; absent when there is none.
+    #[serde(default, skip_deserializing, skip_serializing_if = "Option::is_none")]
+    pub acted: Option<Acted>,
+}
+
+/// The newest action that may have changed an item, done after the item's facts were read: the person sees "done
+/// N ago · confirming" until a fresh read ends the item or shows it as it is. Only a run whose every step exited 0
+/// and that has a step above `read` counts: a read changes nothing, and a failed step may have done nothing.
+#[derive(Debug, Clone, Serialize)]
+pub struct Acted {
+    /// When its last step ended (RFC 3339, UTC).
+    pub at: String,
+    /// The action log's id of that step.
+    pub action: String,
+    /// The highest class among its steps.
+    pub class: String,
+}
+
+impl Acted {
+    /// `done 2m ago · confirming`.
+    pub fn display(&self, now: SystemTime) -> String {
+        let ago = crate::output::parse_timestamp(&self.at)
+            .map_or_else(|| self.at.clone(), |at| crate::output::age(now, at));
+        format!("done {ago} · confirming")
+    }
+}
+
+/// Mark each item with the newest action that ran on it after its facts were read (`Acted`). An item's facts were
+/// read at `read_at(item)`, except a forge item's, which are as old as the forge cache they came from.
+pub fn overlay(items: &mut [Item], actions: &[crate::log::Action], read_at: impl Fn(&Item) -> SystemTime) {
+    let done = done_actions(actions);
+    for item in items.iter_mut() {
+        let read = if item.kind.starts_with("forge.") {
+            item.facts
+                .values()
+                .map(|f| f.observed_at)
+                .max()
+                .unwrap_or_else(|| read_at(item))
+        } else {
+            read_at(item)
+        };
+        item.acted = done
+            .iter()
+            .find(|(id, at, _)| *id == item.id && *at > read)
+            .map(|(_, _, acted)| acted.clone());
+    }
+}
+
+/// The runs in the log that may have changed something, newest first: (item, when it ended, the mark).
+fn done_actions(actions: &[crate::log::Action]) -> Vec<(&str, SystemTime, Acted)> {
+    // `TIME-PID-N`: the steps of one run share the PID and number on from the first.
+    let parts = |a: &crate::log::Action| -> Option<(String, u64)> {
+        let mut it = a.action.rsplitn(3, '-');
+        let n = it.next()?.parse().ok()?;
+        let pid = it.next()?.to_string();
+        Some((pid, n))
+    };
+    let rank = |class: &str| match class {
+        "read" => 0,
+        "local" => 1,
+        _ => 2,
+    };
+    let mut out = Vec::new();
+    for last in actions {
+        let (Some(step), Some(of), Some(end)) = (last.step, last.of, &last.end) else {
+            continue;
+        };
+        if step != of || end.exit != Some(0) {
+            continue;
+        }
+        let Some((pid, n)) = parts(last) else {
+            continue;
+        };
+        let first = n.saturating_sub(of - 1);
+        let steps: Vec<&crate::log::Action> = actions
+            .iter()
+            .filter(|a| a.item == last.item)
+            .filter(|a| parts(a).is_some_and(|(p, k)| p == pid && (first..=n).contains(&k)))
+            .collect();
+        let ok = steps
+            .iter()
+            .all(|a| a.end.as_ref().is_some_and(|e| e.exit == Some(0)));
+        let class = steps
+            .iter()
+            .filter_map(|a| a.class.as_deref())
+            .max_by_key(|c| rank(c))
+            .unwrap_or("read");
+        let Some(at) = crate::output::parse_timestamp(&end.ended_at) else {
+            continue;
+        };
+        if ok && rank(class) > 0 {
+            out.push((
+                last.item.as_str(),
+                at,
+                Acted {
+                    at: end.ended_at.clone(),
+                    action: last.action.clone(),
+                    class: class.to_string(),
+                },
+            ));
+        }
+    }
+    out.sort_by_key(|a| std::cmp::Reverse(a.1));
+    out
 }
 
 /// Another thing to do with an item: a key for `grove do ITEM --alt KEY`, a verb for people, and its steps, by the
@@ -240,6 +345,26 @@ impl Item {
     /// shown SHA.
     pub fn is_land(&self) -> bool {
         self.kind == "forge.pr" && self.verb == "Land" && self.class == Class::Push
+    }
+
+    /// The repositories a step on it may change: its own, and those its landing plan's entries name (`merge
+    /// HOST/OWNER/NAME#PR …`, `tag HOST/OWNER/NAME vX.Y.Z …`). What `grove do` reads again after the step.
+    pub fn touches(&self) -> Vec<String> {
+        let mut repos: Vec<String> = self.repo.iter().cloned().collect();
+        let entries = self
+            .facts
+            .get("entries")
+            .and_then(|f| f.value.as_ref().ok())
+            .and_then(Value::as_array);
+        for entry in entries.into_iter().flatten().filter_map(Value::as_str) {
+            if let Some(repo) = entry.split_whitespace().nth(1) {
+                let repo = repo.split('#').next().unwrap_or(repo).to_string();
+                if !repos.contains(&repo) {
+                    repos.push(repo);
+                }
+            }
+        }
+        repos
     }
 
     /// The keys of its alternatives, for an error that names them.
@@ -837,7 +962,7 @@ fn in_scratch(ctx: &Context, item: &Item) -> bool {
 
 /// In the inbox's order (`order`), with the runs of one thread next to each other: the thread stands where its newest
 /// item would.
-fn sort(items: &mut Vec<Item>) {
+pub(crate) fn sort(items: &mut Vec<Item>) {
     items.sort_by(|a, b| order(a).cmp(&order(b)));
     let mut rest: Vec<Item> = std::mem::take(items);
     while !rest.is_empty() {
@@ -916,6 +1041,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         folded_into: None,
         repo_name: None,
         chosen: None,
+        acted: None,
     }
 }
 
@@ -950,7 +1076,7 @@ fn prefix(kind: &str, host: &str) -> String {
 }
 
 /// Lengthen the handles that two items share until each is unique.
-fn assign_shorts(items: &mut [Item]) {
+pub(crate) fn assign_shorts(items: &mut [Item]) {
     let digests: Vec<String> = items.iter().map(|i| digest(i.id.as_bytes())).collect();
     for (i, item) in items.iter_mut().enumerate() {
         let mut len = 6;
@@ -1091,6 +1217,13 @@ pub fn lead(ctx: &Context, item: &Item) -> Vec<Lead> {
     }
     if let Some(hidden) = &item.hidden {
         lines.push(Lead::Note(format!("hidden: {}", hidden.display())));
+    }
+    if let Some(acted) = &item.acted {
+        lines.push(Lead::Note(format!(
+            "{}: grove ran a {} step on it after these facts were read",
+            acted.display(ctx.now),
+            acted.class
+        )));
     }
     lines.push(Lead::Note(format!("ends when {}", item.ends_when)));
     lines
@@ -1240,6 +1373,7 @@ mod tests {
             folded_into: None,
             repo_name: None,
             chosen: None,
+            acted: None,
         }
     }
 

@@ -26,20 +26,23 @@ sources:
 # Use grove from Rex
 
 grove ships a module for [Rex](https://www.superlogical.com/rex), Superlogical's terminal, in
-[`rex/grove.lua`](../../rex/grove.lua). The package installs it as `share/rex/grove.lua`. It adds three actions to
+[`rex/grove.lua`](../../rex/grove.lua). The package installs it as `share/rex/grove.lua`. It adds five actions to
 Rex's command palette, under **grove**, and functions a `rex do` script can call to keep a watcher in every session:
 
 | action | title | what it does |
 |---|---|---|
 | `grove_inbox` | grove: Inbox… | Shows grove's saved inbox (`grove inbox --cached --json`) in a native picker at once, and starts a full read in the background that saves the next one. The chosen item opens in a floating pane running `grove do ID --rev REV`, or `grove show ID` when it cannot run here |
 | `grove_dashboard` | grove: Dashboard | Opens the dashboard (bare `grove`) in a floating pane |
+| `grove_here` | grove: Here | Opens [`grove here`](../reference/cli/here.md) (what the session's host owes: pull, bump, switch, with the commands) in a floating pane that stays until you press Enter |
+| `grove_rollout` | grove: Rollout | Opens [`grove rollout`](../reference/cli/rollout.md) (each provider's latest release against its consumers and hosts) in a floating pane that stays until you press Enter |
 | `grove_watch` | grove: Watch | Opens [`grove watch`](../reference/cli/watch.md) in a small pane of the session, or focuses the one already there (see [A watcher per session](#a-watcher-per-session)) |
 
 The module follows the ground rules of the Rex modules design (sources above):
 
-- **An action opens a block; it never acts in the background.** Both actions open a floating pane on the session's
-  host, so you see what runs. The one thing that runs in the background is a read: `grove inbox --no-wait --json`,
-  which writes nothing but grove's own state (its saved inbox and forge cache).
+- **An action opens a block; it never acts in the background.** Inbox, Dashboard, Here and Rollout open a floating
+  pane on the session's host, and Watch a small pane of the session, so you see what runs. The one thing that runs
+  in the background is a read: `grove inbox --no-wait --json`, which writes nothing but grove's own state (its saved
+  inbox and forge cache).
 - **Confirmation stays in the terminal.** The picker only chooses an item. `grove do` then shows host, class and
   steps in the pane and asks there, as at any terminal: `read` and `local` run at once, `push`, `sign`, `merge` and
   `host` only on a typed `y`. No Rex button ever answers for `grove do`. Opening the pane with `--rev` means an item
@@ -97,8 +100,9 @@ there, without ssh. Its command is a small `/bin/sh` script that puts the Home M
 (`/etc/profiles/per-user/$USER/bin`, `~/.nix-profile/bin`) in front of the block's `PATH`, and runs grove in your
 home directory.
 
-- After `grove do` or `grove show`, it prints the exit status and what it means (`0` done, `10` not run: a person
-  has to decide, `3` partial, otherwise failed) and waits for Enter, so the result stays until you have read it.
+- After `grove do`, `grove show`, `grove here` or `grove rollout`, it prints the exit status and what it means (`0`
+  done, `10` not run: a person has to decide, `3` partial: some sources or items failed, otherwise failed) and waits
+  for Enter, so the result stays until you have read it.
 - The dashboard pane closes when you quit the dashboard, and waits for Enter only when grove failed.
 - Where grove is not installed, the pane says so and waits for Enter.
 
@@ -217,8 +221,8 @@ next time it is called.
    end
    ```
 
-   `cmd+shift+g` is only a suggestion; the config owns its keys. Bind `grove_dashboard` the same way if you want it
-   on a key. Then `rex config reload`.
+   `cmd+shift+g` is only a suggestion; the config owns its keys. Bind `grove_dashboard`, `grove_here` or
+   `grove_rollout` the same way if you want one on a key. Then `rex config reload`.
 
 ## Where the inbox is read: `opts.exec`
 
@@ -276,7 +280,7 @@ profiles; `grove.shq` quotes a word for the remote shell. The workstation's `ope
 
 | name | what it is |
 |---|---|
-| `setup(opts)` | registers `grove_inbox`, `grove_dashboard` and `grove_watch`. `opts.exec` as above. Returns the module |
+| `setup(opts)` | registers `grove_inbox`, `grove_dashboard`, `grove_here`, `grove_rollout` and `grove_watch`. `opts.exec` as above. Returns the module |
 | `start_watcher(session, opts)` | one `grove watch` per session, in a small split: [A watcher per session](#a-watcher-per-session). Returns `{ block, started }` |
 | `start_watchers(opts)` | `start_watcher` for each session the server has (`rex.call("session.list", {})`); returns how many it started. `opts.on_error(session_id, message)` hears the ones that failed |
 | `default_exec(ctx, argv, timeout)` | `rex.exec` of `host_argv(argv)` on this machine |

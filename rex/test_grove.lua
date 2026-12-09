@@ -518,6 +518,32 @@ test("the grove: Watch action opens a watcher, focused, or focuses the one there
   eq(focused, { { session_id = "s1", block_id = "block:1" } })
 end)
 
+test("grove: Here and grove: Rollout open grove here and grove rollout in a layer that waits for Enter", function()
+  local stub = stub_rex(false)
+  local layers, actions = {}, {}
+  stub.action = function(a) actions[a.name] = a end
+  stub.session.new_layer = function(spec)
+    layers[#layers + 1] = spec
+    return { layer_id = "layer:" .. #layers }
+  end
+  local here, rollout
+  with_rex(stub, function()
+    grove.setup({ exec = function() return nil, "unused" end })
+    here = actions.grove_here.run({ session_id = "s1" })
+    rollout = actions.grove_rollout.run({ session_id = "s1" })
+  end)
+  eq({ actions.grove_here.title, actions.grove_here.category }, { "grove: Here", "grove" })
+  eq({ actions.grove_rollout.title, actions.grove_rollout.category }, { "grove: Rollout", "grove" })
+  for i, view in ipairs({ "here", "rollout" }) do
+    local spec, block = layers[i], layers[i].layout.block
+    eq({ spec.session_id, spec.focus == true, block.label }, { "s1", "true", "grove " .. view })
+    eq(block.options.command, { "/bin/sh", "-c", grove.LAYER_SH, "grove", "always", view })
+  end
+  eq({ here.layer.layer_id, rollout.layer.layer_id }, { "layer:1", "layer:2" })
+  local ok, err = pcall(with_rex, stub, function() actions.grove_here.run({}) end)
+  eq({ ok, err }, { false, "grove: no session to open a layer in" })
+end)
+
 local function in_tmp(script)
   -- USER names nobody, so /etc/profiles/per-user/$u/bin is absent; HOME is the temporary directory.
   return "cd " .. grove.shq(tmp) .. " && env -i HOME=" .. grove.shq(tmp) .. " USER=grove-test-nobody PATH="

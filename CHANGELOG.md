@@ -2,6 +2,14 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Added
+
+- **Rex module: grove: Here and grove: Rollout.** Two more palette actions, under **grove**: each opens `grove
+  here` or `grove rollout` in a floating pane on the session's host, which stays on screen until you press Enter.
+  Both commands only read. See [Use grove from Rex](docs/guides/rex.md).
+
 ## 0.9.0
 
 ### Added

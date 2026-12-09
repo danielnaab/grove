@@ -17,11 +17,12 @@
 --   grove_watch      "grove: Watch"     opens `grove watch` in a small pane of the session (M.start_watcher), or
 --                                      focuses the one already there.
 --
--- And one function for the config, which binds or calls nothing on its own:
+-- And two functions for a `rex do` script (events run only there, not in the config), which bind nothing:
 --
---   grove.start_watcher(ctx_or_session_id, opts)   one `grove watch` per session, in a small unfocused split: the
---                                      inbox as the session's program status (OSC 7501), `blocked` while something
---                                      needs you. Idempotent: it opens none when the session has one.
+--   grove.start_watcher(session, opts)   one `grove watch` per session, in a small unfocused split: the inbox as the
+--                                      session's program status (OSC 7501), `blocked` while something needs you.
+--                                      Idempotent: it opens none when the session has one.
+--   grove.start_watchers(opts)         start_watcher for each session the server has now.
 --
 -- Ground rules (the Rex modules design, 2026-12-06): an action opens a block on the session's host instead of acting
 -- in the background, and authority stays in that terminal: `grove do` asks for its class's confirmation there, never
@@ -325,57 +326,50 @@ end
 
 -- The watcher: `grove watch --session ID` in a small split of the session, labelled WATCH_LABEL.
 M.WATCH_LABEL = "grove watch"
+-- The share of the split the session's own blocks keep (new_split's `ratio`: the before side's); the watcher gets the
+-- rest, below them.
+M.WATCH_RATIO = 0.85
 
--- The session id in a ctx (an action's or an event's: ctx.session_id) or a session id itself; nil otherwise.
+-- The watcher block's command: `sh -c WATCH_SH grove watch --session ID ...`. As LAYER_SH with `failure`, but a grove
+-- without `grove watch` (0.8.0 and older) exits 0 at once, quietly: its block closes instead of waiting for Enter on
+-- an error, where M.find_watcher would take it for a watcher.
+M.WATCH_SH = [[
+u=${USER:-$(id -un)}
+PATH=/etc/profiles/per-user/$u/bin:$HOME/.nix-profile/bin:$PATH
+export PATH
+cd "$HOME" || exit 1
+command -v grove >/dev/null 2>&1 || exit 0
+grove watch --help >/dev/null 2>&1 || exit 0
+grove "$@"
+rc=$?
+if [ "$rc" -ne 0 ]; then
+  printf '\ngrove watch: exit %s (failed). Press Enter to close. ' "$rc"
+  read -r _
+fi
+exit "$rc"
+]]
+
+-- The session id in what start_watcher is given: a session id, an action's ctx (ctx.session_id), an event
+-- (session_created's ev.session.session_id) or a session (session_id); nil otherwise.
 function M.session_of(target)
   if type(target) == "string" and target ~= "" then return target end
   if type(target) == "table" then
-    local id = target.session_id or (type(target.session) == "table" and target.session.id) or target.session
+    local id = target.session_id
+    if id == nil and type(target.session) == "table" then id = target.session.session_id end
     if type(id) == "string" and id ~= "" then return id end
   end
   return nil
 end
 
--- A block's command, from what list_blocks gives (its shape is read leniently): a list of words, or nil.
-local function block_command(block)
-  local c = block.command
-  if type(c) ~= "table" and type(block.options) == "table" then c = block.options.command end
-  if type(c) ~= "table" and type(block.spec) == "table" and type(block.spec.options) == "table" then
-    c = block.spec.options.command
-  end
-  return type(c) == "table" and c or nil
-end
-
--- Whether a block is still there to count: not one that has exited or closed.
-local function block_alive(block)
-  if block.exited == true or block.closed == true then return false end
-  local state = block.state or block.status
-  return not (state == "exited" or state == "closed" or state == "dead")
-end
-
--- The block running a watcher in a list_blocks result (a list of blocks, or a table with `blocks`), or nil: a live
--- block labelled WATCH_LABEL, or one whose command runs `grove ... watch --session`.
+-- The watcher's block in a rex.session.list_blocks result (`{ blocks = { {block_id, label, ...}, ... } }`), or nil:
+-- the block labelled WATCH_LABEL. A watcher's block closes when grove watch ends, so one that is listed is running
+-- (or showing its error, waiting for Enter).
 function M.find_watcher(listing)
-  if type(listing) ~= "table" then return nil end
-  local blocks = type(listing.blocks) == "table" and listing.blocks or listing
-  for _, block in ipairs(blocks) do
-    if type(block) == "table" and block_alive(block) then
-      if block.label == M.WATCH_LABEL or block.title == M.WATCH_LABEL then return block end
-      local words, grove_at, watch_at = block_command(block), nil, nil
-      for i, w in ipairs(words or {}) do
-        if w == "grove" and grove_at == nil then grove_at = i end
-        if w == "watch" and grove_at ~= nil and watch_at == nil then watch_at = i end
-        if w == "--session" and watch_at ~= nil then return block end
-      end
-    end
+  if type(listing) ~= "table" or type(listing.blocks) ~= "table" then return nil end
+  for _, block in ipairs(listing.blocks) do
+    if type(block) == "table" and block.label == M.WATCH_LABEL then return block end
   end
   return nil
-end
-
--- A block's id, as list_blocks or new_split gives it.
-function M.block_id(block)
-  if type(block) ~= "table" then return block end
-  return block.block_id or block.id
 end
 
 -- grove's arguments for the watcher of a session: `watch --session ID [--interval SECONDS]`.
@@ -389,17 +383,19 @@ function M.watch_args(session_id, opts)
 end
 
 -- The argument to rex.session.new_split: a terminal block labelled WATCH_LABEL running `grove watch --session ID`
--- through LAYER_SH (which waits for Enter only when grove fails; a second watcher of the session exits 0, and its
--- block closes), unfocused unless opts.focus, after the focused block. opts.direction ("vertical" by default) and
--- the fields of opts.split (a size, a block_id, ...) go into the spec as they are.
+-- (WATCH_SH; a second watcher of the session exits 0, and its block closes), unfocused unless opts.focus, below the
+-- focused block (or opts.anchor_id) with the share opts.ratio (M.WATCH_RATIO) left above it. opts.direction
+-- ("vertical") puts it below, "horizontal" beside. The idempotency key makes a quick retry of the same call create
+-- nothing; opts.idempotency_key = false leaves it out (a person asking again, after closing the watcher).
 function M.watcher_spec(session_id, opts)
   opts = opts or {}
-  local command = { "/bin/sh", "-c", M.LAYER_SH, "grove", "failure" }
+  local command = { "/bin/sh", "-c", M.WATCH_SH, "grove" }
   for _, a in ipairs(M.watch_args(session_id, opts)) do command[#command + 1] = a end
   local spec = {
     session_id = session_id,
     direction = opts.direction or "vertical",
     side = "after",
+    ratio = opts.ratio or M.WATCH_RATIO,
     focus = opts.focus == true,
     layout = { block = {
       flavor = "com.superlogical.terminal.shell",
@@ -410,7 +406,10 @@ function M.watcher_spec(session_id, opts)
       },
     } },
   }
-  for k, v in pairs(type(opts.split) == "table" and opts.split or {}) do spec[k] = v end
+  if opts.anchor_id ~= nil then spec.anchor_id = opts.anchor_id end
+  if opts.idempotency_key ~= false then
+    spec.idempotency_key = opts.idempotency_key or ("grove-watch:" .. session_id)
+  end
   return spec
 end
 
@@ -428,31 +427,52 @@ local function open_layer(ctx, label, args, when)
   return rex.session.new_layer(M.layer_spec(ctx.session_id, label, args, when))
 end
 
--- Start `grove watch` in a small split of a session, unless the session has one. target: a ctx (ctx.session_id)
--- or a session id. opts: focus (default false), direction, interval (seconds; default watch.interval in grove.toml),
--- split (more fields for new_split). Returns { block = ID, started = true|false }; raises a sentence when it cannot.
+-- Start `grove watch` in a small split of a session, unless the session has one. target: a session id, an action's
+-- ctx, a session_created event, or a session (M.session_of). opts: focus (default false), ratio (M.WATCH_RATIO),
+-- direction ("vertical"), anchor_id (default: the focused block), interval (seconds; default watch.interval in
+-- grove.toml), idempotency_key (M.watcher_spec). Returns { block = ID, started = true|false }; raises a sentence when
+-- it cannot.
 --
--- An existing watcher is found in rex.session.list_blocks (M.find_watcher). Where that is missing or fails, it opens
--- one anyway: `grove watch --session ID` holds a lock per session on the host, so a second one says so and exits 0,
--- and its block closes.
+-- An existing watcher is found in rex.session.list_blocks (M.find_watcher). When that call fails, it opens one
+-- anyway: `grove watch --session ID` holds a lock per session on the host, so a second one says so and exits 0, and
+-- its block closes.
 function M.start_watcher(target, opts)
   opts = opts or {}
   local session_id = M.session_of(target)
   if session_id == nil then
     error("grove: no session to start a watcher in", 0)
   end
-  if type(rex.session.list_blocks) == "function" then
-    local ok, listing = pcall(rex.session.list_blocks, { session_id = session_id })
-    local found = ok and M.find_watcher(listing) or nil
-    if found ~= nil then
-      return { block = M.block_id(found), started = false }
-    end
+  local listing = rex.session.list_blocks({ session_id = session_id })
+  local found = M.find_watcher(listing)
+  if found ~= nil then
+    return { block = found.block_id, started = false }
   end
-  local block, err = rex.session.new_split(M.watcher_spec(session_id, opts))
-  if block == nil then
+  local r, err = rex.session.new_split(M.watcher_spec(session_id, opts))
+  if r == nil then
     error("grove: could not open grove watch (" .. tostring(err) .. ")", 0)
   end
-  return { block = M.block_id(block), started = true }
+  return { block = type(r.block_ids) == "table" and r.block_ids[1] or nil, started = true }
+end
+
+-- start_watcher for every session the Rex server has now (`session.list`), for a `rex do` script to call when it
+-- starts, before it waits for session_created. Returns the number started; a session that fails is skipped, and
+-- its sentence passed to opts.on_error(session_id, message) when given.
+function M.start_watchers(opts)
+  opts = opts or {}
+  local r, err = rex.call("session.list", {})
+  if r == nil then
+    error("grove: could not list the sessions (" .. tostring(err) .. ")", 0)
+  end
+  local started = 0
+  for _, session in ipairs(type(r.sessions) == "table" and r.sessions or {}) do
+    local ok, res = pcall(M.start_watcher, session, opts)
+    if ok and res.started then
+      started = started + 1
+    elseif not ok and opts.on_error ~= nil then
+      opts.on_error(M.session_of(session), res)
+    end
+  end
+  return started
 end
 
 -- Read the saved inbox with `exec` (M.inbox_argv, which also starts a full read in the background) and return the
@@ -524,9 +544,11 @@ function M.setup(opts)
     category = "grove",
     keywords = "grove watch status blocked needs you background",
     run = function(ctx)
-      local r = M.start_watcher(ctx, { focus = true })
-      if not r.started and r.block ~= nil and type(rex.session.focus_block) == "function" then
-        pcall(rex.session.focus_block, { session_id = M.session_of(ctx), block_id = r.block })
+      -- No idempotency key: a person asking again, after closing the watcher, gets a new one.
+      local r = M.start_watcher(ctx, { focus = true, idempotency_key = false })
+      if not r.started and r.block ~= nil then
+        -- Best effort: an error leaves the watcher where it is.
+        rex.session.focus_block({ session_id = M.session_of(ctx), block_id = r.block })
       end
       return r
     end,

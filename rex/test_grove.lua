@@ -344,108 +344,178 @@ assert(uname and uname:match("^/"), "uname on PATH")
 assert(os.execute("mkdir -p " .. grove.shq(tmp .. "/sys") .. " && ln -s " .. grove.shq(uname) .. " " .. grove.shq(tmp .. "/sys/uname")) == 0)
 -- The watcher.
 
-test("session_of takes a ctx or an id", function()
-  eq(grove.session_of({ session_id = "s1" }), "s1")
-  eq(grove.session_of("s2"), "s2")
-  eq(grove.session_of({ session = { id = "s3" } }), "s3")
+test("session_of takes an id, a ctx, a session_created event or a session", function()
+  eq(grove.session_of("s1"), "s1")
+  eq(grove.session_of({ session_id = "s2" }), "s2")
+  eq(grove.session_of({ session = { session_id = "s3", label = "work" } }), "s3")
   eq(grove.session_of({}), nil)
+  eq(grove.session_of({ session = {} }), nil)
   eq(grove.session_of(""), nil)
   eq(grove.session_of(nil), nil)
 end)
 
-test("the watcher runs grove watch --session ID through LAYER_SH, unfocused, labelled", function()
+-- new_split's input fields (Rex's session.new_split schema: additionalProperties is false).
+local NEW_SPLIT_FIELDS = { anchor_id = true, direction = true, focus = true, idempotency_key = true, layout = true,
+  ratio = true, session_id = true, side = true, window_id = true }
+
+local function only_new_split_fields(spec)
+  for k in pairs(spec) do
+    assert(NEW_SPLIT_FIELDS[k], "new_split has no field " .. tostring(k))
+  end
+  for _, k in ipairs({ "session_id", "direction", "side", "layout" }) do
+    assert(spec[k] ~= nil, "new_split needs " .. k)
+  end
+end
+
+test("the watcher runs grove watch --session ID through WATCH_SH, below, unfocused, labelled", function()
   local spec = grove.watcher_spec("s1")
+  only_new_split_fields(spec)
   eq(spec.session_id, "s1")
   eq(spec.focus, false)
   eq(spec.side, "after")
   eq(spec.direction, "vertical")
+  eq(spec.ratio, grove.WATCH_RATIO)
+  eq(spec.anchor_id, nil)
+  eq(spec.idempotency_key, "grove-watch:s1")
   local block = spec.layout.block
   eq(block.label, grove.WATCH_LABEL)
   eq(block.flavor, "com.superlogical.terminal.shell")
   eq(block.options.exit.on_completion, true)
-  eq(block.options.command, { "/bin/sh", "-c", grove.LAYER_SH, "grove", "failure", "watch", "--session", "s1" })
+  eq(block.options.command, { "/bin/sh", "-c", grove.WATCH_SH, "grove", "watch", "--session", "s1" })
 end)
 
-test("watcher_spec takes focus, an interval, a direction and more fields for new_split", function()
-  local spec = grove.watcher_spec("s1", { focus = true, interval = 120, direction = "horizontal",
-    split = { size = 0.15, block_id = "block:9" } })
+test("watcher_spec takes focus, an interval, a direction, a ratio and an anchor", function()
+  local spec = grove.watcher_spec("s1", { focus = true, interval = 120, direction = "horizontal", ratio = 0.7,
+    anchor_id = "block:9", idempotency_key = false })
+  only_new_split_fields(spec)
   eq(spec.focus, true)
   eq(spec.direction, "horizontal")
-  eq(spec.size, 0.15)
-  eq(spec.block_id, "block:9")
+  eq(spec.ratio, 0.7)
+  eq(spec.anchor_id, "block:9")
+  eq(spec.idempotency_key, nil)
   local c = spec.layout.block.options.command
-  eq({ c[6], c[7], c[8], c[9], c[10] }, { "watch", "--session", "s1", "--interval", "120" })
+  eq({ c[5], c[6], c[7], c[8], c[9] }, { "watch", "--session", "s1", "--interval", "120" })
 end)
 
-test("find_watcher finds the block by its label, or by its command", function()
-  local mine = { id = "block:2", label = grove.WATCH_LABEL }
-  eq(grove.find_watcher({ { id = "block:1", label = "zsh" }, mine }), mine)
-  eq(grove.find_watcher({ blocks = { mine } }), mine)
-  local by_command = { block_id = "block:3", options = { command = grove.watcher_spec("s1").layout.block.options.command } }
-  eq(grove.find_watcher({ by_command }), by_command)
-  eq(grove.block_id(by_command), "block:3")
-  eq(grove.find_watcher({ { id = "block:4", command = { "grove", "inbox" } } }), nil)
+test("find_watcher finds the block labelled grove watch in list_blocks' result", function()
+  local mine = { block_id = "block:2", label = grove.WATCH_LABEL, host_id = "h", placement = "window",
+    flavor = "com.superlogical.terminal.shell", creator_name = "com.superlogical.terminal" }
+  eq(grove.find_watcher({ blocks = { { block_id = "block:1", label = "zsh" }, mine } }), mine)
+  eq(grove.find_watcher({ blocks = { { block_id = "block:1", label = "zsh" } } }), nil)
+  eq(grove.find_watcher({ blocks = {} }), nil)
   eq(grove.find_watcher({}), nil)
   eq(grove.find_watcher(nil), nil)
 end)
 
-test("find_watcher passes over a watcher block that has exited", function()
-  eq(grove.find_watcher({ { id = "block:2", label = grove.WATCH_LABEL, exited = true } }), nil)
-  eq(grove.find_watcher({ { id = "block:2", label = grove.WATCH_LABEL, state = "exited" } }), nil)
-end)
-
--- A stub of the part of `rex` start_watcher uses: blocks per session, and the splits it opened.
-local function stub_rex(with_list)
-  local opened, blocks = {}, {}
+-- A stub of the part of `rex` start_watcher uses, with the server's shapes: list_blocks gives { blocks = ... },
+-- new_split refuses a field its schema lacks and gives { anchor_id, block_ids, split_ids, revision }, and a failed
+-- call returns nil and a message. fail_list makes list_blocks fail.
+local function stub_rex(fail_list)
+  local opened, blocks, focused = {}, {}, {}
   local session = {
     new_split = function(spec)
+      for k in pairs(spec) do
+        if not NEW_SPLIT_FIELDS[k] then return nil, "bad_request: unknown field " .. k end
+      end
       opened[#opened + 1] = spec
-      local block = { id = "block:" .. #opened, label = spec.layout.block.label, session = spec.session_id }
-      blocks[#blocks + 1] = block
-      return block
+      local id = "block:" .. #opened
+      blocks[#blocks + 1] = { block_id = id, label = spec.layout.block.label, session = spec.session_id }
+      return { anchor_id = "block:0", block_ids = { id }, split_ids = { "split:" .. #opened }, revision = #opened }
     end,
-  }
-  if with_list then
-    session.list_blocks = function(args)
+    list_blocks = function(args)
+      if fail_list then return nil, "not_found" end
       local mine = {}
       for _, b in ipairs(blocks) do
-        if b.session == args.session_id then mine[#mine + 1] = b end
+        if b.session == args.session_id then mine[#mine + 1] = { block_id = b.block_id, label = b.label } end
       end
-      return mine
-    end
+      return { blocks = mine }
+    end,
+    focus_block = function(args)
+      focused[#focused + 1] = args
+      return {}
+    end,
+  }
+  local sessions = { { session_id = "s1", label = "one" }, { session_id = "s2", label = "two" } }
+  local call = function(method, _)
+    if method == "session.list" then return { sessions = sessions } end
+    return nil, "not_found: " .. method
   end
-  return { session = session }, opened
+  return { session = session, call = call }, opened, focused
+end
+
+local function with_rex(stub, fn)
+  local saved = rawget(_G, "rex")
+  rex = stub
+  local ok, err = pcall(fn)
+  rex = saved
+  if not ok then error(err, 0) end
 end
 
 test("start_watcher opens one watcher per session, and none when the session has one", function()
-  local saved = rawget(_G, "rex")
-  local stub, opened = stub_rex(true)
-  rex = stub
-  local first = grove.start_watcher({ session_id = "s1" })
-  local again = grove.start_watcher("s1")
-  local other = grove.start_watcher({ session_id = "s2" })
-  rex = saved
+  local stub, opened = stub_rex(false)
+  local first, again, event, other
+  with_rex(stub, function()
+    first = grove.start_watcher({ session_id = "s1" })
+    again = grove.start_watcher("s1")
+    event = grove.start_watcher({ session = { session_id = "s1" } })
+    other = grove.start_watcher("s2")
+  end)
   eq({ first.started, first.block }, { true, "block:1" })
   eq({ again.started, again.block }, { false, "block:1" })
+  eq({ event.started, event.block }, { false, "block:1" })
   eq({ other.started, other.block }, { true, "block:2" })
   eq(#opened, 2)
   eq(opened[1].focus, false)
 end)
 
-test("start_watcher without list_blocks opens one: grove watch --session is one per session itself", function()
-  local saved = rawget(_G, "rex")
-  local stub, opened = stub_rex(false)
-  rex = stub
-  local r = grove.start_watcher("s1")
-  rex = saved
+test("start_watcher opens one when list_blocks fails: grove watch --session is one per session itself", function()
+  local stub, opened = stub_rex(true)
+  local r
+  with_rex(stub, function() r = grove.start_watcher("s1") end)
   eq(r.started, true)
   eq(#opened, 1)
+end)
+
+test("start_watchers starts one in each session the server has", function()
+  local stub, opened = stub_rex(false)
+  local n, again
+  with_rex(stub, function()
+    n = grove.start_watchers()
+    again = grove.start_watchers()
+  end)
+  eq(n, 2)
+  eq(again, 0)
+  eq({ opened[1].session_id, opened[2].session_id }, { "s1", "s2" })
 end)
 
 test("start_watcher without a session raises a sentence", function()
   local ok, err = pcall(grove.start_watcher, {})
   eq(ok, false)
   eq(err, "grove: no session to start a watcher in")
+end)
+
+test("start_watcher raises new_split's error as a sentence", function()
+  local stub = stub_rex(false)
+  stub.session.new_split = function() return nil, "conflict: too many blocks" end
+  local ok, err = pcall(with_rex, stub, function() grove.start_watcher("s1") end)
+  eq(ok, false)
+  eq(err, "grove: could not open grove watch (conflict: too many blocks)")
+end)
+
+test("the grove: Watch action opens a watcher, focused, or focuses the one there", function()
+  local stub, opened, focused = stub_rex(false)
+  local actions = {}
+  stub.action = function(a) actions[a.name] = a end
+  local first, again
+  with_rex(stub, function()
+    grove.setup({ exec = function() return nil, "unused" end })
+    first = actions.grove_watch.run({ session_id = "s1" })
+    again = actions.grove_watch.run({ session_id = "s1" })
+  end)
+  eq({ first.started, again.started }, { true, false })
+  eq(opened[1].focus, true)
+  eq(opened[1].idempotency_key, nil)
+  eq(focused, { { session_id = "s1", block_id = "block:1" } })
 end)
 
 local function in_tmp(script)
@@ -473,6 +543,10 @@ local stub = assert(io.open(stub_dir .. "/grove", "w"))
 -- With STUB_LOG set, it logs its arguments and plays the inbox: `--help` names --cached (unless STUB_OLD), `--cached`
 -- prints STUB_OUT, and a full read sleeps STUB_SLEEP seconds, then logs `done`.
 stub:write([[#!/bin/sh
+if [ "$*" = "watch --help" ]; then
+  [ -z "$STUB_NO_WATCH" ] || { echo "error: unrecognized subcommand 'watch'" >&2; exit 2; }
+  echo "Usage: grove watch"; exit 0
+fi
 if [ -n "$STUB_LOG" ]; then
   echo "$*" >>"$STUB_LOG"
   case "$*" in
@@ -522,6 +596,23 @@ test("LAYER_SH for the dashboard waits only on failure", function()
   out, rc = sh(in_tmp("STUB_RC=1 " .. argv_line(cmd)) .. " </dev/null")
   eq(rc, 1)
   assert(out:find("grove: exit 1 (failed). Press Enter to close.", 1, true), out)
+end)
+
+test("WATCH_SH runs grove watch, and waits only when it fails", function()
+  local cmd = grove.watcher_spec("s1").layout.block.options.command
+  local out, rc = sh(in_tmp(argv_line(cmd)) .. " </dev/null")
+  eq(rc, 0)
+  eq(out, "stub grove: [watch] [--session] [s1]\n")
+  out, rc = sh(in_tmp("STUB_RC=1 " .. argv_line(cmd)) .. " </dev/null")
+  eq(rc, 1)
+  assert(out:find("grove watch: exit 1 (failed). Press Enter to close.", 1, true), out)
+end)
+
+test("WATCH_SH with a grove before grove watch exits 0 at once, quietly, so the block closes", function()
+  local cmd = grove.watcher_spec("s1").layout.block.options.command
+  local out, rc = sh(in_tmp("STUB_NO_WATCH=1 " .. argv_line(cmd)) .. " </dev/null 2>&1")
+  eq(rc, 0)
+  eq(out, "")
 end)
 
 test("HOST_SH runs the tool from PATH, or exits 127 with a sentence on stderr", function()
@@ -606,6 +697,14 @@ test("INBOX_SH without grove says so and exits 127", function()
   os.rename(stub_dir .. "/grove.off", stub_dir .. "/grove")
   eq(rc, 127)
   assert(out:find("grove is not installed on ", 1, true), out)
+end)
+
+test("WATCH_SH without grove exits 0 at once, quietly", function()
+  os.rename(stub_dir .. "/grove", stub_dir .. "/grove.off")
+  local out, rc = sh(in_tmp(argv_line(grove.watcher_spec("s1").layout.block.options.command)) .. " </dev/null 2>&1")
+  os.rename(stub_dir .. "/grove.off", stub_dir .. "/grove")
+  eq(rc, 0)
+  eq(out, "")
 end)
 
 os.execute("rm -f " .. grove.shq(stub_dir .. "/grove") .. " && rmdir " .. grove.shq(stub_dir) .. " "

@@ -42,7 +42,7 @@ gamma      main     clean  ↓1           ?     ?     4s ago
 | `grove snooze ITEM [DUR]`, `grove dismiss ITEM`, `grove unhide ITEM` | hide an item until a time or until it changes |
 | `grove log [--item ITEM] [--since DUR]` | what `grove do` ran |
 | `grove forge [ADDRESS] [--refresh \| --cached]` | open pull requests, review requests and CI from the forges in `[forges]`, read only, cached 5 minutes |
-| `grove watch [--interval SECONDS] [--session ID] [--once]` | for a small background pane: keep the inbox in the terminal's program status (OSC 7501), so Rex shows `blocked` on every device while something needs you, `idle` when nothing does. A full read every 5 minutes (`watch.interval`), the saved inbox every 30 s; Rex's module starts one per session |
+| `grove watch [--interval SECONDS] [--session ID] [--once]` | for a small background pane: keep the inbox in the terminal's program status (OSC 7501), so Rex shows `blocked` (in its session picker and on unfocused tabs) while something needs you, `idle` when nothing does. A full read every 5 minutes (`watch.interval`, shared by all watchers), the saved inbox every 30 s; Rex's module starts one per session |
 | `grove config check` | validate `grove.toml` and show which line set each value |
 
 An ADDRESS is a name (`beta`), `owner/name`, a path, `.`, or a group (`@tools`, `@dirty`, `@unpushed`,

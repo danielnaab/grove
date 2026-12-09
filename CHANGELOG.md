@@ -13,6 +13,9 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - The test of two `grove forge --refresh` at once holds both forges' locks for 3 seconds after starting both
   processes, so the two overlap. Before, under load the first could finish before the second read the cache, and the
   second then rightly refreshed again (30 requests to the GitHub stub instead of 16). grove's behaviour is unchanged.
+- The inbox-lock tests release the test's `flock` explicitly instead of only closing the file. A child that another
+  test's thread was forking at that moment shared the lock until it exec'd, so a `grove inbox --no-wait` started right
+  after could find it held and print the saved inbox. grove's behaviour is unchanged.
 
 ## 0.10.0
 

@@ -7,20 +7,29 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 ### Added
 
 - **`grove watch`**: for a small background pane, it keeps the inbox in the terminal's program status (OSC 7501,
-  `id=grove-watch`, `app=grove`, pot's record format), so Rex shows on every device that something needs you:
-  `blocked` while an item of the needs-you tier is visible, `idle` when none is (housekeeping alone is `idle`). A
-  partial read keeps the last complete read's state (`blocked` when it lists something that needs you; `error` when
-  there is no complete read to keep), and a failed one is `error` until an inbox saved after it appears. A full read
-  (`grove inbox --no-wait`, so it never stacks on a running one) every **`[watch] interval`** (seconds, default
-  300; `--interval`), the saved inbox every 30 seconds. On Ctrl-C, SIGTERM or SIGHUP the read it started gets
+  `id=grove-watch`, `app=grove`, pot's record format), which Rex shows in its session picker and on unfocused tab
+  headers: `blocked` while an item of the needs-you tier is visible, `idle` when none is (housekeeping alone is
+  `idle`). A partial read is `blocked` when it lists something that needs you; otherwise it keeps the last complete
+  read's state while that read is younger than twice the interval, and is `error` after that (or with no complete
+  read). A failed read, or one that could not save what it read, is `error` until an inbox saved after it appears. A
+  full read (`grove inbox --no-wait`, so it never stacks on a running one) is due **`[watch] interval`** (seconds,
+  default 300; `--interval`) after the last saved one, whoever read it, so several watchers read about once an
+  interval; the saved inbox is looked at every 30 seconds. On Ctrl-C, SIGTERM or SIGHUP the read it started gets
   SIGTERM (and kills its tools) and the record is cleared. Written in Rex outside tmux when stdout is a terminal;
   `GROVE_STATUS=on|off` overrides. `--session ID` makes it one per id on the host (a `flock`); `--once` reads, reports
   and exits as `grove inbox` would; `--json` prints one `grove/1` document per change (JSON Lines). It refuses inside
   a pot run.
-- **`grove.start_watcher(ctx_or_session_id, opts)`** in the Rex module opens `grove watch --session ID` in a small,
-  unfocused split of a session, and none when the session has one (a block labelled `grove watch` in
-  `rex.session.list_blocks`, and `grove watch`'s own per-session lock). The workstation's config can call it for every
-  session. The palette's **grove: Watch** opens one, or focuses it where Rex can.
+- **`grove.start_watcher(session, opts)`** in the Rex module opens `grove watch --session ID` in a small, unfocused
+  split below a session's focused block, and none when the session has one (a block labelled `grove watch` in
+  `rex.session.list_blocks`, and `grove watch`'s own per-session lock). **`grove.start_watchers(opts)`** does it for
+  every session the server has; with `rex.on("session_created", ...)` in a `rex do` script (events run only there)
+  it keeps one in every session. A grove without `grove watch` leaves no error pane. The palette's **grove: Watch**
+  opens one, or focuses it.
+
+### Fixed
+
+- The tests drop the `POT_*` variables of the environment they run in, so `cargo test` inside a pot run behaves as on
+  the host (`forge_transcript` failed there).
 
 ## 0.8.0
 

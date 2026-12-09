@@ -7,14 +7,18 @@ sources:
   - "pot's terminal status (pot's core/status.py and the Terminal status section of its docs/reference/pot.md): the
     record's format, its limits, and when to write it (Rex outside tmux)"
   - "Rex's Program Status Protocol, https://www.superlogical.com/rex/docs/build/program-status (as pot cites it)"
+  - "grove #36's review (2026-12-08): partial reads keep a state only from a young complete read; full reads are
+    scheduled from the saved inbox's observed_at; a read that cannot save is a failure; where Rex shows the status
+    today"
   - tests/fixtures/README.md, "The estate" (the world these transcripts run in)
 ---
 
 # grove watch
 
 `grove watch [--interval SECONDS] [--session ID] [--once] [--json]` keeps grove's inbox in the terminal's **program
-status**, so that Rex shows that something needs you on every device (the Mac's sidebar, the iPhone, the tab bar).
-It is meant for a small background pane, and Rex's module starts one per session
+status**, so that Rex shows that something needs you: today in its session picker and on the headers of tabs that are
+not focused, and to Lua event handlers. It is meant for a small background pane, and Rex's module starts one per
+session
 ([Use grove from Rex](../../guides/rex.md#a-watcher-per-session)). It reads, and acts on nothing: what it writes is the
 inbox grove saves anyway, in its own state.
 
@@ -28,14 +32,16 @@ grove writes one record of Rex's Program Status Protocol (`OSC 7501`), `id=grove
 | an item of the needs-you tier is visible (`grove inbox` exit 10) | `blocked` | `grove: 3 need you` |
 | nothing needs you, housekeeping or not (exit 0) | `idle` | `grove: nothing needs you` |
 | partial (exit 3: a source could not be read), and something visible needs you | `blocked` | `grove: 2 need you` |
-| partial, and nothing visible needs you | the last state a complete read gave, kept; `error` when there was none | as that state's; `grove: the inbox is partial` |
-| the full read failed (exit 1, or it ran 10 minutes) | `error` | `grove: the inbox could not be read` |
+| partial, and nothing visible needs you | the last complete read's state, kept while that read is younger than twice the interval; `error` otherwise | as that state's; `grove: the inbox is partial` |
+| the full read failed (exit 1, it ran 10 minutes, or it could not save what it read) | `error` | `grove: the inbox could not be read` |
 | nothing saved yet, the first full read running | `working` | `grove: reading the inbox` |
 
-The message (`msg`) is the line below: `grove inbox`'s summary line, the sources it could not read, and why. A
-partial inbox is not reported `idle` as if all were clear: the items it lists are valid, so they still make it
-`blocked`, but "nothing needs you" is only taken from a complete read. A failure stands until an inbox saved after it
-(by grove watch's next read, or one started elsewhere) appears.
+The message (`msg`) is the line below: `grove inbox`'s summary line, the sources it could not read and why, and how
+old the read is. A partial inbox is not reported `idle` as if all were clear: the items it lists are valid, so they
+still make it `blocked`, but "nothing needs you" is only taken from a complete read, and only while that read is
+younger than twice the interval; after that a source that stays unread makes it `error`, and the message names the
+source. A failure stands until an inbox saved after it (by grove watch's next read, or one started elsewhere)
+appears.
 
 When grove watch ends (Ctrl-C, SIGTERM, SIGHUP, the pane closing), the read it started gets SIGTERM, which kills the
 tools that read started, and grove clears its record (`state=clear`), so no `blocked` outlives the watcher.
@@ -46,13 +52,18 @@ ignores it), `GROVE_STATUS=off` never. These transcripts are not a terminal, so 
 
 ## When it reads
 
-- **A full read every `watch.interval`** (default 300 seconds; `--interval` overrides it). The read is `grove inbox
-  --no-wait` as a child, which saves the inbox it reads. One full read runs at a time per state directory
-  (`inbox.lock`): when one is already running (another watcher's, or the background read of Rex's `grove: Inbox…`), it
-  ends at once, and the watcher reports what that read saves. A read still running when the next is due is not
-  doubled.
+- **A full read `watch.interval` after the last one saved** (default 300 seconds; `--interval` overrides it),
+  whoever read it: with a watcher in each of several sessions, or a read from Rex's `grove: Inbox…`, the host still
+  reads about once an interval. The read is `grove inbox --no-wait --json` as a child, which saves the inbox it
+  reads; one that ends well but leaves no newer saved inbox counts as failed. One full read runs at a time per state
+  directory (`inbox.lock`): when one is already running (another watcher's, or the picker's background read), it ends
+  at once, and the watcher reports what that read saves. A read still running when the next is due is not doubled.
 - **The saved inbox about every 30 seconds** (or every interval, if shorter), and when its read ends, with the
   hidden items as they are now. So a read started elsewhere, a snooze or a dismissal shows within 30 seconds.
+- In between it sleeps: until the next look or read, or a second at a time while its read runs.
+
+A watcher keeps running the grove binary it started with: after grove is upgraded, restart it (close its pane, and
+Rex's module opens a new one).
 
 ## Output
 

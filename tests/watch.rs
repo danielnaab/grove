@@ -321,3 +321,118 @@ fn an_interval_out_of_range_is_a_usage_error() {
         "grove: --interval must be a number of seconds from 5 to 86400\n  try: grove watch --help\n"
     );
 }
+
+/// Put back `bin/pot` as a pot that fails, so every full read from now on is partial (`runs` unread).
+fn break_pot(world: &World) {
+    let _ = std::fs::remove_file(world.bin.join("pot"));
+    world.stub("pot", "#!/bin/sh\necho 'pot: broken' >&2\nexit 1\n");
+}
+
+#[test]
+fn a_partial_inbox_keeps_the_last_complete_state_only_while_it_is_young() {
+    // Housekeeping only (idle); then pot breaks, so reads are partial with nothing that needs you.
+    let world = World::build();
+    let (mut child, lines) = watcher(&world, &["watch", "--json", "--interval", "5"], &[]);
+    let complete = next_doc(&lines, 60, |d| d["inbox"] == "clear");
+    assert_eq!(complete["state"], "idle", "{complete}");
+    break_pot(&world);
+
+    // The next read (5 s later) is partial: the idle of the complete read is kept, and the summary says so.
+    let kept = next_doc(&lines, 30, |d| d["inbox"] == "partial");
+    assert_eq!(kept["state"], "idle", "{kept}");
+    assert_eq!(kept["kept"], true, "{kept}");
+    assert!(
+        kept["summary"]
+            .as_str()
+            .unwrap()
+            .contains("unread: runs (kept idle from the complete read "),
+        "{kept}"
+    );
+
+    // Twice the interval after the complete read, it is not kept any more: a partial read is no all-clear.
+    let expired = next_doc(&lines, 30, |d| d["inbox"] == "partial" && d["kept"] == false);
+    assert_eq!(expired["state"], "error", "{expired}");
+    assert!(
+        expired["summary"]
+            .as_str()
+            .unwrap()
+            .contains("is too old to keep"),
+        "{expired}"
+    );
+    stop(&mut child);
+}
+
+#[test]
+fn after_a_failed_read_the_next_good_read_reports_again() {
+    let world = World::build();
+    let ws = world.home.join(".workstation");
+    let config = ws.join("grove/grove.toml");
+    let good = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(&config, "version = 1\n[nope]\n").unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "a broken grove.toml"]);
+
+    let (mut child, lines) = watcher(&world, &["watch", "--json", "--interval", "5"], &[]);
+    let failed = next_doc(&lines, 60, |d| d["inbox"] == "failed");
+    assert_eq!(failed["state"], "error", "{failed}");
+
+    std::fs::write(&config, good).unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "grove.toml mended"]);
+    let back = next_doc(&lines, 30, |d| d["inbox"] != "failed");
+    assert_eq!(back["state"], "idle", "{back}");
+    assert!(back.get("error").is_none(), "{back}");
+    stop(&mut child);
+}
+
+#[test]
+fn a_full_read_is_due_an_interval_after_the_saved_one_whoever_read_it() {
+    // A pot that logs each call, so the test can tell when a full read runs.
+    let world = World::estate();
+    let calls = world.root.join("pot-calls");
+    std::fs::remove_file(world.bin.join("pot")).unwrap();
+    world.stub(
+        "pot",
+        &format!(
+            "#!/bin/sh\necho \"$@\" >>{calls}\nexec {pot} \"$@\"\n",
+            calls = calls.display(),
+            pot = world.root.join("stubs/pot").display()
+        ),
+    );
+    let read = run(world.grove(&["inbox", "--json"])).json();
+    assert!(calls.exists(), "a full read calls pot");
+    std::fs::remove_file(&calls).unwrap();
+
+    // Two watchers (two sessions) started just after a full read: neither reads, both report the saved one.
+    let (mut one, one_lines) = watcher(&world, &["watch", "--json", "--interval", "600"], &[]);
+    let (mut two, two_lines) = watcher(&world, &["watch", "--json", "--interval", "600"], &[]);
+    for lines in [&one_lines, &two_lines] {
+        let doc = next_doc(lines, 30, |_| true);
+        assert_eq!(doc["reading"], false, "{doc}");
+        assert_eq!(doc["observed_at"], read["observed_at"], "{doc}");
+    }
+    std::thread::sleep(Duration::from_secs(2));
+    assert!(!calls.exists(), "no full read ran");
+    stop(&mut one);
+    stop(&mut two);
+}
+
+#[test]
+fn a_read_that_could_not_save_is_an_error() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::build();
+    assert_eq!(run(world.grove(&["inbox"])).code, 0);
+    // The saved inbox's time is to the second: the next read must be in a later one.
+    std::thread::sleep(Duration::from_millis(1100));
+    let state = world.home.join(".local/state/grove");
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let out = run(world.grove(&["watch", "--once", "--json"]));
+    std::fs::set_permissions(&state, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(out.code, 1, "{}", out.stdout);
+    let json = out.json();
+    assert_eq!(json["state"], "error");
+    assert_eq!(json["inbox"], "failed");
+    let message = json["error"]["message"].as_str().unwrap();
+    assert!(
+        message.contains("could not save it in ~/.local/state/grove/inbox.json"),
+        "{message}"
+    );
+}

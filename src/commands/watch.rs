@@ -2,17 +2,20 @@
 //! (`docs/reference/cli/watch.md`). Long-running and quiet; it reads, and changes nothing but grove's own state (the
 //! saved inbox its full reads save, as `grove inbox` does).
 //!
-//! - Every `watch.interval` (default 5 minutes) it starts a full read: `grove inbox --no-wait`, as a child in a
-//!   process group of its own. `--no-wait` and `inbox.lock` mean it
-//!   never stacks on a read already running, here or elsewhere: it then ends at once. A read still running when the
-//!   next is due is waited for, not doubled.
+//! - A full read is due `watch.interval` (default 5 minutes) after the saved inbox's `observed_at`, whoever saved it:
+//!   with a watcher in each of several sessions, or reads started from Rex's picker, the host still reads about once
+//!   an interval. It is `grove inbox --no-wait --json`, as a child in a process group of its own. `--no-wait` and
+//!   `inbox.lock` mean it never stacks on a read already running, here or elsewhere: it then prints the saved inbox
+//!   (`cached`) and ends at once. A read still running when the next is due is waited for, not doubled. A read of its
+//!   own that ends well but leaves no newer saved inbox (`saved::save` is best effort) counts as failed.
 //! - About every 30 s, and when its read ends, it looks at the saved inbox (`inbox::saved`, as `--cached` does, with
 //!   hidden items left out as they are now), so reads started elsewhere (Rex's picker) show up between its own.
 //! - From that it reports one OSC 7501 record (`status`): `blocked` while an item of the needs-you tier is visible,
 //!   `idle` when none is. Housekeeping alone is `idle`, as it is exit 0 for `grove inbox`. When some source could
-//!   not be read (partial) and nothing visible needs you, it keeps the last state a complete read gave, and says so;
-//!   with no such state yet it reports `error`. When its full read fails, it reports `error` until an inbox saved
-//!   after that failure appears.
+//!   not be read (partial) and nothing visible needs you, it keeps the state of the last complete read, and says so,
+//!   while that read is younger than twice the interval; otherwise it reports `error`. When its full read fails, it
+//!   reports `error` until an inbox saved after that failure appears.
+//! - Between those it sleeps: until the next look or read is due, or for a second at a time while a read runs.
 //! - It ends on SIGINT, SIGTERM or SIGHUP (`children`'s handler): the read it started gets SIGTERM, so that it kills
 //!   the tools it started, as `grove inbox` does when told to stop, and the record is cleared (`state=clear`).
 //! - `--session ID` makes it one per ID on this host (an exclusive `flock` on `watch-ID.lock` in grove's state):
@@ -34,8 +37,10 @@ use crate::status::{self, State};
 const LOOK: Duration = Duration::from_secs(30);
 /// How long one full read may take before it is killed and counted as failed.
 const READ_LIMIT: Duration = Duration::from_secs(600);
-/// How long the loop sleeps between checks.
-const TICK: Duration = Duration::from_millis(200);
+/// How long the loop sleeps at a time while a read runs, before it looks whether the read has ended.
+const POLL: Duration = Duration::from_secs(1);
+/// A partial inbox keeps the last complete read's state while that read is younger than this many intervals.
+const KEEP_INTERVALS: u32 = 2;
 
 /// The process group of the read running now (its leader's pid), 0 when none: for the signal hook. The leader is not
 /// reaped while it is here, so the id cannot name another process's group.
@@ -92,6 +97,7 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
     let mut watch = Watch {
         writer: status::Writer::from_env(),
         terminal: std::io::IsTerminal::is_terminal(&std::io::stdout()),
+        interval,
         ..Watch::default()
     };
     children::at_signal(stop_read);
@@ -99,7 +105,7 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
     if args.once {
         return Ok(watch.once(ctx));
     }
-    watch.forever(ctx, interval)
+    watch.forever(ctx)
 }
 
 /// `grove watch --session ID` when another holds ID.
@@ -145,6 +151,7 @@ fn session_lock(ctx: &Context, id: &str) -> Result<Option<std::fs::File>> {
 /// A full read the watcher started.
 struct Reading {
     child: Child,
+    stdout: std::thread::JoinHandle<String>,
     stderr: std::thread::JoinHandle<String>,
     started: Instant,
 }
@@ -153,9 +160,10 @@ struct Reading {
 struct Watch {
     writer: status::Writer,
     terminal: bool,
+    interval: Duration,
     reading: Option<Reading>,
-    /// The state the last complete (not partial) look gave: blocked or idle.
-    settled: Option<State>,
+    /// The state the last complete (not partial) saved inbox gave, blocked or idle, and when that inbox was read.
+    settled: Option<(State, SystemTime)>,
     /// The last full read's failure, and when: it stands until an inbox saved after it.
     failure: Option<(SystemTime, String)>,
     /// What the last printed line said, less its age, for output that is not a terminal.
@@ -182,35 +190,57 @@ struct Report {
 impl Watch {
     fn once(&mut self, ctx: &Context) -> Exit {
         self.start(ctx);
+        // Block until the read ends: nothing else to do meanwhile.
         while self.reading.is_some() {
-            std::thread::sleep(TICK);
-            self.finish();
+            self.finish(ctx, true);
         }
         let report = self.look(ctx);
         self.show(ctx, &report);
         report.exit
     }
 
-    fn forever(&mut self, ctx: &Context, interval: Duration) -> Result<Exit> {
-        let look_every = LOOK.min(interval);
+    fn forever(&mut self, ctx: &Context) -> Result<Exit> {
+        let look_every = LOOK.min(self.interval);
         let mut next_read = Instant::now();
         let mut next_look = Instant::now();
         loop {
             let now = Instant::now();
-            if self.finish() {
+            if self.finish(ctx, false) {
                 next_look = now;
             }
             if self.reading.is_none() && now >= next_read {
-                self.start(ctx);
-                next_read = now + interval;
+                // Due `interval` after the last saved read, whoever made it: N watchers make one read an interval.
+                if let Some(later) = self.next_read_after(ctx, now) {
+                    next_read = later;
+                } else {
+                    self.start(ctx);
+                    next_read = now + self.interval;
+                }
             }
             if now >= next_look {
                 let report = self.look(ctx);
                 self.show(ctx, &report);
                 next_look = now + look_every;
             }
-            std::thread::sleep(TICK);
+            let wake = if self.reading.is_some() {
+                next_look.min(now + POLL)
+            } else {
+                next_look.min(next_read)
+            };
+            std::thread::sleep(wake.saturating_duration_since(Instant::now()));
         }
+    }
+
+    /// When a full read is due, if not now: `interval` after the saved inbox's `observed_at`, if that is later.
+    fn next_read_after(&self, ctx: &Context, now: Instant) -> Option<Instant> {
+        let saved = inbox::saved::load(ctx)?;
+        let age = SystemTime::now()
+            .duration_since(saved.observed_at.0)
+            .unwrap_or(Duration::ZERO);
+        self.interval
+            .checked_sub(age)
+            .filter(|left| !left.is_zero())
+            .map(|left| now + left)
     }
 
     /// Start a full read: `grove inbox --no-wait` (this binary), its stderr kept for a failure's message.
@@ -223,10 +253,11 @@ impl Watch {
             }
         };
         let mut cmd = Command::new(exe);
-        cmd.args(["inbox", "--no-wait"])
+        // `--json`, to tell its own read (which must have saved) from a busy `--no-wait` (`cached`: another read runs).
+        cmd.args(["inbox", "--no-wait", "--json"])
             .current_dir(&ctx.home)
             .stdin(Stdio::null())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         let spawned = {
             use std::os::unix::process::CommandExt;
@@ -237,16 +268,11 @@ impl Watch {
         };
         match spawned {
             Ok(mut child) => {
-                let pipe = child.stderr.take();
-                let stderr = std::thread::spawn(move || {
-                    let mut text = String::new();
-                    if let Some(mut pipe) = pipe {
-                        let _ = std::io::Read::read_to_string(&mut pipe, &mut text);
-                    }
-                    text
-                });
+                let stdout = drain(child.stdout.take());
+                let stderr = drain(child.stderr.take());
                 self.reading = Some(Reading {
                     child,
+                    stdout,
                     stderr,
                     started: Instant::now(),
                 });
@@ -256,27 +282,28 @@ impl Watch {
     }
 
     /// If the running read has ended (or overran `READ_LIMIT`, and is killed), reap it and keep its outcome. True
-    /// when one ended.
-    fn finish(&mut self) -> bool {
+    /// when one ended. `block` waits for it to end (`--once`, which has no limit but the signal).
+    fn finish(&mut self, ctx: &Context, block: bool) -> bool {
         use rustix::process::{Pid, WaitId, WaitIdOptions, waitid};
         let Some(reading) = &self.reading else {
             return false;
         };
         // Leave it a zombie (NOWAIT) until its group is no longer kept, so its pid, the group's id, is not reused.
         let pid = Pid::from_child(&reading.child);
-        let ended = matches!(
-            waitid(
-                WaitId::Pid(pid),
-                WaitIdOptions::EXITED | WaitIdOptions::NOHANG | WaitIdOptions::NOWAIT
-            ),
-            Ok(Some(_)) | Err(_)
-        );
+        let mut how = WaitIdOptions::EXITED | WaitIdOptions::NOWAIT;
+        if !block {
+            how |= WaitIdOptions::NOHANG;
+        }
+        let ended = matches!(waitid(WaitId::Pid(pid), how), Ok(Some(_)) | Err(_));
         let overran = !ended && reading.started.elapsed() > READ_LIMIT;
         if !ended && !overran {
             return false;
         }
         let Reading {
-            mut child, stderr, ..
+            mut child,
+            stdout,
+            stderr,
+            ..
         } = self.reading.take().expect("a read is running");
         if overran {
             stop_read();
@@ -292,16 +319,19 @@ impl Watch {
             return true;
         }
         let status = child.wait();
+        let stdout = stdout.join().unwrap_or_default();
         let stderr = stderr.join().unwrap_or_default();
         let failed = match status {
-            Ok(s) if matches!(s.code(), Some(0 | 3 | 10)) => None,
-            Ok(s) => Some(first_line(&stderr).map_or_else(
-                || match s.code() {
-                    Some(code) => format!("grove inbox exited with status {code}"),
-                    None => "grove inbox was killed".to_string(),
-                },
-                |line| line.strip_prefix("grove: ").unwrap_or(line).to_string(),
-            )),
+            Ok(s) if matches!(s.code(), Some(0 | 3 | 10)) => match unsaved(ctx, &stdout) {
+                // Another read was running (`--no-wait` printed the saved inbox): what that read saves is looked at.
+                Saved::Busy => return true,
+                Saved::Yes => None,
+                Saved::No(why) => Some(why),
+            },
+            Ok(s) => Some(error_message(&stdout, &stderr).unwrap_or_else(|| match s.code() {
+                Some(code) => format!("grove inbox exited with status {code}"),
+                None => "grove inbox was killed".to_string(),
+            })),
             Err(e) => Some(format!("grove inbox could not be waited for: {e}")),
         };
         match failed {
@@ -352,33 +382,49 @@ impl Watch {
                 }
             };
         };
-        self.judge(&inbox)
+        self.judge(&inbox, ctx.now)
     }
 
     /// The report for a saved inbox (hidden items left out): `grove inbox`'s exit says which tier holds what.
-    fn judge(&mut self, inbox: &Inbox) -> Report {
+    fn judge(&mut self, inbox: &Inbox, now: SystemTime) -> Report {
         let exit = super::inbox::exit(inbox);
         let needs_you = inbox.visible_needs_you();
         let unread = inbox.sources.failed();
+        // Only a complete read settles a state; a partial one is kept from it while it is young enough.
+        let keep_for = self.interval * KEEP_INTERVALS;
         let (state, what, kept) = match exit {
             Exit::NeedsYou => (State::Blocked, "needs_you", false),
             Exit::Partial if needs_you > 0 => (State::Blocked, "partial", false),
             Exit::Partial => match self.settled {
-                Some(last) => (last, "partial", true),
-                None => (State::Error, "partial", false),
+                Some((last, at)) if age_at(now, at) < keep_for => (last, "partial", true),
+                _ => (State::Error, "partial", false),
             },
             _ => (State::Idle, "clear", false),
         };
-        if !kept && matches!(state, State::Blocked | State::Idle) {
-            self.settled = Some(state);
+        if matches!(exit, Exit::NeedsYou | Exit::Ok) {
+            self.settled = Some((state, inbox.observed_at.0));
         }
         let mut summary = super::inbox::summary(inbox);
         if !unread.is_empty() {
             summary = format!("{summary} · unread: {}", unread.join(", "));
-            if kept {
-                let _ = write!(summary, " (kept {} from the last complete read)", state.name());
-            } else if state == State::Error {
-                summary.push_str(" (no complete read yet)");
+            match (kept, self.settled) {
+                (true, Some((_, at))) => {
+                    let _ = write!(
+                        summary,
+                        " (kept {} from the complete read {})",
+                        state.name(),
+                        output::age(now, at)
+                    );
+                }
+                (false, Some((_, at))) if state == State::Error => {
+                    let _ = write!(
+                        summary,
+                        " (the last complete read, {}, is too old to keep)",
+                        output::age(now, at)
+                    );
+                }
+                _ if state == State::Error => summary.push_str(" (no complete read yet)"),
+                _ => {}
             }
         }
         let title = match (state, needs_you) {
@@ -402,8 +448,12 @@ impl Watch {
 
     /// Report: the status record, then the line (redrawn at a terminal; printed when it changes otherwise).
     fn show(&mut self, ctx: &Context, report: &Report) {
-        self.writer
-            .report(report.state, Some(&report.title), Some(&report.summary));
+        let now = SystemTime::now();
+        let mut msg = report.summary.clone();
+        if let Some(at) = report.observed_at {
+            let _ = write!(msg, " · read {}", output::age(now, at));
+        }
+        self.writer.report(report.state, Some(&report.title), Some(&msg));
         let reading = self.reading.is_some();
         let key = format!(
             "{}|{}|{}|{:?}|{reading}",
@@ -419,11 +469,7 @@ impl Watch {
             }
             return;
         }
-        let now = SystemTime::now();
-        let mut line = format!("{} · {}", report.state.name(), report.summary);
-        if let Some(at) = report.observed_at {
-            let _ = write!(line, " · read {}", output::age(now, at));
-        }
+        let mut line = format!("{} · {msg}", report.state.name());
         if reading {
             line.push_str(" · reading");
         }
@@ -497,7 +543,58 @@ fn print_json_line(ctx: &Context, report: &Report, reading: bool) {
     crate::outln!("{}", serde_json::to_string(&doc).expect("the report serializes"));
 }
 
-/// The first line of `text` that is not blank: grove's error message (`fix:` and `try:` follow it).
-fn first_line(text: &str) -> Option<&str> {
-    text.lines().map(str::trim).find(|l| !l.is_empty())
+/// A pipe read to its end on a thread of its own, so that a child never blocks writing to it.
+fn drain(pipe: Option<impl std::io::Read + Send + 'static>) -> std::thread::JoinHandle<String> {
+    std::thread::spawn(move || {
+        let mut text = String::new();
+        if let Some(mut pipe) = pipe {
+            let _ = pipe.read_to_string(&mut text);
+        }
+        text
+    })
+}
+
+/// Whether a read that ended well saved what it read.
+enum Saved {
+    Yes,
+    /// It was `--no-wait` finding another read running: it read nothing and printed the saved inbox.
+    Busy,
+    No(String),
+}
+
+/// From what the read printed (`grove inbox --json`) and the saved inbox now: `cached` means another read was running;
+/// otherwise the saved inbox must be the one it read, or newer.
+fn unsaved(ctx: &Context, stdout: &str) -> Saved {
+    let printed: serde_json::Value = serde_json::from_str(stdout).unwrap_or_default();
+    if printed["cached"] == true {
+        return Saved::Busy;
+    }
+    let read_at = printed["observed_at"].as_str().and_then(output::parse_timestamp);
+    let saved_at = inbox::saved::load(ctx).map(|inbox| inbox.observed_at.0);
+    match (read_at, saved_at) {
+        (Some(read), Some(saved)) if saved >= read => Saved::Yes,
+        _ => Saved::No(format!(
+            "grove inbox read the inbox but could not save it in {}",
+            ctx.tilde(&inbox::saved::path(&ctx.state_dir()))
+        )),
+    }
+}
+
+/// How long before `now` a read at `at` was (zero for one in the future).
+fn age_at(now: SystemTime, at: SystemTime) -> Duration {
+    now.duration_since(at).unwrap_or(Duration::ZERO)
+}
+
+/// grove's error message from a failed `grove inbox --json`: its JSON error on stdout, or else the first line of
+/// stderr that is not blank (`fix:` and `try:` follow it), for an error that came before grove could print JSON.
+fn error_message(stdout: &str, stderr: &str) -> Option<String> {
+    let printed: serde_json::Value = serde_json::from_str(stdout).unwrap_or_default();
+    if let Some(message) = printed["error"]["message"].as_str() {
+        return Some(message.to_string());
+    }
+    stderr
+        .lines()
+        .map(str::trim)
+        .find(|l| !l.is_empty())
+        .map(|l| l.strip_prefix("grove: ").unwrap_or(l).to_string())
 }

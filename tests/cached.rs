@@ -168,7 +168,7 @@ fn cached_keeps_the_exit_codes_the_address_and_the_human_view() {
 }
 
 /// grove's inbox lock, taken by the test as another full read would hold it.
-fn hold_lock(world: &World) -> std::fs::File {
+fn hold_lock(world: &World) -> HeldLock {
     let dir = world.home.join(".local/state/grove");
     std::fs::create_dir_all(&dir).unwrap();
     let file = std::fs::OpenOptions::new()
@@ -178,7 +178,19 @@ fn hold_lock(world: &World) -> std::fs::File {
         .open(dir.join("inbox.lock"))
         .unwrap();
     rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive).expect("the lock is free");
-    file
+    HeldLock(file)
+}
+
+/// The test's hold on the inbox lock, released explicitly when dropped. Closing the file alone is not enough: the lock
+/// belongs to the open file description, and a child another test's thread is forking at that moment shares it until
+/// it execs. So the lock outlived the close by that much, and a `grove inbox --no-wait` started right after could find
+/// it held.
+struct HeldLock(std::fs::File);
+
+impl Drop for HeldLock {
+    fn drop(&mut self) {
+        rustix::fs::flock(&self.0, rustix::fs::FlockOperation::Unlock).expect("unlock");
+    }
 }
 
 fn spawn(world: &World, args: &[&str]) -> std::process::Child {

@@ -420,11 +420,16 @@ end)
 
 -- A stub of the part of `rex` start_watcher uses, with the server's shapes: list_blocks gives { blocks = ... },
 -- new_split refuses a field its schema lacks and gives { anchor_id, block_ids, split_ids, revision }, and a failed
--- call returns nil and a message. fail_list makes list_blocks fail.
+-- call returns nil and a message. fail_list makes list_blocks fail. As on the server, a stream is attached only to
+-- its own session (s1) until session.attach_all (event_scope "all"); new_split elsewhere is a 409 before that.
 local function stub_rex(fail_list)
   local opened, blocks, focused = {}, {}, {}
+  local attached_all = false
   local session = {
     new_split = function(spec)
+      if spec.session_id ~= "s1" and not attached_all then
+        return nil, "stream is not attached to session " .. tostring(spec.session_id) .. " (status=409 code=conflict)"
+      end
       for k in pairs(spec) do
         if not NEW_SPLIT_FIELDS[k] then return nil, "bad_request: unknown field " .. k end
       end
@@ -447,8 +452,15 @@ local function stub_rex(fail_list)
     end,
   }
   local sessions = { { session_id = "s1", label = "one" }, { session_id = "s2", label = "two" } }
-  local call = function(method, _)
+  local call = function(method, args)
     if method == "session.list" then return { sessions = sessions } end
+    if method == "session.attach_all" then
+      if args == nil or (args.event_scope ~= "all" and args.event_scope ~= "session") then
+        return nil, 'session.attach_all request: event_scope must be "all" or "session" (status=400 code=bad_request)'
+      end
+      attached_all = args.event_scope == "all"
+      return { sessions = sessions }
+    end
     return nil, "not_found: " .. method
   end
   return { session = session, call = call }, opened, focused
@@ -462,10 +474,18 @@ local function with_rex(stub, fn)
   if not ok then error(err, 0) end
 end
 
+test("start_watcher in another session than the script's is refused until it attaches to all", function()
+  local stub = stub_rex(false)
+  local ok, err = pcall(with_rex, stub, function() grove.start_watcher("s2") end)
+  eq(ok, false)
+  eq(err:find("not attached", 1, true) ~= nil, true)
+end)
+
 test("start_watcher opens one watcher per session, and none when the session has one", function()
   local stub, opened = stub_rex(false)
   local first, again, event, other
   with_rex(stub, function()
+    rex.call("session.attach_all", { event_scope = "all" })
     first = grove.start_watcher({ session_id = "s1" })
     again = grove.start_watcher("s1")
     event = grove.start_watcher({ session = { session_id = "s1" } })

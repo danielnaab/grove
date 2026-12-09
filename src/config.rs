@@ -10,7 +10,8 @@
 //!   live, in a checkout; Decision 5), and `[forges.NAME]` (a forge grove reads, read only: `kind`, `url`, `hosts`,
 //!   `owners`, `skip`, `credential`; forge note §5 and §6), and `[theme]` (the dashboard's colors by role: `ROLE`
 //!   and `class.CLASS` = a paint, `theme` module; inbox note §15), and `[sources] timeout` (seconds one run of a
-//!   tool grove reads may take, default 20). Unknown keys are errors that name the key and its
+//!   tool grove reads may take, default 20), and `[watch] interval` (seconds between `grove watch`'s full reads,
+//!   default 300). Unknown keys are errors that name the key and its
 //!   line.
 //! - Every value keeps its line, so `config check` can say which file and line set it.
 //! - Order: TOML syntax, then the secret scan (`secrets`), then the schema. A secret is reported even inside an
@@ -32,6 +33,10 @@ use crate::theme::Theme;
 pub const DEFAULT_SCAN: &[&str] = &["~/src/*", "~/src/worktrees/*/*"];
 /// `sources.timeout` when grove.toml does not set it.
 pub const DEFAULT_TOOL_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+/// `watch.interval` when grove.toml does not set it: a full read every 5 minutes (Daniel, 2026-12-08).
+pub const DEFAULT_WATCH_INTERVAL: std::time::Duration = std::time::Duration::from_secs(300);
+/// The seconds `watch.interval` (and `grove watch --interval`) may be.
+pub const WATCH_INTERVAL_RANGE: std::ops::RangeInclusive<u64> = 5..=86_400;
 const DERIVED_GROUPS: &[&str] = &["behind", "dirty", "unpushed"];
 /// Where grove.toml lives inside the config repository.
 pub const REPO_PATH: &str = "grove/grove.toml";
@@ -149,6 +154,8 @@ pub struct Config {
     pub theme: Theme,
     /// `sources.timeout`: how long one run of a tool grove reads (tuteur, graft, pot) may take.
     pub tool_timeout: std::time::Duration,
+    /// `watch.interval`: how long `grove watch` waits between full reads.
+    pub watch_interval: std::time::Duration,
     /// Every value, in file order, for `config check`.
     pub entries: Vec<Entry>,
 }
@@ -213,6 +220,7 @@ impl Config {
             forges: Vec::new(),
             theme: Theme::default(),
             tool_timeout: DEFAULT_TOOL_TIMEOUT,
+            watch_interval: DEFAULT_WATCH_INTERVAL,
             entries: Vec::new(),
         }
     }
@@ -460,13 +468,14 @@ impl Schema<'_> {
                 "forges" => self.forges(value),
                 "theme" => self.theme(value),
                 "sources" => self.sources(value),
+                "watch" => self.watch(value),
                 other => self.unknown(
                     &key.span(),
                     "",
                     other,
                     &[
                         "version", "discover", "tags", "hosts", "aliases", "release", "forges", "theme",
-                        "sources",
+                        "sources", "watch",
                     ],
                 ),
             }
@@ -718,6 +727,37 @@ impl Schema<'_> {
         }
     }
 
+    /// `watch`: `interval = SECONDS`, how long `grove watch` waits between full reads (5 to 86400).
+    fn watch(&mut self, value: &Spanned<DeValue<'_>>) {
+        let Some(table) = self.table(value, "watch") else {
+            return;
+        };
+        for (key, value) in in_order(table) {
+            let line = self.line(&key.span());
+            if key.get_ref() != "interval" {
+                self.unknown(&key.span(), "watch", key.get_ref(), &["interval"]);
+                continue;
+            }
+            let seconds = match value.get_ref() {
+                DeValue::Integer(i) => i
+                    .as_str()
+                    .parse::<u64>()
+                    .ok()
+                    .filter(|n| WATCH_INTERVAL_RANGE.contains(n)),
+                _ => None,
+            };
+            let Some(seconds) = seconds else {
+                self.problem(
+                    &value.span(),
+                    "watch.interval must be a number of seconds from 5 to 86400".into(),
+                );
+                continue;
+            };
+            self.entry("watch.interval".into(), json!(seconds), line);
+            self.config.watch_interval = std::time::Duration::from_secs(seconds);
+        }
+    }
+
     /// `theme`: `ROLE = "PAINT"` and `class.CLASS = "PAINT"` (`theme` module).
     fn theme(&mut self, value: &Spanned<DeValue<'_>>) {
         let Some(table) = self.table(value, "theme") else {
@@ -893,6 +933,35 @@ mod tests {
         assert_eq!(
             err.message,
             "t.toml:3: unknown key hosts.h.prodution (did you mean hosts.h.production?)"
+        );
+    }
+
+    #[test]
+    fn watch_interval() {
+        assert_eq!(
+            check("version = 1\n").unwrap().watch_interval,
+            DEFAULT_WATCH_INTERVAL
+        );
+        let config = check("version = 1\n[watch]\ninterval = 120\n").unwrap();
+        assert_eq!(config.watch_interval, std::time::Duration::from_secs(120));
+        assert!(
+            config
+                .entries
+                .iter()
+                .any(|e| e.key == "watch.interval" && e.line == 3)
+        );
+        for bad in ["0", "4", "86401", "\"5m\""] {
+            let err = check(&format!("version = 1\n[watch]\ninterval = {bad}\n")).unwrap_err();
+            assert_eq!(
+                err.message, "t.toml:3: watch.interval must be a number of seconds from 5 to 86400",
+                "{bad}"
+            );
+        }
+        let err = check("version = 1\n[watch]\nintervl = 60\n").unwrap_err();
+        assert!(
+            err.message.contains("unknown key watch.intervl"),
+            "{}",
+            err.message
         );
     }
 

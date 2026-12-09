@@ -2,7 +2,7 @@
 //!
 //! `sync.md` fetches, which moves remote-tracking refs, so it gets a world of its own; so does `do.md`, which runs
 //! steps and writes the action log. `rollout.md`, `here.md`,
-//! `inbox.md` and `show.md` run in the estate (providers, consumers, host reports, pot runs). The other
+//! `inbox.md`, `show.md` and `watch.md` run in the estate (providers, consumers, host reports, pot runs). The other
 //! transcripts only read and share one. `forge.md` runs against fake forges, in `tests/forge.rs`.
 //! `TRYCMD=overwrite cargo test` rewrites expected output; review that diff like code.
 
@@ -12,7 +12,7 @@ use common::World;
 
 fn cases(world: &World) -> trycmd::TestCases {
     let cases = trycmd::TestCases::new();
-    cases.register_bin("grove", std::path::Path::new(env!("CARGO_BIN_EXE_grove")));
+    cases.register_bin("grove", world.grove_bin());
     for (key, value) in world.env() {
         cases.env(key, value);
     }
@@ -36,6 +36,7 @@ fn read_only_transcripts() {
         .skip("docs/reference/cli/log.md")
         .skip("docs/reference/cli/snooze.md")
         .skip("docs/reference/cli/forge.md")
+        .skip("docs/reference/cli/watch.md")
         .run();
 }
 
@@ -47,6 +48,7 @@ fn estate_transcripts() {
         .case("docs/reference/cli/here.md")
         .case("docs/reference/cli/inbox.md")
         .case("docs/reference/cli/show.md")
+        .case("docs/reference/cli/watch.md")
         .run();
 }
 

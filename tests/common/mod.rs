@@ -96,6 +96,34 @@ impl World {
         cmd
     }
 
+    /// The grove binary for trycmd, which runs it with the test's own environment plus `env()`: a wrapper that
+    /// drops the test's `POT_*` variables first, so tests run inside a pot run (`POT_POLICY` set) behave as on the
+    /// host. (Removing them from the test process would need `unsafe`; `grove()` clears the environment instead.)
+    pub fn grove_bin(&self) -> PathBuf {
+        let pot: Vec<String> = std::env::vars_os()
+            .filter_map(|(k, _)| k.into_string().ok())
+            .filter(|k| k.starts_with("POT_"))
+            .collect();
+        if pot.is_empty() {
+            return PathBuf::from(env!("CARGO_BIN_EXE_grove"));
+        }
+        let unset: Vec<String> = pot.iter().map(|k| format!("-u {k}")).collect();
+        let script = format!(
+            "#!/bin/sh\nexec {} {} {} \"$@\"\n",
+            which("env").display(),
+            unset.join(" "),
+            env!("CARGO_BIN_EXE_grove")
+        );
+        let path = self.root.join("grove-without-pot");
+        std::fs::write(&path, script).expect("write the grove wrapper");
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755))
+                .expect("chmod the wrapper");
+        }
+        path
+    }
+
     /// Put an executable script named `name` on grove's `PATH`.
     pub fn stub(&self, name: &str, script: &str) {
         use std::os::unix::fs::PermissionsExt;

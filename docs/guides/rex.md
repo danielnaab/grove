@@ -16,18 +16,24 @@ sources:
     2026); Rex 1.0.1's server reports API revision 31"
   - "The saved inbox for the picker (2026-12-07): `grove inbox --json` took 7-8 s on platform-vm, so ⌃⌘G waited that
     long; Daniel asked for the picker to open on `grove inbox --cached` and read in full in the background"
+  - "grove watch and its start helper, decided by Daniel 2026-12-08: the inbox as program status (OSC 7501) from
+    grove itself, one watcher per Rex session on platform-vm, opened by the workstation's config through this module"
+  - "Rex's API on the live server (`rex api describe session.new_split`, `session.list_blocks`), and `rex.session`,
+    `rex.call(\"session.list\", {})` and events in `rex do` scripts only, checked by grove #36's review and the lead
+    on platform-vm, 2026-12-08"
 ---
 
 # Use grove from Rex
 
 grove ships a module for [Rex](https://www.superlogical.com/rex), Superlogical's terminal, in
-[`rex/grove.lua`](../../rex/grove.lua). The package installs it as `share/rex/grove.lua`. It adds two actions to
-Rex's command palette, under **grove**:
+[`rex/grove.lua`](../../rex/grove.lua). The package installs it as `share/rex/grove.lua`. It adds three actions to
+Rex's command palette, under **grove**, and functions a `rex do` script can call to keep a watcher in every session:
 
 | action | title | what it does |
 |---|---|---|
 | `grove_inbox` | grove: Inbox… | Shows grove's saved inbox (`grove inbox --cached --json`) in a native picker at once, and starts a full read in the background that saves the next one. The chosen item opens in a floating pane running `grove do ID --rev REV`, or `grove show ID` when it cannot run here |
 | `grove_dashboard` | grove: Dashboard | Opens the dashboard (bare `grove`) in a floating pane |
+| `grove_watch` | grove: Watch | Opens [`grove watch`](../reference/cli/watch.md) in a small pane of the session, or focuses the one already there (see [A watcher per session](#a-watcher-per-session)) |
 
 The module follows the ground rules of the Rex modules design (sources above):
 
@@ -95,6 +101,83 @@ home directory.
   has to decide, `3` partial, otherwise failed) and waits for Enter, so the result stays until you have read it.
 - The dashboard pane closes when you quit the dashboard, and waits for Enter only when grove failed.
 - Where grove is not installed, the pane says so and waits for Enter.
+
+## A watcher per session
+
+[`grove watch`](../reference/cli/watch.md) keeps the inbox in the terminal's **program status** (OSC 7501, the
+record pot writes too): `blocked` while something in the needs-you tier is visible, `idle` when nothing is
+(housekeeping alone is `idle`). Rex shows a pane's status today in the session picker and on the headers of tabs
+that are not focused, and gives it to Lua event handlers; so a watcher in a small pane of each session marks the
+sessions where something needs you. (Push notifications to the phone are not part of Rex yet.) It reads in full
+every 5 minutes (`[watch] interval`, counted from the last saved read, whoever made it, so several watchers read
+about once an interval between them) and looks at the saved inbox every 30 seconds, so a read the picker starts
+shows up too. When it ends, it clears its record. A partial read keeps the last complete read's state only while
+that read is young, and a failed one is `error`: [what it reports](../reference/cli/watch.md#what-it-reports).
+
+`grove.start_watcher(session, opts)` opens one in a small split below the session's focused block, unfocused, and
+does nothing when the session already has one. `session` is a session id, an action's `ctx`, a `session_created`
+event, or an entry of the server's session list.
+
+**When a session is created.** Rex runs event handlers (`rex.on`) only in scripts run with `rex do`, not in the
+config file: there `rex.on` is a warning when it loads and an error when it runs. So the watchers come from a small
+`rex do` script that keeps running, which the workstation can run as a user service on the server's host (platform-
+vm). It starts a watcher in every session there is when it starts, then one in each new session:
+
+```lua
+-- grove-watchers.lua: one grove watcher per Rex session (grove's docs/guides/rex.md, "A watcher per session").
+-- Run as `rex do grove-watchers.lua`, kept running by a user service.
+do
+  local home, user = os.getenv("HOME") or "", os.getenv("USER") or ""
+  package.path = "/etc/profiles/per-user/" .. user .. "/share/rex/?.lua;"
+    .. home .. "/.nix-profile/share/rex/?.lua;" .. package.path
+end
+local grove = require("grove")
+
+local function report(session_id, err) print("grove watch in " .. tostring(session_id) .. ": " .. tostring(err)) end
+
+-- The sessions there are now (`session.list`; `rex.session.list` is not a function, the server's method is).
+grove.start_watchers({ on_error = report })
+
+rex.on("session_created", function(ctx, ev)
+  local ok, err = pcall(grove.start_watcher, ev.session.session_id)
+  if not ok then report(ev.session.session_id, err) end
+end)
+```
+
+And by hand: **grove: Watch** in the palette opens one in the current session (focused), or focuses the one there.
+
+The watcher runs on the server that owns the session, so on platform-vm it reads platform-vm's inbox. `grove watch`
+refuses inside a pot run; the pane runs as you, on the host. A watcher keeps running the grove it started with:
+after an upgrade, close its pane (the script, or the palette action, opens a new one).
+
+**One per session, two ways.**
+
+1. The module lists the session's blocks (`rex.session.list_blocks`, whose blocks carry `block_id` and `label`) and
+   looks for one labelled `grove watch` (`grove.WATCH_LABEL`). A watcher's block closes when `grove watch` ends, so
+   a listed one is running, or showing an error and waiting for Enter. If it finds one, it returns
+   `{ block = ID, started = false }` and opens nothing.
+2. The pane runs `grove watch --session SESSION_ID`, which holds a lock per session id in grove's state directory
+   (`watch-ID.lock`, a `flock` the kernel releases when the process ends). A second watcher for the same session
+   says so and exits 0, and its pane closes. This covers a failed `list_blocks`, and two scripts (or a script and
+   the palette) starting one at the same moment. `new_split` also gets the idempotency key
+   `grove-watch:SESSION_ID`, so a quick retry of the same call opens nothing more.
+
+`opts`:
+
+| field | default | what it does |
+|---|---|---|
+| `focus` | `false` | focus the new pane |
+| `ratio` | `0.85` (`grove.WATCH_RATIO`) | the share the session's blocks keep (`new_split`'s `ratio`); the watcher gets the rest |
+| `direction` | `"vertical"` | `"vertical"` puts the watcher below, `"horizontal"` beside |
+| `anchor_id` | the focused block | the block or split to split |
+| `interval` | `watch.interval` | seconds between full reads (`grove watch --interval`) |
+| `idempotency_key` | `"grove-watch:" .. SESSION_ID` | `new_split`'s; `false` sends none (the palette action, so that asking again after closing the pane opens one) |
+
+The pane's command is a `/bin/sh` wrapper like the floating panes': it finds grove in the Home Manager profiles,
+and waits for Enter only when `grove watch` fails (a second watcher exits 0, so its pane closes at once). A grove
+older than `grove watch` (0.8.0 and before), or none, exits 0 at once and quietly, so no error pane is left to be
+taken for a watcher. Close the pane, or press Ctrl-C in it, to stop the watcher; `start_watcher` opens a new one the
+next time it is called.
 
 ## Install
 
@@ -193,12 +276,15 @@ profiles; `grove.shq` quotes a word for the remote shell. The workstation's `ope
 
 | name | what it is |
 |---|---|
-| `setup(opts)` | registers `grove_inbox` and `grove_dashboard`. `opts.exec` as above. Returns the module |
+| `setup(opts)` | registers `grove_inbox`, `grove_dashboard` and `grove_watch`. `opts.exec` as above. Returns the module |
+| `start_watcher(session, opts)` | one `grove watch` per session, in a small split: [A watcher per session](#a-watcher-per-session). Returns `{ block, started }` |
+| `start_watchers(opts)` | `start_watcher` for each session the server has (`rex.call("session.list", {})`); returns how many it started. `opts.on_error(session_id, message)` hears the ones that failed |
 | `default_exec(ctx, argv, timeout)` | `rex.exec` of `host_argv(argv)` on this machine |
 | `host_argv(argv)`, `shq(s)` | the `PATH`-setting `/bin/sh -c` wrapper, and POSIX quoting, for your own `exec` |
 | `read_inbox(ctx, exec)` | the decoded `grove inbox --cached --json` document; raises a sentence otherwise |
 | `inbox_argv()`, `INBOX_SH` | what `read_inbox` gives `exec`: the saved inbox, then a full read in the background |
-| `parse_inbox`, `pick_items`, `pick_title`, `age`, `parse_time`, `verb`, `grove_args`, `subtitle`, `layer_spec`, `no_prompts` | the pure parts, without `rex`; tested in `rex/test_grove.lua` |
+| `parse_inbox`, `pick_items`, `pick_title`, `age`, `parse_time`, `verb`, `grove_args`, `subtitle`, `layer_spec`, `no_prompts`, `session_of`, `find_watcher`, `watch_args`, `watcher_spec` | the pure parts, without `rex`; tested in `rex/test_grove.lua` (`start_watcher`, `start_watchers` and the actions too, against a stub `rex` with the server's shapes) |
+| `WATCH_LABEL`, `WATCH_RATIO`, `WATCH_SH` | `"grove watch"`, the watcher block's label; `0.85`, the split's ratio; the watcher pane's `/bin/sh` script |
 | `INBOX_TIMEOUT`, `BOUNDS`, `VERSION` | 20 s; the pane's `{ x, y, width, height }` as fractions of the window; the module's version |
 
 The module is Lua 5.1, as Rex 1.0 runs it. `nix flake check` runs its tests (`checks.rex-lua`) with a plain Lua
@@ -215,6 +301,11 @@ fixture world in [tests/fixtures/](../../tests/fixtures/README.md), its home dir
   Server Version, choose the included server (Stable channel) and restart it.
 
 ## Open questions
+
+- **The watcher's script, not yet run live.** The `new_split` and `list_blocks` shapes, `rex.call("session.list",
+  {})` and events in `rex do` scripts are checked against the live server; the `rex do` script above as a whole, the
+  name of `session.focus_block`'s arguments (`session_id`, `block_id`) and whether `list_blocks` takes `session_id`
+  are not yet. Where `list_blocks` fails, the per-session lock keeps it one watcher per session.
 
 - **Loading from outside `~/.config/rex`.** Extending `package.path` worked in a script run with `rex do` on Rex
   1.0.1 (that is how this module was smoke-tested), but it is not yet confirmed in the config file that Rex for Mac

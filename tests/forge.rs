@@ -623,7 +623,7 @@ fn inbox_pr_and_ci_items() {
 fn forge_transcript() {
     let fw = forge_world(&["cred"]);
     let cases = trycmd::TestCases::new();
-    cases.register_bin("grove", Path::new(env!("CARGO_BIN_EXE_grove")));
+    cases.register_bin("grove", fw.world.grove_bin());
     for (key, value) in fw.world.env() {
         cases.env(key, value);
     }

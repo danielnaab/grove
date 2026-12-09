@@ -12,7 +12,7 @@ use common::World;
 
 fn cases(world: &World) -> trycmd::TestCases {
     let cases = trycmd::TestCases::new();
-    cases.register_bin("grove", std::path::Path::new(env!("CARGO_BIN_EXE_grove")));
+    cases.register_bin("grove", world.grove_bin());
     for (key, value) in world.env() {
         cases.env(key, value);
     }

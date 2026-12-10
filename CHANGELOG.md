@@ -46,7 +46,11 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   - `ends_when` is a logged run, another item's end or a path's `stat`, never a command;
   - at most 10 open asks, 5 steps each, expiring within 7 days; titles and whys with control characters or bidi
     overrides, secret-looking strings, other hosts and production `cwd`s are rejected;
-  - inside a pot run (`POT_POLICY` set) `grove ask add` refuses.
+  - inside a pot run (`POT_POLICY` set) `grove ask add` refuses;
+  - grove refuses untrusted ask files (Daniel, 2026-12-10): an ask file, or the `asks/` directory, not owned by the
+    running user or group- or world-writable is never offered, and every read re-applies the add-time checks
+    (slug, fields, secrets, production `cwd`, limits). `grove ask list` and the inbox's `asks` source show a refused
+    file with its path and the reason, never its contents.
 - Shown commands write a word holding a control character or a bidi control in `$'…'` form, escaped, for every
   item.
 

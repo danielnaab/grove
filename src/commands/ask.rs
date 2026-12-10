@@ -92,28 +92,38 @@ pub fn add(ctx: &Context, file: Option<&Path>) -> Result<Exit> {
 
 /// The open asks, closing those that ended first (not inside a pot run, where nothing is written).
 fn open(ctx: &Context) -> Result<asks::Settled> {
-    asks::settle(ctx, &|_| None, std::env::var_os("POT_POLICY").is_none())
+    let production = asks::production(&Setup::load(ctx)?);
+    asks::settle(
+        ctx,
+        &production,
+        &|_| None,
+        std::env::var_os("POT_POLICY").is_none(),
+    )
 }
 
 pub fn list(ctx: &Context, all: bool) -> Result<Exit> {
     let settled = open(ctx)?;
     let mut shown: Vec<Ask> = settled.open;
+    let mut refused = settled.refused;
     shown.sort_by(|a, b| b.filed.at.cmp(&a.filed.at));
     let open = shown.len();
     if all {
-        shown.extend(asks::closed(ctx));
+        let (closed, closed_refused) = asks::closed(ctx);
+        shown.extend(closed);
+        refused.extend(closed_refused);
     }
     if ctx.json {
         #[derive(Serialize)]
         struct Body<'a> {
             asks: Vec<View<'a>>,
-            problems: &'a [String],
+            /// Files grove refuses: never offered, shown with why and never with what they hold.
+            refused: &'a [asks::Refused],
         }
         output::print_json(
             "ask list",
             Body {
                 asks: shown.iter().map(view).collect(),
-                problems: &settled.problems,
+                refused: &refused,
             },
         );
     } else {
@@ -130,8 +140,11 @@ pub fn list(ctx: &Context, all: bool) -> Result<Exit> {
             }
             crate::output::write_stdout(format_args!("{}", table.render("")));
         }
-        for problem in &settled.problems {
-            crate::outln!("? asks: {problem}");
+        for refused in &refused {
+            crate::outln!(
+                "? asks: {}",
+                refused.display().replace(&ctx.home.display().to_string(), "~")
+            );
         }
         crate::outln!(
             "{}",
@@ -142,7 +155,7 @@ pub fn list(ctx: &Context, all: bool) -> Result<Exit> {
             }
         );
     }
-    Ok(if settled.problems.is_empty() {
+    Ok(if refused.is_empty() {
         Exit::Ok
     } else {
         Exit::Partial
@@ -161,7 +174,7 @@ pub fn status(ctx: &Context, handle: &str) -> Result<Exit> {
 }
 
 pub fn rm(ctx: &Context, handle: &str, why: Option<&str>) -> Result<Exit> {
-    let ask = asks::remove(ctx, handle, why)?;
+    let ask = asks::remove(ctx, &asks::production(&Setup::load(ctx)?), handle, why)?;
     if ctx.json {
         output::print_json("ask rm", view(&ask));
     } else {

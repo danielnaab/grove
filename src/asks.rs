@@ -36,6 +36,18 @@ pub const MAX_LIFE: Duration = Duration::from_secs(7 * 86_400);
 const KEEP_CLOSED: Duration = Duration::from_secs(14 * 86_400);
 const TITLE_MAX: usize = 120;
 const WHY_MAX: usize = 600;
+/// `grove-ask/1`'s fields: what the agent writes.
+const CONTRACT: [&str; 9] = [
+    "ask",
+    "slug",
+    "title",
+    "why",
+    "requested_by",
+    "host",
+    "steps",
+    "ends_when",
+    "expires",
+];
 /// The lowest class an ask's step runs with (Decision 9).
 pub const FLOOR: Class = Class::Push;
 
@@ -171,7 +183,7 @@ pub fn hides_text(c: char) -> bool {
 }
 
 /// Whether the ask is checked as `grove ask add` files it, or as read back from the state directory (where a cwd
-/// that went away, or a production repository, makes the item not run rather than the file unreadable).
+/// that went away makes the item not run rather than the file refused). Every other add-time check applies to both.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Mode {
     Add,
@@ -200,7 +212,13 @@ fn fields(
     let Some(object) = input.as_object() else {
         return Err("an ask is a JSON object (grove-ask/1)".into());
     };
-    secrets(input, "")?;
+    // The agent's fields only: what grove adds to a stored ask (its id, `filed`) is grove's.
+    let agents: serde_json::Map<String, Value> = object
+        .iter()
+        .filter(|(k, _)| CONTRACT.contains(&k.as_str()))
+        .map(|(k, v)| (k.clone(), v.clone()))
+        .collect();
+    secrets(&Value::Object(agents), "")?;
     match object.get("ask").and_then(Value::as_u64) {
         Some(VERSION) => {}
         _ => return Err("ask must be 1 (grove-ask/1)".into()),
@@ -300,9 +318,7 @@ fn fields(
                 ));
             }
         };
-        if mode == Mode::Add
-            && let Some(name) = in_production(&cwd, production)
-        {
+        if let Some(name) = in_production(&cwd, production) {
             return Err(format!(
                 "steps[{n}].cwd is in {name}, production on {host}: observed only"
             ));
@@ -407,11 +423,12 @@ pub fn production(setup: &crate::commands::Setup) -> Vec<(String, PathBuf)> {
 
 /// An ask as stored, checked by the rules it was filed under: the file's name is its id, and its id its host, day
 /// and slug.
-fn read_one(path: &Path, host: &str) -> std::result::Result<Ask, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("cannot read it: {e}"))?;
-    let value: Value = serde_json::from_slice(&bytes).map_err(|e| format!("not JSON: {e}"))?;
-    let f = fields(&value, host, &[], Mode::Read)?;
-    let ask: Ask = serde_json::from_value(value).map_err(|e| format!("not an ask grove wrote: {e}"))?;
+fn read_one(path: &Path, host: &str, production: &[(String, PathBuf)]) -> std::result::Result<Ask, String> {
+    trusted(path)?;
+    let bytes = std::fs::read(path).map_err(|e| format!("cannot read it ({})", e.kind()))?;
+    let value: Value = serde_json::from_slice(&bytes).map_err(|_| "not JSON".to_string())?;
+    let f = fields(&value, host, production, Mode::Read)?;
+    let ask: Ask = serde_json::from_value(value).map_err(|_| "not an ask grove wrote".to_string())?;
     let stem = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -419,10 +436,7 @@ fn read_one(path: &Path, host: &str) -> std::result::Result<Ask, String> {
         .unwrap_or_default();
     let day = ask.filed.at.get(..10).unwrap_or_default();
     if ask.id != stem || ask.id != format!("ask:{host}:{day}-{}", f.slug) {
-        return Err(format!(
-            "its id {} is not its file's name and its filing day",
-            ask.id
-        ));
+        return Err("its id is not its file's name, or not its host, filing day and slug".into());
     }
     if f.steps != ask.steps || f.ends_when != ask.ends_when || f.title != ask.title || f.why != ask.why {
         return Err("not an ask grove wrote".into());
@@ -439,13 +453,49 @@ fn read_one(path: &Path, host: &str) -> std::result::Result<Ask, String> {
     Ok(ask)
 }
 
-/// The asks in `dir`, and a problem for each file that is not one.
-fn read_dir(dir: &Path, host: &str) -> (Vec<Ask>, Vec<String>) {
+/// Whether grove may trust a file or directory with this owner and mode: owned by the user grove runs as (`euid`),
+/// and neither group- nor world-writable (Daniel, 2026-12-10). Anyone else could have written what it holds.
+pub fn trust(uid: u32, mode: u32, euid: u32) -> std::result::Result<(), String> {
+    if uid != euid {
+        return Err(format!("not owned by you (owner uid {uid}, you are uid {euid})"));
+    }
+    if mode & 0o022 != 0 {
+        return Err(format!("group- or world-writable (mode {:04o})", mode & 0o7777));
+    }
+    Ok(())
+}
+
+/// `trust` for `path` itself, never following a symbolic link (a link is refused).
+fn trusted(path: &Path) -> std::result::Result<(), String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path).map_err(|e| format!("cannot stat it ({})", e.kind()))?;
+    if meta.file_type().is_symlink() {
+        return Err("a symbolic link".into());
+    }
+    trust(meta.uid(), meta.mode(), rustix::process::geteuid().as_raw())
+}
+
+/// A file under `asks/` that grove refuses: never offered, and shown with why, never with what it holds.
+#[derive(Debug, Clone, Serialize)]
+pub struct Refused {
+    pub file: PathBuf,
+    pub why: String,
+}
+
+impl Refused {
+    pub fn display(&self) -> String {
+        format!("refused {}: {}", self.file.display(), self.why)
+    }
+}
+
+/// The asks in `dir`, and each file grove refuses: every file, when the directory itself is not to be trusted.
+fn read_dir(dir: &Path, host: &str, production: &[(String, PathBuf)]) -> (Vec<Ask>, Vec<Refused>) {
     let mut asks = Vec::new();
     let mut problems = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
         return (asks, problems);
     };
+    let untrusted = trusted(dir).err();
     let mut paths: Vec<PathBuf> = entries
         .filter_map(|e| e.ok().map(|e| e.path()))
         .filter(|p| {
@@ -457,9 +507,13 @@ fn read_dir(dir: &Path, host: &str) -> (Vec<Ask>, Vec<String>) {
         .collect();
     paths.sort();
     for path in paths {
-        match read_one(&path, host) {
+        let read = match &untrusted {
+            Some(why) => Err(format!("its directory {} is {why}", dir.display())),
+            None => read_one(&path, host, production),
+        };
+        match read {
             Ok(ask) => asks.push(ask),
-            Err(why) => problems.push(format!("{} is not an ask grove can use: {why}", path.display())),
+            Err(why) => problems.push(Refused { file: path, why }),
         }
     }
     (asks, problems)
@@ -468,7 +522,7 @@ fn read_dir(dir: &Path, host: &str) -> (Vec<Ask>, Vec<String>) {
 /// Write `ask` into `dir` atomically, the directory `0700` and the file `0600`.
 fn write(dir: &Path, ask: &Ask) -> std::io::Result<()> {
     use std::io::Write;
-    crate::forge::cache::private_dir(dir)?;
+    private_dir(dir)?;
     let tmp = dir.join(format!(".{}.{}.tmp", ask.id, std::process::id()));
     let json = serde_json::to_vec_pretty(ask).expect("an ask serializes");
     let mut f = crate::forge::cache::private_file(&tmp)?;
@@ -485,10 +539,22 @@ fn close(state_dir: &Path, mut ask: Ask, closed: Closed) -> std::io::Result<Ask>
     Ok(ask)
 }
 
+/// `dir`, made `0700` when it is missing. One that exists is never changed: it must already be one grove trusts.
+fn private_dir(dir: &Path) -> std::io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    if !dir.exists() {
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(dir)?;
+    }
+    trusted(dir).map_err(|why| std::io::Error::other(format!("{} is {why}", dir.display())))
+}
+
 fn lock(state_dir: &Path) -> Result<crate::hide::Lock> {
-    crate::forge::cache::private_dir(&dir(state_dir)).map_err(|e| {
-        Error::new(format!("cannot make {}: {e}", dir(state_dir).display()))
-            .try_(format!("ls -ld {}", state_dir.display()))
+    private_dir(&dir(state_dir)).map_err(|e| {
+        Error::new(format!("grove does not use {}: {e}", dir(state_dir).display()))
+            .fix(format!("chmod 700 {}", dir(state_dir).display()))
     })?;
     crate::hide::Lock::take(state_dir.join("asks.lock"))
 }
@@ -550,25 +616,45 @@ fn ended(
 /// and a problem for each file that is not an ask.
 pub struct Settled {
     pub open: Vec<Ask>,
-    pub problems: Vec<String>,
+    pub refused: Vec<Refused>,
 }
 
 /// Read the open asks and close the ones that ended; prune closed asks older than 14 days.
-pub fn settle(ctx: &Context, item_ended: ItemEnded, write: bool) -> Result<Settled> {
+pub fn settle(
+    ctx: &Context,
+    production: &[(String, PathBuf)],
+    item_ended: ItemEnded,
+    write: bool,
+) -> Result<Settled> {
     let state = ctx.state_dir();
     if !dir(&state).is_dir() {
         return Ok(Settled {
             open: Vec::new(),
-            problems: Vec::new(),
+            refused: Vec::new(),
         });
     }
+    // An untrusted directory is not written to, and every ask in it is refused.
+    let write = write && trusted(&dir(&state)).is_ok();
     let _lock = if write { Some(lock(&state)?) } else { None };
-    settle_locked(ctx, item_ended, write)
+    settle_locked(ctx, production, item_ended, write)
 }
 
-fn settle_locked(ctx: &Context, item_ended: ItemEnded, write: bool) -> Result<Settled> {
+fn settle_locked(
+    ctx: &Context,
+    production: &[(String, PathBuf)],
+    item_ended: ItemEnded,
+    write: bool,
+) -> Result<Settled> {
     let state = ctx.state_dir();
-    let (asks, problems) = read_dir(&dir(&state), &ctx.host);
+    let (mut asks, mut refused) = read_dir(&dir(&state), &ctx.host, production);
+    // At most 10 open asks on every read, as when they are filed: the oldest ten are kept.
+    asks.sort_by(|a, b| (&a.filed.at, &a.id).cmp(&(&b.filed.at, &b.id)));
+    for ask in asks.split_off(asks.len().min(MAX_OPEN)) {
+        refused.push(Refused {
+            file: file(&dir(&state), &ask.id),
+            why: format!("more than {MAX_OPEN} open asks: it is past the tenth"),
+        });
+    }
     let actions = crate::log::read(&state).map(|(a, _)| a).unwrap_or_default();
     let ids: BTreeSet<String> = asks.iter().map(|a| a.id.clone()).collect();
     let ids: BTreeSet<&str> = ids.iter().map(String::as_str).collect();
@@ -587,7 +673,7 @@ fn settle_locked(ctx: &Context, item_ended: ItemEnded, write: bool) -> Result<Se
         }
     }
     if write {
-        let (closed, _) = read_dir(&closed_dir(&state), &ctx.host);
+        let (closed, _) = read_dir(&closed_dir(&state), &ctx.host, &[]);
         for ask in closed {
             let at = ask.closed.as_ref().and_then(|c| output::parse_timestamp(&c.at));
             if at.is_some_and(|at| at + KEEP_CLOSED < ctx.now) {
@@ -595,17 +681,17 @@ fn settle_locked(ctx: &Context, item_ended: ItemEnded, write: bool) -> Result<Se
             }
         }
     }
-    Ok(Settled { open, problems })
+    Ok(Settled { open, refused })
 }
 
 /// The closed asks, newest first.
-pub fn closed(ctx: &Context) -> Vec<Ask> {
-    let (mut asks, _) = read_dir(&closed_dir(&ctx.state_dir()), &ctx.host);
+pub fn closed(ctx: &Context) -> (Vec<Ask>, Vec<Refused>) {
+    let (mut asks, refused) = read_dir(&closed_dir(&ctx.state_dir()), &ctx.host, &[]);
     asks.sort_by(|a, b| {
         let at = |x: &Ask| x.closed.as_ref().map(|c| c.at.clone()).unwrap_or_default();
         at(b).cmp(&at(a))
     });
-    asks
+    (asks, refused)
 }
 
 /// What `grove ask add` filed.
@@ -666,7 +752,7 @@ pub fn add(ctx: &Context, production: &[(String, PathBuf)], input: &[u8]) -> Res
     };
     let state = ctx.state_dir();
     let _lock = lock(&state)?;
-    let settled = settle_locked(ctx, &|_| None, true)?;
+    let settled = settle_locked(ctx, production, &|_| None, true)?;
     let replaced = settled.open.iter().any(|a| a.id == ask.id);
     let others = settled.open.iter().filter(|a| a.id != ask.id).count();
     if others >= MAX_OPEN {
@@ -684,7 +770,7 @@ pub fn add(ctx: &Context, production: &[(String, PathBuf)], input: &[u8]) -> Res
 
 /// The open or closed ask `handle` names: its full id, or 4 or more hex digits of its handle.
 pub fn find(ctx: &Context, handle: &str, open: &[Ask]) -> Result<Ask> {
-    let closed = closed(ctx);
+    let (closed, _) = closed(ctx);
     let all: Vec<&Ask> = open.iter().chain(&closed).collect();
     if let Some(ask) = all.iter().find(|a| a.id == handle) {
         return Ok((*ask).clone());
@@ -711,7 +797,12 @@ pub fn find(ctx: &Context, handle: &str, open: &[Ask]) -> Result<Ask> {
 }
 
 /// Withdraw (an agent: `CLAUDECODE` is set) or decline (a person) the open ask `handle` names.
-pub fn remove(ctx: &Context, handle: &str, why: Option<&str>) -> Result<Ask> {
+pub fn remove(
+    ctx: &Context,
+    production: &[(String, PathBuf)],
+    handle: &str,
+    why: Option<&str>,
+) -> Result<Ask> {
     if let Some(why) = why
         && (why.chars().any(hides_text) || why.chars().count() > WHY_MAX)
     {
@@ -722,7 +813,12 @@ pub fn remove(ctx: &Context, handle: &str, why: Option<&str>) -> Result<Ask> {
     }
     let state = ctx.state_dir();
     let _lock = lock(&state)?;
-    let settled = settle_locked(ctx, &|_| None, std::env::var_os("POT_POLICY").is_none())?;
+    let settled = settle_locked(
+        ctx,
+        production,
+        &|_| None,
+        std::env::var_os("POT_POLICY").is_none(),
+    )?;
     let ask = find(ctx, handle, &settled.open)?;
     if ask.closed.is_some() {
         return Err(
@@ -749,9 +845,17 @@ pub fn remove(ctx: &Context, handle: &str, why: Option<&str>) -> Result<Ask> {
 
 /// Is the open ask `id` still the one shown: on file, at rev `rev`, and not expired? Checked before each of its
 /// steps runs, so an ask changed, withdrawn or expired after the person saw it runs nothing more.
-pub fn still_shown(ctx: &Context, id: &str, rev: &str) -> std::result::Result<(), String> {
-    let path = file(&dir(&ctx.state_dir()), id);
-    let ask = read_one(&path, &ctx.host).map_err(|why| format!("{id} is no longer open as shown: {why}"))?;
+pub fn still_shown(
+    ctx: &Context,
+    production: &[(String, PathBuf)],
+    id: &str,
+    rev: &str,
+) -> std::result::Result<(), String> {
+    let asks = dir(&ctx.state_dir());
+    trusted(&asks).map_err(|why| format!("{id}: its directory {} is {why}", asks.display()))?;
+    let path = file(&asks, id);
+    let ask = read_one(&path, &ctx.host, production)
+        .map_err(|why| format!("{id} is no longer open as shown: {why}"))?;
     if ask.rev() != rev {
         return Err(format!(
             "{id} changed after it was shown: it is now rev {}, not {rev}",
@@ -800,11 +904,11 @@ mod tests {
         }
         let added = add(&ctx, &[], &input(home.path(), &["true"])).unwrap();
         let (id, rev) = (added.ask.id.clone(), added.ask.rev());
-        assert_eq!(still_shown(&ctx, &id, &rev), Ok(()));
+        assert_eq!(still_shown(&ctx, &[], &id, &rev), Ok(()));
 
         add(&ctx, &[], &input(home.path(), &["false"])).unwrap();
         assert!(
-            still_shown(&ctx, &id, &rev)
+            still_shown(&ctx, &[], &id, &rev)
                 .unwrap_err()
                 .contains("changed after it was shown")
         );
@@ -817,17 +921,47 @@ mod tests {
             .replace("\"true\"", "\"sh\"");
         std::fs::write(&path, edited).unwrap();
         assert!(
-            still_shown(&ctx, &id, &rev)
+            still_shown(&ctx, &[], &id, &rev)
                 .unwrap_err()
                 .contains("changed after it was shown")
         );
 
-        remove(&ctx, &id, None).unwrap();
+        remove(&ctx, &[], &id, None).unwrap();
         assert!(
-            still_shown(&ctx, &id, &rev)
+            still_shown(&ctx, &[], &id, &rev)
                 .unwrap_err()
                 .contains("no longer open")
         );
+    }
+
+    /// A foreign owner cannot be made without root: the rule itself.
+    #[test]
+    fn whom_grove_trusts() {
+        assert_eq!(trust(1000, 0o100_600, 1000), Ok(()));
+        assert_eq!(trust(1000, 0o40_700, 1000), Ok(()));
+        assert_eq!(
+            trust(1000, 0o100_644, 1000),
+            Ok(()),
+            "readable by others is not writable"
+        );
+        assert!(
+            trust(0, 0o100_600, 1000)
+                .unwrap_err()
+                .contains("not owned by you")
+        );
+        assert!(
+            trust(1001, 0o40_700, 1000)
+                .unwrap_err()
+                .contains("not owned by you")
+        );
+        for mode in [0o100_620, 0o100_602, 0o40_770, 0o40_777] {
+            assert!(
+                trust(1000, mode, 1000)
+                    .unwrap_err()
+                    .contains("group- or world-writable"),
+                "{mode:o}"
+            );
+        }
     }
 
     #[test]

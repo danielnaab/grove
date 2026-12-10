@@ -11,6 +11,7 @@ sources:
   - "potting-shed: task grove-ux-pass, Decisions 2026-12-02 (agent requests dropped; no lander, Land is plain git); grove#16, the dropped requests note (branch agent/requests-note, 057db8b)"
   - "gh 2.103.2 (`gh pr merge --help`: --merge, --match-head-commit) and fj v0.7.0 (`fj pr merge --help`: --method, no head guard; `fj -H HOST pr status OWNER/NAME#N` checked read-only, 2026-12-09)"
   - "grove 0.10.1 source: src/inbox/forge.rs, src/inbox/land.rs, src/inbox/runs.rs, src/forge/{forgejo,github,api}.rs"
+  - "Daniel, 2026-12-10, on grove #51 (the asks build): grove refuses untrusted ask files (an ask file or the asks directory not owned by the running user, or group- or world-writable), and re-applies the add-time checks on every read (§3.2)"
 ---
 
 # Daniel's steps through grove: Merge, runner grants and asks (v0.11 design)
@@ -377,6 +378,21 @@ The input is **`grove-ask/1`**, grove's own contract. Its schema and fixtures li
 `grove ask add` also rejects any string that matches `grove config check`'s secret patterns (never printing it),
 a step whose `cwd` is in a production repository, and an eleventh open ask. At most 10 open asks keep a confused
 agent from flooding the inbox.
+
+**Untrusted ask files (Daniel, 2026-12-10).** grove writes an ask itself, but anything running as Daniel can write a
+file under `asks/` too, so grove checks every file on every read:
+
+- An ask file not owned by the user grove runs as, or group- or world-writable, or a symbolic link, is refused.
+  So is every ask in an `asks/` directory that is not the user's or is group- or world-writable; grove then writes
+  nothing there either (`grove ask add` fails, and names the `chmod` that fixes it).
+- The add-time checks apply on every read as well: the slug rule, the field rules, the secret check, a production
+  `cwd`, 5 steps, `expires` within 7 days of filing, and 10 open asks (the oldest ten are kept). A file that fails
+  one is refused. Only a `cwd` that went away since filing makes the item not run instead.
+- A refused file is never offered, run or closed. `grove ask list` and the inbox's `asks` source show it as
+  refused with its path and the reason, never with what it holds (exit 3).
+
+This does not tell a file grove wrote from one another process of the same user wrote in the right shape: grove
+holds no key to sign its own. The class floor (§3.3) and the fresh `y` on a terminal stay the gate.
 
 ### 3.3 The class rule
 

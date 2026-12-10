@@ -507,7 +507,10 @@ fn ask_still_shown(ctx: &Context, item: &Item) -> Result<()> {
     if item.kind != crate::inbox::asks::KIND {
         return Ok(());
     }
-    crate::asks::still_shown(ctx, &item.id, &item.rev).map_err(|why| {
+    let production = crate::commands::Setup::load(ctx)
+        .map(|setup| crate::asks::production(&setup))
+        .map_err(|e| crate::error::Error::new(format!("ran nothing more: {}", e.message)))?;
+    crate::asks::still_shown(ctx, &production, &item.id, &item.rev).map_err(|why| {
         crate::error::Error::new(format!("ran nothing more: {why}"))
             .try_(format!("grove show {}", item.short))
     })

@@ -2,6 +2,7 @@
 status: draft
 sources:
   - "Daniel's steps through grove, §3 Asks (docs/concepts/reserved-steps.md, grove #45, 6b29b5b); Decisions 8-11 accepted as recommended by Daniel, 2026-12-09"
+  - "Untrusted ask files are refused: Daniel, 2026-12-10, on grove #51 (reserved-steps.md §3.2)"
   - AGENTS.md, Hard rules ("A person starts every action", "No stored secrets", "grove runs on the host, never inside a pot run")
   - tests/fixtures/README.md (the world these transcripts run in)
 ---
@@ -75,13 +76,18 @@ grove's own contract; its schema is [`contracts/grove-ask-1.schema.json`](../../
   expiry at once; an `item` condition is seen by the next inbox read (`grove inbox`, the dashboard, `grove watch`).
 - **Where it lives.** `~/.local/state/grove/asks/ID.json` (`$XDG_STATE_HOME`), the directory `0700`, the files
   `0600`, written under `asks.lock` with an atomic rename. Closed asks move to `asks/closed/` with how they ended
-  and are pruned 14 days later. A file there that breaks a rule above is no item: `grove inbox` says `? asks: …`
-  (exit 3, as for any source grove could not read).
+  and are pruned 14 days later.
+- **Untrusted files are refused** (Daniel, 2026-12-10). An ask file not owned by you, group- or world-writable, or a
+  symbolic link, is refused, and so is every ask when `asks/` itself is not yours or is group- or world-writable
+  (`grove ask add` then fails and names the `chmod` that fixes it). Every read also re-applies the add-time checks
+  above (the slug, the fields, secrets, a production `cwd`, 5 steps, `expires` within 7 days of filing, 10 open asks:
+  the oldest ten are kept). A refused file is never offered, run or closed: `grove ask list` (`refused` in JSON: `file`
+  and `why`) and the inbox's `asks` source show its path and the reason, never what it holds (exit 3).
 - **Not from a pot run.** With `POT_POLICY` set, `grove ask add` refuses (exit 1): an ask is a command you run as
   yourself, outside the sandbox.
 
-Exit codes: **0** ok; **1** rejected or refused (nothing filed), or no such ask; **3** `grove ask list` found a file
-that is not an ask.
+Exit codes: **0** ok; **1** rejected or refused (nothing filed), or no such ask; **3** `grove ask list` refused a
+file.
 
 An ask's id carries the day it was filed, and its `expires` must be within 7 days of now, so the asks that are filed
 are shown by `tests/asks.rs`, not here. These transcripts run in the

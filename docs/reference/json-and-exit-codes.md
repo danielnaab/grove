@@ -60,10 +60,11 @@ request has `merge` (`protection`, `approvals`, `allow_merge_commits`, `mergeabl
 An **ask** (`grove ask add`, [`cli/ask.md`](cli/ask.md)) is an item of kind `ask`, group `asks`, id
 `ask:HOST:DATE-SLUG`, whose `facts.ask` holds the agent's words (`title`, `why`, `requested_by`), what grove observed
 when it was filed (`filed`: `at`, `user`, `claudecode`, `rex_block`), `ends_when`, `expires` and the `declared` class of
-each step; its `next` is the steps with `argv[0]` resolved and each class at least `push`. `sources.asks` says whether
-every file under `asks/` was an ask grove can use. `grove ask list`, `status` and `rm` print the stored ask
+each step; its `next` is the steps with `argv[0]` resolved and each class at least `push`. `sources.asks` is `failed` when grove refused a
+file under `asks/` (untrusted, or failing an add-time check), with each file's path and reason, never its contents. `grove ask list`, `status` and `rm` print the stored ask
 (`grove-ask/1`'s fields, `id`, `filed`, `closed`: `how`, `at`, `why`, `exit`) with its `short`, `rev`, `status` and
-`class`; `grove ask add` prints `id`, `short`, `rev`, `class`, `expires` and `replaced`. The input's schema is
+`class`; `grove ask list` also prints `refused` (`file`, `why`). `grove ask add` prints `id`, `short`, `rev`, `class`,
+`expires` and `replaced`. The input's schema is
 [`contracts/grove-ask-1.schema.json`](../../contracts/grove-ask-1.schema.json).
 
 `grove/1` grows by adding fields. Renaming or removing one is `grove/2`. Paths in JSON are absolute. The

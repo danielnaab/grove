@@ -753,3 +753,188 @@ fn an_ask_changed_while_its_prompt_waits_runs_nothing() {
     );
     assert!(!ran.exists(), "neither the shown nor the changed argv ran");
 }
+
+// Untrusted ask files (Daniel, 2026-12-10): grove refuses an ask file it cannot trust, and re-applies the add-time
+// checks on every read.
+
+/// `grove ask list --json`'s refused files: `(file, why)`.
+fn refused(world: &World) -> Vec<(String, String)> {
+    let out = run(world.grove(&["ask", "list", "--all", "--json"]));
+    out.json()["refused"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            (
+                r["file"].as_str().unwrap().to_string(),
+                r["why"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+fn ask_items(world: &World) -> Vec<Value> {
+    inbox(world)["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "ask")
+        .cloned()
+        .collect()
+}
+
+fn chmod(path: &Path, mode: u32) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+}
+
+#[test]
+fn a_group_or_world_writable_ask_file_is_refused() {
+    let world = World::build();
+    let id = filed(&world, &ask(&world, "loose"));
+    let file = asks_dir(&world).join(format!("{id}.json"));
+    for mode in [0o620, 0o602] {
+        chmod(&file, mode);
+        assert!(ask_items(&world).is_empty(), "mode {mode:o}: not offered");
+        let refused = refused(&world);
+        assert_eq!(refused.len(), 1, "{refused:?}");
+        assert!(refused[0].0.ends_with(&format!("{id}.json")));
+        assert!(refused[0].1.contains("group- or world-writable"), "{refused:?}");
+
+        let json = run(world.grove(&["inbox", "--json"])).json();
+        assert_eq!(json["sources"]["asks"]["state"], "failed");
+        let detail = json["sources"]["asks"]["detail"].as_str().unwrap();
+        assert!(
+            detail.contains("refused") && detail.contains("group- or world-writable"),
+            "{detail}"
+        );
+        assert!(!detail.contains("release files"), "no contents: {detail}");
+
+        let human = run(world.grove(&["ask", "list"]));
+        assert_eq!(human.code, 3);
+        assert!(human.stdout.contains("refused"), "{}", human.stdout);
+        assert!(!human.stdout.contains("release files"), "{}", human.stdout);
+
+        // Nor does it run, or close, or count.
+        assert_eq!(run(world.grove(&["ask", "status", &id])).code, 1);
+    }
+    chmod(&file, 0o600);
+    assert_eq!(ask_items(&world).len(), 1, "trusted again");
+
+    // A symbolic link is refused, whatever it points at.
+    let target = world.root.join("elsewhere.json");
+    std::fs::rename(&file, &target).unwrap();
+    std::os::unix::fs::symlink(&target, &file).unwrap();
+    assert_eq!(ask_items(&world), Vec::<Value>::new());
+    assert!(refused(&world)[0].1.contains("symbolic link"));
+}
+
+#[test]
+fn a_group_or_world_writable_asks_directory_refuses_every_ask() {
+    let world = World::build();
+    filed(&world, &ask(&world, "one"));
+    filed(&world, &ask(&world, "two"));
+    let dir = asks_dir(&world);
+    chmod(&dir, 0o770);
+    assert_eq!(ask_items(&world), Vec::<Value>::new());
+    let refused = refused(&world);
+    assert_eq!(refused.len(), 2, "{refused:?}");
+    assert!(
+        refused.iter().all(|(_, why)| why.contains("directory")),
+        "{refused:?}"
+    );
+    // Filing refuses too, rather than writing into a directory it cannot trust.
+    let out = add(&world, &ask(&world, "three"));
+    assert_eq!(out.code, 1, "{}", out.stdout);
+    chmod(&dir, 0o700);
+    assert_eq!(ask_items(&world).len(), 2);
+}
+
+/// A filed ask's JSON as grove stores it, its file removed: what `by_hand` copies.
+fn template(world: &World) -> Value {
+    let id = filed(world, &ask(world, "template"));
+    let path = asks_dir(world).join(format!("{id}.json"));
+    let value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    std::fs::remove_file(path).unwrap();
+    value
+}
+
+/// A file written by hand, as an agent could: `template` with `change` applied, under a new slug.
+fn by_hand(world: &World, template: &Value, slug: &str, change: impl Fn(&mut Value)) -> PathBuf {
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut value = template.clone();
+    let id = format!("ask:testhost:{}-{slug}", today());
+    value["slug"] = json!(slug);
+    value["id"] = json!(id);
+    change(&mut value);
+    let path = asks_dir(world).join(format!("{id}.json"));
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(&path)
+        .unwrap();
+    f.write_all(value.to_string().as_bytes()).unwrap();
+    path
+}
+
+#[test]
+fn a_hand_written_ask_over_the_limits_is_refused() {
+    let gamma = |w: &World| w.src("gamma").display().to_string();
+    let secret = format!("ghp_{}", "a1B2c3D4e5F6g7H8i9J0k1L2m3N4o5P6q7R8");
+    let cases: Vec<(&str, Change, &str)> = vec![
+        (
+            "six-steps",
+            Box::new(|a| {
+                let step = a["steps"][0].clone();
+                a["steps"] = json!([step, step, step, step, step, step]);
+            }),
+            "steps",
+        ),
+        (
+            "long-life",
+            Box::new(|a| a["expires"] = json!(at(8 * DAY))),
+            "7 days",
+        ),
+        (
+            "secret",
+            Box::new(move |a| a["steps"][0]["argv"] = json!(["git", secret.clone()])),
+            "secret",
+        ),
+        ("Bad-Slug", Box::new(|_| {}), "slug"),
+    ];
+    for (slug, change, why) in cases {
+        let world = World::build();
+        let template = template(&world);
+        let path = by_hand(&world, &template, slug, change);
+        assert!(ask_items(&world).is_empty(), "{slug}");
+        let refused = refused(&world);
+        assert_eq!(refused.len(), 1, "{slug}: {refused:?}");
+        assert_eq!(refused[0].0, path.display().to_string());
+        assert!(refused[0].1.contains(why), "{slug}: {refused:?}");
+        assert!(!refused[0].1.contains("a1B2c3D4"), "a secret is never shown");
+    }
+
+    // A production cwd.
+    let world = World::build();
+    let cwd = gamma(&world);
+    let t = template(&world);
+    by_hand(&world, &t, "production", move |a| {
+        a["steps"][0]["cwd"] = json!(cwd.clone());
+    });
+    assert_eq!(ask_items(&world), Vec::<Value>::new());
+    let refused = refused(&world);
+    assert!(refused[0].1.contains("production"), "{refused:?}");
+}
+
+#[test]
+fn more_than_ten_open_asks_written_by_hand_are_refused_past_the_tenth() {
+    let world = World::build();
+    let t = template(&world);
+    for n in 0..11 {
+        by_hand(&world, &t, &format!("hand-{n:02}"), |_| {});
+    }
+    assert_eq!(ask_items(&world).len(), 10);
+    let refused = refused(&world);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].1.contains("10 open asks"), "{refused:?}");
+}

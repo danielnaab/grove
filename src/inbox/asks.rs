@@ -39,21 +39,22 @@ pub fn items(
         }
     };
     let write = std::env::var_os("POT_POLICY").is_none();
-    let settled = match asks::settle(ctx, &ended, write) {
+    let production = asks::production(setup);
+    let settled = match asks::settle(ctx, &production, &ended, write) {
         Ok(settled) => settled,
         Err(e) => return (Vec::new(), State::Failed(e.message)),
     };
-    let production = asks::production(setup);
     let path = std::env::var_os("PATH").unwrap_or_default();
     let drafts = settled
         .open
         .iter()
         .map(|ask| draft(ctx, ask, &production, &path))
         .collect();
-    let state = if settled.problems.is_empty() {
+    let state = if settled.refused.is_empty() {
         State::Ok
     } else {
-        State::Failed(settled.problems.join("; "))
+        let refused: Vec<String> = settled.refused.iter().map(asks::Refused::display).collect();
+        State::Failed(refused.join("; "))
     };
     (drafts, state)
 }

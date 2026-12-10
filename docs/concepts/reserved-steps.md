@@ -1,5 +1,5 @@
 ---
-status: draft
+status: working
 sources:
   - "grove v0.11 brief (2026-12-09, the lead of the inbox cleanup): Daniel's steps should reach him as grove items, run by the lead with `grove do ID` in a Rex pane and confirmed by Daniel with `y`; gaps 1-3"
   - "potting-shed: task grove-inbox-cleanup (notebook/tasks/2026-12/grove-inbox-cleanup.md): five green tuteur v0.6.1 PRs left for Daniel after an agent's `fj pr merge` was denied, 2026-12-09"
@@ -470,6 +470,11 @@ Transcripts (`docs/reference/cli/`) and integration tests, each failing before i
   table gains `runner.stopped` and `ask`, with Merge in `forge.pr`'s row, in the implementation PR.
 
 ## Decisions for Daniel
+
+**Decided (Daniel, 2026-12-09):** all eleven as recommended. On 7, Daniel noted he does not use a sudo password on
+this machine (`wheelNeedsPassword = false`), so the NOPASSWD rules take nothing away; `pot grant`'s own `y` stays the
+gate.
+
 
 1. **Whose merge:** derive it from the forge's branch protection plus authority paths (1.1), with no repository
    list in grove.toml. Recommend yes.

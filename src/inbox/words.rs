@@ -317,6 +317,12 @@ fn merge_sentence(n: u64, whose: &str, pull: &Value, merge: &Value, land: Option
             out,
             " It needs your approval in the browser first (requires {required})."
         );
+    } else if blocked.contains(&super::merge::APPROVALS_UNKNOWN) {
+        let required = merge["approvals"]["required"].as_u64().unwrap_or(1);
+        let _ = write!(
+            out,
+            " Its approvals could not be read (requires {required}): look in the browser first."
+        );
     } else if blocked.contains(&super::merge::NO_MERGE_COMMITS) {
         out.push_str(" This repository allows no merge commits: merge in the browser.");
     } else if merge["ready"] == true {

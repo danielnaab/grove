@@ -4,6 +4,7 @@ sources:
   - grove design record, "For agents" (quoted in the G0 brief, 2026-11-21)
   - "G2 decisions (Daniel, 2026-12-01): docs/concepts/inbox.md (grove#4) §4 and decision 6"
   - "grove forge adapters note (docs/concepts/forge.md), §11"
+  - "Daniel's steps through grove (docs/concepts/reserved-steps.md, grove#45) §1.3 and §1.6, decided 2026-12-09"
 ---
 
 # JSON output and exit codes
@@ -15,7 +16,7 @@ sources:
 | 0 | ok. Facts from an absent tool (not on `PATH`) are `unknown`, and that alone is still 0; so are forge facts when a forge's credential command is not installed, or inside a pot run |
 | 1 | error: nothing useful was produced. This includes usage errors, and `grove do` when nothing ran (an unknown or ended item, inside a pot run) or a step failed |
 | 3 | partial: the output is valid, but some sources were unreadable (a pot runner's status file missing or more than an hour old included: `sources.runner`), some remotes failed, or a forge refused, failed, timed out or rate-limited grove (`grove forge`, `grove inbox`, `grove watch --once`); `grove do` with several items, when some ran and some failed |
-| 10 | needs you: a person has to decide. `grove inbox` (and `grove watch --once`) when an item that needs you is visible (housekeeping alone is 0; 3 wins over it); `grove do` without a terminal, declined, for another host, manual, changing a production repository, or with a stale `--rev` |
+| 10 | needs you: a person has to decide. `grove inbox` (and `grove watch --once`) when an item that needs you is visible (housekeeping alone is 0; 3 wins over it); `grove do` without a terminal, declined, for another host, manual, changing a production repository, or with a stale `--rev`; `grove forge ADDRESS --pr N --expect-head SHA` or `--expect-merged SHA` when the pull request is not as expected (it exits 1 when the forge cannot be read) |
 
 grove never exits 125, which belongs to pot (design record, "For agents"). A step `grove do` runs that exits 125 makes `grove do` exit 1.
 
@@ -46,6 +47,14 @@ An unknown fact has `unknown` (the reason) and no `value`:
 ```json
 { "unknown": "tuteur not found on PATH", "source": "tuteur", "observed_at": "2026-11-21T17:02:11Z" }
 ```
+
+**Merges** ([reserved steps](../concepts/reserved-steps.md) §1.6, added fields): a `forge.pr`'s `pull` fact has
+`mergeable` (bool or null); a merge candidate's item has a `merge` fact, `{ merger, why, ready, blocked_by,
+mergeable, ci, approvals: { required, have } | null, style: "merge", allowed, protection: { source, observed_at,
+unknown? } }`; an item whose steps merge has `merges` (`repo`, `number`, `base`, `head_sha`, `style`, `ci`,
+`mergeable`, `approvals`, `merger`, `why`), as a signing step has `signs`. In `grove forge --json` a candidate's pull
+request has `merge` (`protection`, `approvals`, `allow_merge_commits`, `mergeable`). `grove forge ADDRESS --pr N
+--expect-… --json` prints `{ check: { repo, slug, pull, ci, parents, source, observed_at }, expect, ok, differs }`.
 
 `grove/1` grows by adding fields. Renaming or removing one is `grove/2`. Paths in JSON are absolute. The
 per-command shapes are shown in the [CLI transcripts](cli/).

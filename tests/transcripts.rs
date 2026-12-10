@@ -36,6 +36,7 @@ fn read_only_transcripts() {
         .skip("docs/reference/cli/log.md")
         .skip("docs/reference/cli/snooze.md")
         .skip("docs/reference/cli/forge.md")
+        .skip("docs/reference/cli/merge.md")
         .skip("docs/reference/cli/watch.md")
         .skip("docs/reference/cli/runner.md")
         .run();

@@ -30,6 +30,8 @@ pub const PERSON: &str = "a person's pull request";
 pub const PROTECTION_UNKNOWN: &str = "protection unknown";
 pub const AUTHORITY: &str = "touches authority paths";
 pub const AUTHORITY_UNKNOWN: &str = "authority paths unknown";
+/// `blocked_by` word for approvals that could not be read.
+pub const APPROVALS_UNKNOWN: &str = "approvals unknown";
 /// `blocked_by` word for a repository that allows no merge commits.
 pub const NO_MERGE_COMMITS: &str = "merge commits not allowed";
 
@@ -94,7 +96,7 @@ pub fn plan(
         match &have {
             Some(Ok(have)) if *have >= required => {}
             Some(Ok(have)) => blocked_by.push(format!("needs approval (requires {required}, has {have})")),
-            _ => blocked_by.push("approvals unknown".into()),
+            _ => blocked_by.push(APPROVALS_UNKNOWN.into()),
         }
     }
     let allowed = gate.allow_merge_commits.get().copied().flatten();
@@ -207,12 +209,13 @@ pub fn enter_merges(merge: &Value, head: &str) -> bool {
         && super::land::release_version(head).is_none()
 }
 
-/// Whether the merge waits only on approvals the base requires (§1.4: "needs your approval in the browser first").
+/// Whether the merge waits on approvals the base requires, missing or unreadable (§1.4: "needs your approval in the
+/// browser first"): Enter then opens the pull request.
 pub fn needs_approval(merge: &Value) -> bool {
     merge["merger"] == "you"
         && words(&merge["blocked_by"])
             .iter()
-            .any(|w| w.starts_with("needs approval"))
+            .any(|w| w.starts_with("needs approval") || *w == APPROVALS_UNKNOWN)
 }
 
 fn words(value: &Value) -> Vec<&str> {

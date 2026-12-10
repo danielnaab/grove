@@ -28,6 +28,13 @@ default branch. grove reads forges only (every request is a `GET`); merges, re-r
   repository renamed or transferred on the forge is answered with a redirect, which grove does not follow:
   `? NAME: pulls: moved (301): …` until the checkout's remote names the new place.
 
+- **One pull request, checked:** `grove forge ADDRESS --pr N --expect-head SHA | --expect-merged SHA` reads that
+  pull request now, past the cache, and exits 0 when it is as expected, 10 when not, 1 when it cannot be read: the
+  read checks around a Forgejo merge ([Merge](merge.md)).
+- **Merge candidates** (a pull request that is yours, an agent's or asks your review, no draft, CI `success` at its
+  head) cost a few more reads: the repository and its branch protection (cached a day), and the pull request itself
+  (GitHub) or its reviews (Forgejo, when the base requires approvals). Such a pull request has `merge` in `--json`.
+
 The world here has two fake forges on `127.0.0.1` ([fixtures](../../../tests/fixtures/forge/README.md)):
 `[FORGEJO]` (kind `forgejo`, owner `daniel`, `hosts = ["git.example.org", "platform-vm"]`, `skip = ["@infra"]`)
 and `[GITHUB]` (kind `github`, owner `danielnaab`).

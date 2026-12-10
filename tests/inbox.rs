@@ -313,3 +313,33 @@ fn grove_alone_without_a_terminal_is_grove_inbox() {
     assert_eq!(alone.json()["command"], "inbox");
     assert_eq!(mask(alone.json()), mask(inbox.json()));
 }
+
+#[test]
+fn a_stop_in_a_removed_checkout_ends() {
+    let world = World::estate();
+    let id = "stop:testhost:repo:git.example.org/daniel/alpha";
+    let stop = |json: &Value| items(json).iter().find(|i| i["id"] == id).cloned();
+    assert!(stop(&run(world.grove(&["inbox", "--json"])).json()).is_some());
+
+    // A newer stop of alpha, in a worktree of it that was removed since (`wt rm`): pot still lists the run.
+    let runs_file = world.root.join("stubs/runs.json");
+    let mut runs: Value = serde_json::from_str(&std::fs::read_to_string(&runs_file).unwrap()).unwrap();
+    let list = runs["runs"].as_array_mut().unwrap();
+    let mut newer = list.iter().find(|r| r["id"] == "e5f6").unwrap().clone();
+    let gone = world.home.join("src/worktrees/alpha/agent-x");
+    newer["id"] = "9f9f".into();
+    newer["started"] = "2026-11-22T08:00:00".into();
+    newer["ended"] = "2026-11-22T08:00:01".into();
+    newer["workspace"][0]["path"] = gone.display().to_string().into();
+    list.push(newer);
+    std::fs::write(&runs_file, runs.to_string()).unwrap();
+
+    // Nothing is left to grant there: the item ends, and the older stop it superseded does not come back.
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    assert_eq!(stop(&json), None, "{json:#}");
+
+    // While the checkout is there, the newest stop is the item.
+    std::fs::create_dir_all(&gone).unwrap();
+    let item = stop(&run(world.grove(&["inbox", "--json"])).json()).expect("the stop");
+    assert_eq!(item["facts"]["run"]["value"], "9f9f");
+}

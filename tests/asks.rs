@@ -71,6 +71,17 @@ fn ask(world: &World, slug: &str) -> Value {
     })
 }
 
+/// Writes BYTES to the child's stdin and closes it. The child may refuse (`POT_POLICY`, an agent marker, a bad
+/// argument) and exit before it reads them: the write then meets a closed pipe, which is the refusal under test,
+/// not a failure of the test.
+fn feed(child: &mut std::process::Child, bytes: &[u8]) {
+    match child.stdin.take().unwrap().write_all(bytes) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {}
+        Err(e) => panic!("writing to the child's stdin: {e}"),
+    }
+}
+
 fn add_with(world: &World, ask: &Value, env: &[(&str, &str)]) -> Run {
     let mut cmd = world.grove(&["ask", "add", "-", "--json"]);
     cmd.envs(env.iter().copied())
@@ -78,12 +89,7 @@ fn add_with(world: &World, ask: &Value, env: &[(&str, &str)]) -> Run {
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd.spawn().expect("grove runs");
-    child
-        .stdin
-        .take()
-        .unwrap()
-        .write_all(ask.to_string().as_bytes())
-        .unwrap();
+    feed(&mut child, ask.to_string().as_bytes());
     let out = child.wait_with_output().unwrap();
     Run {
         code: out.status.code().unwrap(),
@@ -687,7 +693,7 @@ fn do_on_a_terminal(world: &World, short: &str, before_y: impl FnOnce()) -> Run 
         seen.extend_from_slice(&buf[..n]);
     }
     before_y();
-    child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+    feed(&mut child, b"y\n");
     stdout.read_to_end(&mut seen).unwrap();
     let out = child.wait_with_output().unwrap();
     Run {
@@ -1184,7 +1190,7 @@ fn an_ask_under_claudecode_on_a_terminal_refuses_a_typed_y() {
         .stdout(Stdio::piped())
         .spawn()
         .expect("script runs");
-    child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+    feed(&mut child, b"y\n");
     let mut out = String::new();
     child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
     let status = child.wait().unwrap();

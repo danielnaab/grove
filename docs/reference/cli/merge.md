@@ -63,7 +63,7 @@ housekeeping (grove inbox --housekeeping lists it)
 2 need you: 2 forge · housekeeping: 1 in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
-forge read 0s ago (grove forge --refresh reads it again)
+forge read [..] ago (grove forge --refresh reads it again)
 
 ```
 
@@ -90,7 +90,7 @@ housekeeping (grove inbox --housekeeping lists it)
 2 need you: 2 forge · housekeeping: 1 in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
-forge read 0s ago (grove forge --refresh reads it again)
+forge read [..] ago (grove forge --refresh reads it again)
 
 ```
 

@@ -334,7 +334,9 @@ fn choices(
         }
         return (Some("Merge"), steps, menu);
     }
-    if merge::needs_approval(&m.fact) {
+    // A release branch keeps Land and tag as Enter's (§1.4's first row); elsewhere a merge waiting on your approval
+    // opens the pull request.
+    if merge::needs_approval(&m.fact) && land::release_version(head).is_none() {
         // Enter opens it: the approval is given in the browser. Land stays in the menu when it is offered.
         let mut menu = Vec::new();
         if let Some(land) = land.filter(|l| l.fact["fast_forward"] != json!(false)) {

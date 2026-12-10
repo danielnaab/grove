@@ -62,7 +62,9 @@ grove's own contract; its schema is [`contracts/grove-ask-1.schema.json`](../../
 
 - **The class floor.** Every step runs with class `max(declared, push)`: an ask may raise its class (to `sign`,
   `merge` or `host`) and never lower it, so every ask needs a fresh `y` on a terminal, one invocation at a time.
-  `--execute` never runs one (exit 10).
+  `--execute` never runs one (exit 10). As for every confirm class, the `y` is read from `/dev/tty`, and under an
+  agent marker (`CLAUDECODE`, `CODEX_SANDBOX`, `POT`, `POT_POLICY`) an ask never runs, terminal or not
+  ([`grove do`](do.md)).
 - **What is shown is what runs.** grove resolves each step's `argv[0]` to an absolute path once, when it reads the
   ask, and that argv is both shown and run. `grove do` lists each argument on a line of its own; a word with a
   control character or a bidi control is shown in `$'…'` form, escaped. A program that is not on `PATH` makes the

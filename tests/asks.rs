@@ -1135,3 +1135,61 @@ fn non_ascii_in_argv_and_cwd_is_escaped_and_flagged() {
     assert!(shown.contains("non-ASCII"), "{shown}");
     assert!(shown.contains("'~/x'"), "a literal ~ is quoted: {shown}");
 }
+
+/// grove#53's agent-marker rule applies to asks as to every confirm class: under `CLAUDECODE` (or another marker) an
+/// ask never runs, without a terminal or on one with a `y` typed.
+#[test]
+fn an_ask_under_an_agent_marker_refuses() {
+    let world = World::build();
+    let id = filed(&world, &ask(&world, "marker"));
+    let short = item(&world, &id).unwrap()["short"].as_str().unwrap().to_string();
+    for marker in ["CLAUDECODE", "CODEX_SANDBOX", "POT"] {
+        for args in [&["do", short.as_str()][..], &["do", short.as_str(), "--execute"]] {
+            let mut cmd = world.grove(args);
+            cmd.env(marker, "1");
+            let out = run(cmd);
+            assert_eq!(out.code, 10, "{marker} {args:?}: {}{}", out.stdout, out.stderr);
+            assert!(
+                out.stdout.contains(&format!("an agent marker is set ({marker})")),
+                "{}",
+                out.stdout
+            );
+        }
+    }
+    assert!(!world.home.join(".local/state/grove/actions.jsonl").exists());
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_ask_under_claudecode_on_a_terminal_refuses_a_typed_y() {
+    use std::io::Read;
+    let world = World::build();
+    let ran = recorder(&world);
+    let mut input = ask(&world, "marker-pty");
+    input["steps"][0]["argv"] = json!(["rec", "never"]);
+    let id = filed(&world, &input);
+    let short = item(&world, &id).unwrap()["short"].as_str().unwrap().to_string();
+    let mut child = std::process::Command::new(common::which("script"))
+        .args([
+            "-qec",
+            &format!("{} do {short}", env!("CARGO_BIN_EXE_grove")),
+            "/dev/null",
+        ])
+        .env_clear()
+        .envs(world.env())
+        .env("CLAUDECODE", "1")
+        .env("SHELL", common::which("sh"))
+        .current_dir(&world.home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("script runs");
+    child.stdin.take().unwrap().write_all(b"y\n").unwrap();
+    let mut out = String::new();
+    child.stdout.take().unwrap().read_to_string(&mut out).unwrap();
+    let status = child.wait().unwrap();
+    assert!(out.contains("an agent marker is set (CLAUDECODE)"), "{out}");
+    assert!(!out.contains("[y/N]"), "no question is asked: {out}");
+    assert!(!ran.exists(), "nothing ran");
+    assert_eq!(status.code(), Some(10), "{out}");
+}

@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/danielnaab/grove/contracts/grove-ask-1.schema.json",
+  "title": "grove-ask/1",
+  "description": "An ask: a step no built-in source produces, filed by an agent on the host with `grove ask add` for a person to run with `grove do` (docs/concepts/reserved-steps.md §3, docs/reference/cli/ask.md). grove's own contract, the first it produces. grove also checks what a schema cannot: cwd is a directory here and in no production repository, expires is in the future and at most 7 days away, no string looks like a secret, and at most 10 asks are open. Every step runs with class max(declared, push).",
+  "type": "object",
+  "required": ["ask", "slug", "title", "why", "requested_by", "host", "steps", "expires"],
+  "properties": {
+    "ask": { "const": 1 },
+    "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,63}$" },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "One line; control characters and bidi overrides are rejected.",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+$"
+    },
+    "why": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 600,
+      "description": "One line; control characters and bidi overrides are rejected.",
+      "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069]+$"
+    },
+    "requested_by": {
+      "type": "object",
+      "description": "The agent's claim (agent, thread, pane), shown as its words. grove adds what it observed itself.",
+      "additionalProperties": { "type": "string", "maxLength": 600 }
+    },
+    "host": { "type": "string", "description": "The host grove ask add runs on." },
+    "steps": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "required": ["argv", "cwd", "class"],
+        "properties": {
+          "argv": { "type": "array", "minItems": 1, "items": { "type": "string" }, "prefixItems": [{ "type": "string", "minLength": 1 }] },
+          "cwd": { "type": "string", "pattern": "^/" },
+          "class": { "enum": ["read", "local", "push", "sign", "merge", "host"] }
+        }
+      }
+    },
+    "ends_when": {
+      "description": "Never a command. Default {\"ran\": true}.",
+      "oneOf": [
+        { "type": "object", "required": ["ran"], "properties": { "ran": { "const": true } }, "additionalProperties": false },
+        { "type": "object", "required": ["item"], "properties": { "item": { "type": "string", "minLength": 1 } }, "additionalProperties": false },
+        { "type": "object", "required": ["file"], "properties": { "file": { "type": "string", "pattern": "^/" } }, "additionalProperties": false }
+      ]
+    },
+    "expires": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$" }
+  }
+}

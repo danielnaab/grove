@@ -293,3 +293,64 @@ fn runs_of_one_thread_stand_together() {
         "focus -s block:01a2 block:01a2\n"
     );
 }
+
+/// `grove-ask/1`, grove's own contract (`contracts/`): the schema names the fields `grove ask add` reads, with the
+/// limits it enforces, and every input in the transcripts uses only those fields.
+#[test]
+fn grove_ask_1_schema_matches_what_grove_ask_add_reads() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let schema: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(root.join("contracts/grove-ask-1.schema.json")).unwrap())
+            .unwrap();
+    assert_eq!(schema["title"], "grove-ask/1");
+    let properties: Vec<&str> = schema["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(String::as_str)
+        .collect();
+    assert_eq!(
+        properties,
+        [
+            "ask",
+            "ends_when",
+            "expires",
+            "host",
+            "requested_by",
+            "slug",
+            "steps",
+            "title",
+            "why"
+        ]
+    );
+    let steps = &schema["properties"]["steps"];
+    assert_eq!(steps["minItems"], 1);
+    assert_eq!(steps["maxItems"], 5);
+    assert_eq!(
+        steps["items"]["properties"]["class"]["enum"],
+        serde_json::json!(["read", "local", "push", "sign", "merge", "host"])
+    );
+    assert_eq!(schema["properties"]["title"]["maxLength"], 120);
+    assert_eq!(schema["properties"]["why"]["maxLength"], 600);
+    let required: Vec<&str> = schema["required"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    let inputs = root.join("docs/reference/cli/ask.in");
+    let mut checked = 0;
+    for entry in std::fs::read_dir(&inputs).unwrap() {
+        let path = entry.unwrap().path();
+        let input: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+        let object = input.as_object().unwrap();
+        for key in object.keys() {
+            assert!(properties.contains(&key.as_str()), "{}: {key}", path.display());
+        }
+        for key in &required {
+            assert!(object.contains_key(*key), "{}: {key}", path.display());
+        }
+        checked += 1;
+    }
+    assert!(checked >= 5);
+}

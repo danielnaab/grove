@@ -230,6 +230,7 @@ fn sources() -> Sources {
         landing: State::Ok,
         forge: State::Ok,
         runner: State::Ok,
+        asks: State::Ok,
     }
 }
 
@@ -2064,4 +2065,124 @@ fn the_status_follows_the_inbox() {
         (Status::Error, "grove: the inbox could not be read")
     );
     assert_eq!(msg, "the inbox could not be read: no config");
+}
+
+/// An ask whose every field holds text that would hide or rewrite the dialog, as a hand-written file could.
+fn hostile_ask(steps: usize, words: usize) -> Item {
+    let mut argv = vec![
+        "/bin/gh".to_string(),
+        "a\u{200b}b\u{1b}[8m".to_string(),
+        "~/x".to_string(),
+    ];
+    argv.extend((0..words).map(|n| format!("word-{n}")));
+    let next = (0..steps)
+        .map(|_| Step::run(argv.clone(), Path::new("/home/u/w\u{2028}"), Class::Push))
+        .collect();
+    let item = item(
+        "ask:testhost:2026-12-01-hostile",
+        "ask",
+        "asks",
+        "Attach\u{1b}[8m files",
+        next,
+    );
+    with_facts(
+        item,
+        &[(
+            "ask",
+            json!({
+                "slug": "hostile", "title": "Attach\u{1b}[8m files", "why": "w\u{202e}hy",
+                "requested_by": { "agent\u{1b}": "claude\u{1b}[2K" },
+                "filed": { "at": "2026-12-01T00:00:00Z\u{1b}[8m", "user": "daniel\u{1b}[2K\rFAKE",
+                           "claudecode": true, "rex_block": false },
+                "ends_when": { "file": "/tmp/x\n  1  in ~/w, class push:\u{1b}[8m" },
+                "expires": "2026-12-02T00:00:00Z\u{1b}",
+                "declared": ["read"],
+            }),
+        )],
+    )
+}
+
+fn hides(text: &str) -> bool {
+    text.chars().any(|c| c.is_control() || !c.is_ascii())
+}
+
+#[test]
+fn an_ask_dialog_escapes_every_string_it_shows() {
+    let item = hostile_ask(1, 0);
+    let ctx = ctx();
+    for line in grove::act::header(&ctx, &item) {
+        assert!(!hides(&line), "{line:?}");
+    }
+    let question = grove::act::question(&ctx, &item);
+    assert!(!hides(&question), "{question:?}");
+    assert!(
+        question.contains("'~/x'"),
+        "a literal ~ stays literal: {question}"
+    );
+    assert!(!hides(&item.sentence), "{:?}", item.sentence);
+}
+
+#[test]
+fn a_confirm_dialog_that_cannot_fit_offers_no_y() {
+    let ctx = ctx();
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx, vec![hostile_ask(5, 30)], sources(), None),
+        ctx: ctx.clone(),
+        actions: Vec::new(),
+    }));
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    let screen = render(&app, 80, 24);
+    assert!(screen.contains("lines hidden"), "{screen}");
+    let ran = press(&mut app, KeyCode::Char('y'));
+    assert!(ran.is_none(), "y ran a dialog it could not show: {ran:?}");
+    assert!(
+        app.message.as_deref().is_some_and(|m| m.contains("hidden")),
+        "{:?}",
+        app.message
+    );
+
+    // On a screen it fits, y runs.
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    let screen = render(&app, 240, 400);
+    assert!(!screen.contains("lines hidden"), "{screen}");
+    let ran = press(&mut app, KeyCode::Char('y'));
+    assert!(matches!(ran, Some(Intent::Run { .. })), "{ran:?}");
+}
+
+/// Long words wrap onto more rows than their characters alone suggest: the dialog counts its rows exactly, so at
+/// every size either its last line (the y line) is on screen, or it says lines are hidden and `y` runs nothing.
+/// (Re-review of #51: `/bin/gh` and 22 words of 49 characters on a 104x50 screen clipped the question unseen.)
+#[test]
+fn a_confirm_dialog_shows_its_y_line_or_offers_no_y_at_every_size() {
+    let mut argv = vec!["/bin/gh".to_string()];
+    argv.extend((0..22).map(|n| format!("{n:02}{}", "w".repeat(47))));
+    let mut ask = hostile_ask(1, 0);
+    ask.next = vec![Step::run(argv, Path::new("/home/u/w"), Class::Push)];
+    for width in [40u16, 60, 80, 104, 140] {
+        for height in 8u16..80 {
+            let ctx = ctx();
+            let mut app = App::new("testhost");
+            app.apply(Ok(Snapshot {
+                inbox: Inbox::new(&ctx, vec![ask.clone()], sources(), None),
+                ctx: ctx.clone(),
+                actions: Vec::new(),
+            }));
+            assert!(press(&mut app, KeyCode::Enter).is_none());
+            let screen = render(&app, width, height);
+            let rows: Vec<&str> = screen.lines().collect();
+            let above_footer = &rows[..rows.len().saturating_sub(1)];
+            let y_line = above_footer
+                .iter()
+                .any(|r| r.contains("y runs it; any other key cancels"));
+            let hidden = screen.contains("lines hidden");
+            let ran = matches!(press(&mut app, KeyCode::Char('y')), Some(Intent::Run { .. }));
+            assert!(
+                (ran && y_line && !hidden) || (!ran && hidden),
+                "{width}x{height}: ran {ran}, y line {y_line}, hidden {hidden}\n{screen}"
+            );
+        }
+    }
 }

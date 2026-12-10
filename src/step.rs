@@ -98,6 +98,26 @@ impl Step {
             .collect()
     }
 
+    /// The step as an ask shows it (`quote_literal`): `cd CWD && ARGV`, the cwd absolute and every word literal,
+    /// anything outside printable ASCII escaped. A manual step is its text, escaped.
+    pub fn literal(&self) -> String {
+        self.literal_lines().join(" && ")
+    }
+
+    /// `literal` as lines: `cd CWD`, then the argv.
+    pub fn literal_lines(&self) -> Vec<String> {
+        match self {
+            Step::Manual { manual } => vec![crate::asks::ascii(manual)],
+            Step::Run { argv, cwd, .. } => vec![
+                format!("cd {}", quote_literal(&cwd.display().to_string())),
+                argv.iter()
+                    .map(|w| quote_literal(w))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ],
+        }
+    }
+
     /// The directory to `cd` to first (none when the argv names it after `-C`, or for a manual step), and the
     /// argv's words, quoted for a shell, the `cwd` shown as `tilde` makes it.
     pub fn parts(&self, tilde: impl Fn(&Path) -> String) -> (Option<String>, Vec<String>) {
@@ -129,8 +149,13 @@ pub fn class_of(steps: &[Step]) -> Class {
     steps.iter().map(Step::class).max().unwrap_or(Class::None)
 }
 
-/// Quote a word for a POSIX shell when it needs it. A leading `~/` is left bare so it still expands.
-fn quote(word: &str) -> String {
+/// Quote a word for a POSIX shell when it needs it. A leading `~/` is left bare so it still expands. A word with a
+/// control character or a bidi control is written in bash's `$'…'` form with those characters escaped, so what is
+/// shown cannot hide or reorder what runs.
+pub fn quote(word: &str) -> String {
+    if word.chars().any(crate::asks::hides_text) {
+        return escaped(word);
+    }
     let safe = |c: char| c.is_ascii_alphanumeric() || "-_./:@%+=,{}~".contains(c);
     if !word.is_empty() && word.chars().all(safe) {
         return word.to_string();
@@ -139,6 +164,74 @@ fn quote(word: &str) -> String {
         return format!("~/{}", quote(rest));
     }
     format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// A word as an ask's dialog shows it (`docs/reference/cli/ask.md`): plain ASCII and never expanded by a shell. A word
+/// with any character outside printable ASCII is written in `$'…'` form with each such character escaped
+/// (`\u200b`, `\u0430`), so a zero-width or look-alike character cannot pass for nothing or for a Latin letter; a
+/// word with a shell character, `~` included, is single-quoted, so `'~/x'` is the literal word.
+pub fn quote_literal(word: &str) -> String {
+    if !word.chars().all(|c| (' '..='~').contains(&c)) {
+        return escaped_all(word);
+    }
+    let safe = |c: char| c.is_ascii_alphanumeric() || "-_./:@%+=,".contains(c);
+    if !word.is_empty() && word.chars().all(safe) {
+        return word.to_string();
+    }
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// Whether a word holds a character outside printable ASCII (`quote_literal` escapes it).
+pub fn has_non_ascii(word: &str) -> bool {
+    !word.chars().all(|c| (' '..='~').contains(&c))
+}
+
+/// `$'…'` with every character outside printable ASCII escaped.
+fn escaped_all(word: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::from("$'");
+    for c in word.chars() {
+        match c {
+            '\'' => out.push_str("\\'"),
+            '\\' => out.push_str("\\\\"),
+            ' '..='~' => out.push(c),
+            c if c.is_ascii() => {
+                let _ = write!(out, "\\x{:02x}", u32::from(c));
+            }
+            c if u32::from(c) <= 0xffff => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => {
+                let _ = write!(out, "\\U{:08x}", u32::from(c));
+            }
+        }
+    }
+    out.push('\'');
+    out
+}
+
+/// `$'…'`: `\'`, `\\`, `\xNN` for an ASCII control character, `\uNNNN` for any other that hides text.
+fn escaped(word: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::from("$'");
+    for c in word.chars() {
+        match c {
+            '\'' => out.push_str("\\'"),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_ascii_control() => {
+                let _ = write!(out, "\\x{:02x}", u32::from(c));
+            }
+            c if crate::asks::hides_text(c) && u32::from(c) <= 0xffff => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c if crate::asks::hides_text(c) => {
+                let _ = write!(out, "\\U{:08x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 #[cfg(test)]
@@ -163,6 +256,11 @@ mod tests {
         );
         assert_eq!(shown(&odd), r"cd ~/'my dir' && sh -c 'echo it'\''s'");
         assert_eq!(shown(&Step::manual("ask the lead")), "ask the lead");
+        assert_eq!(quote_literal("~/x"), "'~/x'");
+        assert_eq!(quote_literal("a\u{200b}b"), r"$'a\u200bb'");
+        assert_eq!(quote_literal("\u{430}pple"), r"$'\u0430pple'");
+        assert_eq!(quote_literal("plain-word"), "plain-word");
+        assert_eq!(quote("a\u{1b}[2J'\\\u{202e}"), r"$'a\x1b[2J\'\\\u202e'");
         let tilde = |p: &Path| p.display().to_string().replace("/home/u", "~");
         assert_eq!(pot.lines(tilde), ["cd ~/src/beta", "pot review a1b2 --fetch"]);
         assert_eq!(git.lines(tilde), ["git -C ~/src/beta push"]);

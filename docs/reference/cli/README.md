@@ -28,6 +28,8 @@ not installed. That is why pins and runs show as `?`.
 - [`grove log`](log.md): what `grove do` ran
 - [`grove inbox`'s runner grants](runner.md): a pot runner's stops, from the status its host publishes (runs in a
   world of its own)
+- [`grove ask`](ask.md): a step an agent files for you to run, as an inbox item (at least `push`, expires within
+  7 days)
 - [`grove forge`](forge.md): pull requests, review requests and CI from the forges, read only (runs against
   fake forges on `127.0.0.1`)
 - [`grove watch`](watch.md): the inbox as the terminal's program status (OSC 7501), for a background Rex pane
@@ -61,6 +63,7 @@ Hide:
   unhide   Show a snoozed or dismissed item again
 
 Other:
+  ask      File a step for a person to run as an inbox item (agents), list asks, withdraw or decline one
   sync     Fetch every remote, in parallel. Never merges
   watch    Report the inbox as the terminal's status (OSC 7501) for Rex: blocked while something needs you
   config   Check grove.toml

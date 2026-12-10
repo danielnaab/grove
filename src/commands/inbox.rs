@@ -250,7 +250,7 @@ fn item_row(ctx: &Context, item: &Item) -> [String; 4] {
 /// `next:` lines under an item, and why it may not run here.
 pub fn print_steps(ctx: &Context, item: &Item) {
     for step in &item.next {
-        crate::outln!("    next: {}", inbox::shown_step(ctx, step));
+        crate::outln!("    next: {}", inbox::shown_step_of(ctx, &item.id, step));
     }
     if let Some(why) = &item.why_not {
         crate::outln!("    not here: {why}");

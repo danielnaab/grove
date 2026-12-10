@@ -5,6 +5,7 @@ sources:
   - "G2 decisions (Daniel, 2026-12-01): docs/concepts/inbox.md (grove#4) §4 and decision 6"
   - "grove forge adapters note (docs/concepts/forge.md), §11"
   - "Daniel's steps through grove (docs/concepts/reserved-steps.md, grove#45) §1.3 and §1.6, decided 2026-12-09"
+  - "Daniel's steps through grove, §3 Asks (docs/concepts/reserved-steps.md, grove #45), Decisions 8-11 (Daniel, 2026-12-09)"
 ---
 
 # JSON output and exit codes
@@ -55,6 +56,16 @@ unknown? } }`; an item whose steps merge has `merges` (`repo`, `number`, `base`,
 `mergeable`, `approvals`, `merger`, `why`), as a signing step has `signs`. In `grove forge --json` a candidate's pull
 request has `merge` (`protection`, `approvals`, `allow_merge_commits`, `mergeable`). `grove forge ADDRESS --pr N
 --expect-… --json` prints `{ check: { repo, slug, pull, ci, parents, source, observed_at }, expect, ok, differs }`.
+
+An **ask** (`grove ask add`, [`cli/ask.md`](cli/ask.md)) is an item of kind `ask`, group `asks`, id
+`ask:HOST:DATE-SLUG`, whose `facts.ask` holds the agent's words (`title`, `why`, `requested_by`), what grove observed
+when it was filed (`filed`: `at`, `user`, `claudecode`, `rex_block`), `ends_when`, `expires` and the `declared` class of
+each step; its `next` is the steps with `argv[0]` resolved and each class at least `push`. `sources.asks` is `failed` when grove refused a
+file under `asks/` (untrusted, or failing an add-time check), with each file's path and reason, never its contents. `grove ask list`, `status` and `rm` print the stored ask
+(`grove-ask/1`'s fields, `id`, `filed`, `closed`: `how`, `at`, `why`, `exit`) with its `short`, `rev`, `status` and
+`class`; `grove ask list` also prints `refused` (`file`, `why`). `grove ask add` prints `id`, `short`, `rev`, `class`,
+`expires` and `replaced`. The input's schema is
+[`contracts/grove-ask-1.schema.json`](../../contracts/grove-ask-1.schema.json).
 
 `grove/1` grows by adding fields. Renaming or removing one is `grove/2`. Paths in JSON are absolute. The
 per-command shapes are shown in the [CLI transcripts](cli/).

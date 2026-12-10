@@ -435,6 +435,9 @@ $ grove inbox --json
     "runner": {
       "state": "absent",
       "detail": "no runners on testhost in grove.toml"
+    },
+    "asks": {
+      "state": "ok"
     }
   }
 }

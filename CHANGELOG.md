@@ -35,6 +35,34 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - **The `y` is read from `/dev/tty`**, never from stdin: `grove do` asks only when stdin is a terminal and `/dev/tty`
   opens (else exit 10), and the dashboard starts only with both. A guard, not a boundary: what feeds the terminal
   itself, such as `script(1)`'s input, still answers.
+- **Asks: a queue agents can add to** (`docs/concepts/reserved-steps.md` §3, Decisions 8-11). `grove ask add [FILE |
+  -]` validates a `grove-ask/1` ask (grove's own contract, `contracts/grove-ask-1.schema.json`) and files it in
+  grove's state (`asks/`, `0700`/`0600`, under `asks.lock`); `grove ask list [--all]`, `grove ask status ID` and
+  `grove ask rm ID [--why TEXT]` (withdrawn by an agent, declined by you). Each open ask is an inbox item, kind
+  `ask`, verb Do, run with `grove do` like any other:
+  - every step runs with class `max(declared, push)`, so an ask always needs a fresh `y` on a terminal;
+  - `argv[0]` is resolved to an absolute path once, and that argv is what `grove do` shows (one argument per line)
+    and runs; before each step grove checks the ask is still on file at the rev shown;
+  - `ends_when` is a logged run, another item's end or a path's `stat`, never a command;
+  - at most 10 open asks, 5 steps each, expiring within 7 days; titles and whys with control characters or bidi
+    overrides, secret-looking strings, other hosts and production `cwd`s are rejected;
+  - inside a pot run (`POT_POLICY` set) `grove ask add` refuses;
+  - grove refuses untrusted ask files (Daniel, 2026-12-10): an ask file, or the `asks/` directory, not owned by the
+    running user or group- or world-writable is never offered, and every read re-applies the add-time checks
+    (slug, fields, secrets, production `cwd`, limits). `grove ask list` and the inbox's `asks` source show a refused
+    file with its path and the reason, never its contents;
+  - nothing an agent wrote reaches a dialog raw: text is shown as ASCII with `\u{HEX}` escapes, argv and cwd with
+    anything outside printable ASCII in `$'…'` form and the step flagged, a literal `~` quoted; size limits (64 argv
+    words of 1024 bytes, 8 `requested_by` keys) and the dashboard's confirm dialog offers no `y` when it cannot show
+    every line; on read, `filed.at` may not be in the future and `expires` must be within 7 days of now; `grove ask
+    rm` refuses inside a pot run (review of #51);
+  - an ask's steps show literally everywhere (`grove show`, `grove inbox`'s `next:`, the dashboard's copy and
+    history, `grove log`), as in its dialog.
+- The dashboard's confirm dialogs wrap their lines by hand and count the rows exactly: when every line does not
+  fit, the dialog says how many are hidden and `y` runs nothing (before, long words could push the question off the
+  dialog unseen).
+- Shown commands write a word holding a control character or a bidi control in `$'…'` form, escaped, for every
+  item.
 
 - **Runner grants: `runner.stopped`** (reserved-steps note §2, Decisions 6 and 7). A pot runner's stops were
   invisible to grove, since the runner's state is in its own `0700` home: on 2026-11-30 flexion-assistant's meeting

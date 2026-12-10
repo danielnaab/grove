@@ -15,6 +15,7 @@
 //! Collecting reads only (a forge refresh writes only grove's forge cache); it marks hidden items and drops spent
 //! entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
 
+pub mod asks;
 mod doctor;
 pub mod forge;
 mod git;
@@ -46,7 +47,7 @@ use crate::output;
 use crate::step::{self, Class, Step};
 
 /// Groups, in the order the inbox shows them.
-pub const GROUPS: [&str; 5] = ["release", "runs", "repos", "hosts", "forge"];
+pub const GROUPS: [&str; 6] = ["release", "runs", "repos", "hosts", "forge", "asks"];
 
 /// The tier of items a person decides on: signs, merges, grants, reviews, red CI, plans, hosts, releases.
 pub const NEEDS_YOU: &str = "needs_you";
@@ -592,10 +593,17 @@ pub struct Sources {
     /// This host's pot runners' status files (`hosts.HOST.runners`). Absent from a saved inbox older than it.
     #[serde(default = "no_runners")]
     pub runner: State,
+    /// Asks in grove's state (`grove ask add`). Absent from an inbox saved before asks.
+    #[serde(default = "ok")]
+    pub asks: State,
 }
 
 fn no_runners() -> State {
     State::Absent("no runners in grove.toml".into())
+}
+
+fn ok() -> State {
+    State::Ok
 }
 
 impl Sources {
@@ -609,6 +617,7 @@ impl Sources {
             &self.landing,
             &self.forge,
             &self.runner,
+            &self.asks,
         ]
         .into_iter()
         .any(|s| matches!(s, State::Failed(_)))
@@ -625,6 +634,7 @@ impl Sources {
             ("landing", &self.landing),
             ("forge", &self.forge),
             ("runner", &self.runner),
+            ("asks", &self.asks),
         ]
         .into_iter()
         .filter(|(_, s)| matches!(s, State::Failed(_)))
@@ -728,6 +738,7 @@ impl Inbox {
             ("landing", &self.sources.landing),
             ("forge", &self.sources.forge),
             ("runner", &self.sources.runner),
+            ("asks", &self.sources.asks),
         ] {
             let chosen = match (what, state) {
                 ("landing" | "runner", State::Absent(_)) => true,
@@ -893,6 +904,21 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
 
     let inside_pot = std::env::var_os("POT_POLICY").is_some();
     let mut items: Vec<Item> = drafts.into_iter().map(|d| finish(ctx, d, inside_pot)).collect();
+    let mut sources = Sources {
+        git,
+        tuteur,
+        pot,
+        hosts,
+        doctor,
+        landing,
+        forge,
+        runner,
+        asks: State::Ok,
+    };
+    // Asks last: an ask that ends when another item ends reads the others.
+    let (ask_drafts, asks) = asks::items(ctx, setup, &items, &|id| source_ok(&sources, id));
+    sources.asks = asks;
+    items.extend(ask_drafts.into_iter().map(|d| finish(ctx, d, inside_pot)));
     let folds: BTreeMap<String, String> = folds.into_iter().collect();
     let mut names: BTreeMap<String, String> = BTreeMap::new();
     for repo in &setup.repos {
@@ -907,16 +933,6 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     assign_shorts(&mut items);
     sort(&mut items);
 
-    let sources = Sources {
-        git,
-        tuteur,
-        pot,
-        hosts,
-        doctor,
-        landing,
-        forge,
-        runner,
-    };
     apply_hidden(ctx, &mut items, &sources);
 
     let summary = Summary::of(&ctx.host, &items);
@@ -936,28 +952,32 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     Ok(inbox)
 }
 
+/// Whether the source that would produce the item `id` read fine, so an item it no longer produces has ended
+/// (an unread source is not an ended item).
+fn source_ok(sources: &Sources, id: &str) -> bool {
+    let state = match id.split(':').next().unwrap_or_default() {
+        "git.unpushed" | "git.behind" | "git.dirty" | "git.worktrees" => &sources.git,
+        "run" | "stop" => &sources.pot,
+        "pin" => &sources.tuteur,
+        "host" | "report" => &sources.hosts,
+        "doctor" => return sources.doctor == State::Ok && sources.hosts == State::Ok,
+        "plan" => &sources.landing,
+        "release" => return sources.git == State::Ok && sources.landing == State::Ok,
+        "pr" | "ci" | "credential" => &sources.forge,
+        "runner" => &sources.runner,
+        "ask" => &sources.asks,
+        _ => return false,
+    };
+    *state == State::Ok
+}
+
 /// Mark the hidden items, and drop the entries that are spent (best effort: hiding is only a preference).
 fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
     let dir = ctx.state_dir();
     let hidden = mark_hidden(ctx, items);
     let revs: BTreeMap<&str, &str> = items.iter().map(|i| (i.id.as_str(), i.rev.as_str())).collect();
-    let source_ok = |id: &str| {
-        let state = match id.split(':').next().unwrap_or_default() {
-            "git.unpushed" | "git.behind" | "git.dirty" | "git.worktrees" => &sources.git,
-            "run" | "stop" => &sources.pot,
-            "pin" => &sources.tuteur,
-            "host" | "report" => &sources.hosts,
-            "doctor" => return sources.doctor == State::Ok && sources.hosts == State::Ok,
-            "plan" => &sources.landing,
-            "release" => return sources.git == State::Ok && sources.landing == State::Ok,
-            "pr" | "ci" | "credential" => &sources.forge,
-            "runner" => &sources.runner,
-            _ => return false,
-        };
-        *state == State::Ok
-    };
     let spent = |id: &str, e: &crate::hide::Entry| {
-        crate::hide::spent(e, revs.get(id).copied(), source_ok(id), ctx.now)
+        crate::hide::spent(e, revs.get(id).copied(), source_ok(sources, id), ctx.now)
     };
     if hidden.items.iter().any(|(id, e)| spent(id, e)) {
         let _ = crate::hide::update(&dir, |h| {
@@ -1262,12 +1282,14 @@ pub fn lead(ctx: &Context, item: &Item) -> Vec<Lead> {
         lines.push(Lead::Note("nothing to run".into()));
     }
     for step in &item.next {
-        lines.push(Lead::Step(
+        lines.push(Lead::Step(if item.kind == asks::KIND {
+            step.literal_lines()
+        } else {
             step.lines(|p: &Path| ctx.tilde(p))
                 .into_iter()
                 .map(|l| tilde_text(ctx, &l))
-                .collect(),
-        ));
+                .collect()
+        }));
     }
     lines.push(Lead::Blank);
     let class = match &item.why_not {
@@ -1395,6 +1417,22 @@ pub fn shown_step(ctx: &Context, step: &Step) -> String {
     tilde_text(ctx, &step.display(|p: &Path| ctx.tilde(p)))
 }
 
+/// Text for a person in plain ASCII, every other character escaped (`asks::ascii`): for argv shown without a
+/// context (the dashboard's history before its first read).
+pub fn plain(text: &str) -> String {
+    crate::asks::ascii(text)
+}
+
+/// A step of the item `id` as one line: an ask's literally (`Step::literal`: no `~`, look-alikes escaped), as its
+/// dialog shows it; any other item's as `shown_step`.
+pub fn shown_step_of(ctx: &Context, id: &str, step: &Step) -> String {
+    if id.starts_with("ask:") {
+        step.literal()
+    } else {
+        shown_step(ctx, step)
+    }
+}
+
 /// RFC 3339 for a commit's time.
 pub fn time(at: SystemTime) -> String {
     output::timestamp(at)
@@ -1482,6 +1520,7 @@ mod tests {
                 landing: State::Ok,
                 forge: State::Ok,
                 runner: State::Ok,
+                asks: State::Ok,
             },
             forge_at: None,
             theme: crate::theme::Theme::default(),

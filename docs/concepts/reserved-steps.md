@@ -11,6 +11,8 @@ sources:
   - "potting-shed: task grove-ux-pass, Decisions 2026-12-02 (agent requests dropped; no lander, Land is plain git); grove#16, the dropped requests note (branch agent/requests-note, 057db8b)"
   - "gh 2.103.2 (`gh pr merge --help`: --merge, --match-head-commit) and fj v0.7.0 (`fj pr merge --help`: --method, no head guard; `fj -H HOST pr status OWNER/NAME#N` checked read-only, 2026-12-09)"
   - "grove 0.10.1 source: src/inbox/forge.rs, src/inbox/land.rs, src/inbox/runs.rs, src/forge/{forgejo,github,api}.rs"
+  - "The independent review of grove #51, 2026-12-10 (findings B1, M1-M4, L1-L7): agent text escaped at every display point, size limits, times checked on read; L1, L4, L6, L7 kept as notes (§3.2)"
+  - "Daniel, 2026-12-10, on grove #51 (the asks build): grove refuses untrusted ask files (an ask file or the asks directory not owned by the running user, or group- or world-writable), and re-applies the add-time checks on every read (§3.2)"
 ---
 
 # Daniel's steps through grove: Merge, runner grants and asks (v0.11 design)
@@ -377,6 +379,54 @@ The input is **`grove-ask/1`**, grove's own contract. Its schema and fixtures li
 `grove ask add` also rejects any string that matches `grove config check`'s secret patterns (never printing it),
 a step whose `cwd` is in a production repository, and an eleventh open ask. At most 10 open asks keep a confused
 agent from flooding the inbox.
+
+**Untrusted ask files (Daniel, 2026-12-10).** grove writes an ask itself, but anything running as Daniel can write a
+file under `asks/` too, so grove checks every file on every read:
+
+- An ask file not owned by the user grove runs as, or group- or world-writable, or a symbolic link, is refused.
+  So is every ask in an `asks/` directory that is not the user's or is group- or world-writable; grove then writes
+  nothing there either (`grove ask add` fails, and names the `chmod` that fixes it).
+- The add-time checks apply on every read as well: the slug rule, the field rules, the secret check, a production
+  `cwd`, 5 steps, `expires` within 7 days of filing, and 10 open asks (the oldest ten are kept). A file that fails
+  one is refused. Only a `cwd` that went away since filing makes the item not run instead.
+- A refused file is never offered, run or closed. `grove ask list` and the inbox's `asks` source show it as
+  refused with its path and the reason, never with what it holds (exit 3).
+
+This does not tell a file grove wrote from one another process of the same user wrote in the right shape: grove
+holds no key to sign its own. The class floor (§3.3) and the fresh `y` on a terminal stay the gate.
+
+**What a person reads (review of #51, 2026-12-10).** Every string an ask's dialog shows is the agent's or read from
+a file, so none reaches the screen raw:
+
+- Text (title, why, `requested_by`, `filed`, `ends_when`, `expires`) is shown as plain ASCII, each other character
+  as `\u{HEX}`; title, why and the claim in double quotes the agent cannot close (`\"`). The inbox's sentence quotes
+  them the same way and labels `requested_by.agent` as a claim, never as its subject.
+- A step's argv words and cwd are shown in `$'…'` form when they hold anything outside printable ASCII, each such
+  character escaped (`\u200b`, `\u0430`), and the step is flagged; a word with a shell character, `~` included, is
+  single-quoted, so `'~/x'` is the literal word. The `[y/N]` line uses the same form.
+- At add and on read, title, why, `requested_by`, `ends_when.item` and `ends_when.file`, `filed.user` and a closed
+  ask's `why` reject control, bidi and invisible characters (zero-width, format, line and paragraph separators,
+  variation selectors, tags).
+- **Sizes**: at most 64 argv words per step and 1024 bytes per word; a `cwd` and `ends_when.file` of at most 4096
+  bytes; `ends_when.item` of at most 512; `requested_by` at most 8 keys of at most 32 characters, values of at
+  most 200; `filed.user` at most 64. The dashboard's confirm dialog never clips: when it cannot show every line, it
+  says how many are hidden and offers no `y`.
+- **Times on read**: `filed.at` at most 5 minutes ahead of this host's clock, and `expires` within 7 days of both
+  `filed.at` and now, so a file cannot claim to be older than the others to win the ten.
+- `grove ask rm` refuses inside a pot run, as `add` does.
+
+Known limits, kept as notes (review of #51):
+
+- **L1.** The trust checks work on paths, not on an opened file descriptor (`symlink_metadata`, then `fs::read`;
+  `read_dir` before checking the directory), and the parents of `asks/` are not checked. Only someone who can
+  already write `asks/` or a parent can race it; `openat` with `O_NOFOLLOW` plus `fstat` would close it.
+- **L4.** `argv[0]` is resolved to a path but not canonicalized: a symlink's target, or a `../` in it, is not shown,
+  and the binary's contents or the link's target can change between show and run. A process of the same user can
+  always do this.
+- **L6.** `ends_when.file` follows symlinks and accepts any absolute path. It can probe whether a file exists, and a
+  hung NFS or FUSE path would stall inbox reads. It cannot run anything.
+- **L7.** Steps inherit the pane's environment, which the dialog does not show (`LD_PRELOAD`, say). This holds for
+  every item, not only asks.
 
 ### 3.3 The class rule
 

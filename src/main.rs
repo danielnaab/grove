@@ -10,7 +10,7 @@ use std::process::ExitCode;
 
 use clap::FromArgMatches;
 
-use cli::{Cli, Command, ConfigCommand};
+use cli::{AskCommand, Cli, Command, ConfigCommand};
 use grove::context::Context;
 use grove::error::{self, Error};
 use grove::exit::Exit;
@@ -142,9 +142,19 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
                 session: session.as_deref(),
             },
         ),
+        Command::Ask { command } => ask(ctx, command),
         Command::Config {
             command: ConfigCommand::Check { file },
         } => commands::config_check::run(ctx, file.as_deref()),
+    }
+}
+
+fn ask(ctx: &Context, command: AskCommand) -> error::Result<Exit> {
+    match command {
+        AskCommand::Add { file } => commands::ask::add(ctx, file.as_deref()),
+        AskCommand::List { all } => commands::ask::list(ctx, all),
+        AskCommand::Status { id } => commands::ask::status(ctx, &id),
+        AskCommand::Rm { id, why } => commands::ask::rm(ctx, &id, why.as_deref()),
     }
 }
 

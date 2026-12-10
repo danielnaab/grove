@@ -13,7 +13,7 @@ pub const SECTIONS: [(&str, &[&str]); 4] = [
     ("Daily", &["inbox", "show", "do", "log"]),
     ("Look", &["ls", "status", "forge", "rollout", "here", "open"]),
     ("Hide", &["snooze", "dismiss", "unhide"]),
-    ("Other", &["sync", "watch", "config", "help"]),
+    ("Other", &["ask", "sync", "watch", "config", "help"]),
 ];
 
 /// The command line, with `--help`'s commands grouped into `SECTIONS` (clap lists subcommands under one heading,
@@ -217,6 +217,11 @@ pub enum Command {
         #[arg(long, value_name = "ID")]
         session: Option<String>,
     },
+    /// File a step for a person to run as an inbox item (agents), list asks, withdraw or decline one
+    Ask {
+        #[command(subcommand)]
+        command: AskCommand,
+    },
     /// Check grove.toml
     Config {
         #[command(subcommand)]
@@ -231,6 +236,34 @@ pub enum ConfigCommand {
         /// Check this file as written (a draft) instead of grove.toml at HEAD
         #[arg(long)]
         file: Option<PathBuf>,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum AskCommand {
+    /// Validate a grove-ask/1 ask and file it in grove's state; print its id and handle
+    Add {
+        /// The ask (JSON), or - for stdin (the default)
+        file: Option<PathBuf>,
+    },
+    /// Open asks, newest first
+    List {
+        /// Closed asks too, with how each ended
+        #[arg(long)]
+        all: bool,
+    },
+    /// How one ask stands: open, ran, ended, expired, withdrawn or declined
+    Status {
+        /// The ask's id, or 4 or more hex digits of its handle
+        id: String,
+    },
+    /// Close an open ask: withdrawn by an agent (CLAUDECODE set), else declined by you
+    Rm {
+        /// The ask's id, or 4 or more hex digits of its handle
+        id: String,
+        /// Why, in one line
+        #[arg(long)]
+        why: Option<String>,
     },
 }
 
@@ -253,6 +286,12 @@ impl Command {
             Command::Unhide { .. } => "unhide",
             Command::Forge { .. } => "forge",
             Command::Watch { .. } => "watch",
+            Command::Ask { command } => match command {
+                AskCommand::Add { .. } => "ask add",
+                AskCommand::List { .. } => "ask list",
+                AskCommand::Status { .. } => "ask status",
+                AskCommand::Rm { .. } => "ask rm",
+            },
             Command::Config { .. } => "config check",
         }
     }

@@ -151,6 +151,9 @@ pub struct App {
     pub last_click: Option<(std::time::Instant, String)>,
     /// How the list and the detail pane share the screen (`z`).
     pub split: Split,
+    /// How many lines the open confirm dialog could not show at the last draw. While any are hidden, `y` runs
+    /// nothing: a person confirms only what was on screen.
+    pub hidden_lines: std::cell::Cell<usize>,
 }
 
 impl App {
@@ -177,6 +180,7 @@ impl App {
             detail_for: None,
             last_click: None,
             split: Split::default(),
+            hidden_lines: std::cell::Cell::new(0),
         }
     }
 

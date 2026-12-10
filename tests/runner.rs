@@ -1,6 +1,13 @@
 //! pot runners' published status (`pot-runner-status/1`) beyond the transcript (`runner.md`): the item's JSON, a
 //! stale, missing or foreign status, a repository with no checkout here, the item's end, and that reading it changes
-//! no repository.
+//! no repository; and what makes a status untrusted (a symlink, an owner other than root, a mode others may write, a
+//! time in the future), and text escaped before it reaches a title.
+//!
+//! The world's status files are the test's user's, so every test that expects a readable status needs the
+//! `test-hooks` feature (`GROVE_TEST_RUNNER_OWNER`, which `World::env` sets); `nix flake check` turns it on.
+
+// Without test-hooks only the root-owner test runs, and the helpers the others share go unused.
+#![cfg_attr(not(feature = "test-hooks"), allow(dead_code, unused_imports))]
 
 mod common;
 
@@ -41,6 +48,7 @@ fn edit_status(world: &World, name: &str, edit: impl FnOnce(&mut Value)) {
     std::fs::write(&path, serde_json::to_string_pretty(&json).unwrap()).unwrap();
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn a_grant_stop_is_a_sign_item_built_from_grove_s_own_reads() {
     let world = World::runner();
@@ -86,6 +94,7 @@ fn a_grant_stop_is_a_sign_item_built_from_grove_s_own_reads() {
     assert_eq!(json["summary"]["elsewhere"], 1);
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn a_new_commit_is_the_same_item() {
     let world = World::runner();
@@ -103,6 +112,7 @@ fn a_new_commit_is_the_same_item() {
     );
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn the_item_ends_when_granted_since_or_a_newer_run_is_not_stopped() {
     let world = World::runner();
@@ -118,6 +128,7 @@ fn the_item_ends_when_granted_since_or_a_newer_run_is_not_stopped() {
     assert!(by_id(&inbox(&world).1, ID).is_none());
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn a_stale_missing_or_foreign_status_is_unknown() {
     let world = World::runner();
@@ -152,6 +163,7 @@ fn a_stale_missing_or_foreign_status_is_unknown() {
     assert!(detail.contains("not pot-runner-status/1"), "{detail}");
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn without_a_checkout_here_the_step_says_so() {
     let world = World::runner();
@@ -171,6 +183,7 @@ fn without_a_checkout_here_the_step_says_so() {
     );
 }
 
+#[cfg(feature = "test-hooks")]
 #[test]
 fn reading_runners_changes_no_repository() {
     let world = World::runner();
@@ -192,4 +205,102 @@ fn reading_runners_changes_no_repository() {
         assert!([0, 3, 10].contains(&out.code), "grove {args:?}: {}", out.stderr);
     }
     assert_eq!(print(&world), before);
+}
+
+fn runner_detail(json: &Value) -> String {
+    json["sources"]["runner"]["detail"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+#[test]
+fn only_a_root_owned_status_is_trusted() {
+    let world = World::runner();
+    // root, as a release build always expects (the files are the test's user's)
+    let mut grove = world.grove(&["inbox", "--json"]);
+    grove.env("GROVE_TEST_RUNNER_OWNER", "0");
+    let out = run(grove);
+    assert_eq!(out.code, 3, "{}", out.stderr);
+    let json: Value = serde_json::from_str(&out.stdout).unwrap();
+    assert!(
+        runner_detail(&json).contains("not root"),
+        "{}",
+        runner_detail(&json)
+    );
+    assert!(by_id(&json, ID).is_none());
+}
+
+#[cfg(feature = "test-hooks")]
+#[test]
+fn a_symlink_or_a_mode_others_may_write_is_not_trusted() {
+    use std::os::unix::fs::PermissionsExt;
+    let world = World::runner();
+    let path = status_file(&world, "pot-runner");
+    let real = world.root.join("runner/real.json");
+    std::fs::rename(&path, &real).unwrap();
+    std::os::unix::fs::symlink(&real, &path).unwrap();
+    let (code, json) = inbox(&world);
+    assert_eq!(code, 3);
+    assert!(
+        runner_detail(&json).contains("a symlink"),
+        "{}",
+        runner_detail(&json)
+    );
+    assert!(by_id(&json, ID).is_none());
+
+    std::fs::remove_file(&path).unwrap();
+    std::fs::rename(&real, &path).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o664)).unwrap();
+    let (code, json) = inbox(&world);
+    assert_eq!(code, 3);
+    assert!(
+        runner_detail(&json).contains("writable by group or others"),
+        "{}",
+        runner_detail(&json)
+    );
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    assert_eq!(inbox(&world).1["sources"]["runner"]["state"], "ok");
+}
+
+#[cfg(feature = "test-hooks")]
+#[test]
+fn a_status_from_the_future_is_unknown() {
+    let world = World::runner();
+    edit_status(&world, "pot-runner", |s| {
+        s["observed_at"] = "2099-01-01T00:00:00Z".into();
+    });
+    let (code, json) = inbox(&world);
+    assert_eq!(code, 3);
+    assert!(
+        runner_detail(&json).contains("in the future"),
+        "{}",
+        runner_detail(&json)
+    );
+    assert!(by_id(&json, ID).is_none());
+}
+
+#[cfg(feature = "test-hooks")]
+#[test]
+fn text_from_the_status_is_escaped_in_the_title() {
+    let world = World::runner();
+    edit_status(&world, "pot-runner", |s| {
+        s["repos"][0]["name"] = "meet\u{202e}gni\u{1b}[31m".into();
+        s["repos"][0]["stop"]["run"] = "8b\u{2066}3f".into();
+    });
+    let (_, json) = inbox(&world);
+    let item = by_id(&json, ID).unwrap();
+    let title = item["title"].as_str().unwrap();
+    assert!(
+        !title.chars().any(|c| c.is_control()
+            || ('\u{202a}'..='\u{202e}').contains(&c)
+            || ('\u{2066}'..='\u{2069}').contains(&c)),
+        "{title:?}"
+    );
+    assert_eq!(
+        title,
+        "meet\\u{202e}gni\\u{1b}[31m: pot-runner's pot run 8b\\u{2066}3f stopped for a grant"
+    );
+    // a name outside the pattern: the step is manual, never run
+    assert_eq!(item["class"], "manual");
 }

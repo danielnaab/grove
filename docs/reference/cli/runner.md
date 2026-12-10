@@ -45,11 +45,18 @@ says to clone or pull it first. `pot-runner-grant` (homelab's) bundles that comm
 and runs the runner's `pot grant`, which asks you on your terminal; grove's `y` comes first. Bundling only reads the
 checkout, so it runs in a production checkout too.
 
-A status file that is missing, does not parse, is not `pot-runner-status/1`, or was observed more than an hour ago
-gives no items: the inbox's `runner` source is unknown (`? runner: …`, exit 3). With no runners in grove.toml for
+grove trusts only a status root alone could have written: a regular file, not a symlink, owned by root, that neither
+its group nor others may write. Text from it (the repository's name, the run, the reason) is escaped in the title:
+control and bidirectional formatting characters show as `\u{…}`.
+
+A status file that is missing, untrusted, does not parse, is not `pot-runner-status/1`, or was observed more than an
+hour ago or more than 5 minutes in the future gives no items: the inbox's `runner` source is unknown (`? runner: …`, exit 3). With no runners in grove.toml for
 this host, nothing is said.
 
 ## In this world
+
+This world's status files belong to the test's user, not root; grove built with the `test-hooks` feature (tests only)
+trusts that user instead (`GROVE_TEST_RUNNER_OWNER`).
 
 Four runners on `testhost` publish a status for `meetings`, a checkout of `git.example.org/daniel/meetings` whose
 runners' jobs check it out as `http://10.0.0.5:9001/daniel/meetings`. `pot-runner` stopped for a grant; `granted`

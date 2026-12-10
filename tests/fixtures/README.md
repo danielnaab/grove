@@ -53,6 +53,7 @@ status (`pot-runner-status/1`).
 | `runner/granted.json` | `granted-since.json` on testhost: granted since, no item |
 | `runner/remote.json` | `stopped.json` on platform-vm: shown, never run here |
 | `runner/oddname.json` | `stopped.json` on testhost, naming the repository `Meetings`: the step is manual |
+| owner | the files are the test's user's, not root's: grove trusts them only when built with the `test-hooks` feature, which reads `GROVE_TEST_RUNNER_OWNER` (`World::env` sets it to the test's uid) |
 | `~/.workstation` | a second commit of grove.toml adds `[hosts.testhost.runners.*]` for those four, one for `otherhost` (not read here), and `[forges.home]` with `hosts = ["10.0.0.5:9001"]` and no credential |
 
 Keys are made with `ssh-keygen` on each run, so the estate's `~/.workstation` commit IDs change between runs.

@@ -147,7 +147,9 @@ fn stopped(
         id: format!("{name}:{id}"),
         title: format!(
             "{}: {name}'s pot run {} stopped for a {}",
-            repo.name, stop.run, stop.reason
+            escape(&repo.name),
+            escape(&stop.run),
+            escape(&stop.reason)
         ),
         repo: checkout.map(|r| repo_identity(ctx, r)).or(Some(id)),
         at: repo.newest.as_ref().and_then(|n| n.started.clone()),
@@ -165,5 +167,35 @@ fn stopped(
         signs: None,
         signer: None,
         ends_when: "the runner's newest run of the repository is not stopped for a grant, or a grant covers it since",
+    }
+}
+
+/// Text from a status file, for a title: control characters and the bidirectional formatting characters (which can
+/// make a line read as another) as `\u{XXXX}`, so the title shows what the file says. Kept here until grove has one
+/// escaping helper for every source (grove#51 adds one for asks).
+fn escape(text: &str) -> String {
+    let bidi = |c: char| matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    text.chars()
+        .fold(String::with_capacity(text.len()), |mut out, c| {
+            if c.is_control() || bidi(c) {
+                use std::fmt::Write;
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+            } else {
+                out.push(c);
+            }
+            out
+        })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn escape() {
+        assert_eq!(super::escape("meetings"), "meetings");
+        assert_eq!(
+            super::escape("a\u{202e}b\u{1b}[31m\n"),
+            "a\\u{202e}b\\u{1b}[31m\\u{a}"
+        );
+        assert_eq!(super::escape("\u{2066}\u{61c}é"), "\\u{2066}\\u{61c}é");
     }
 }

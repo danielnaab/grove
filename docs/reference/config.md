@@ -68,8 +68,12 @@ status = "/var/lib/pot-runner-status/status.json"
 
 Each repository whose runner stopped for a grant is a `runner.stopped` item (see [runner.md](cli/runner.md)). Its URL
 is matched to your checkout by its canonical identity, so the host the runner's jobs check out from must be one of a
-forge's `hosts`, with its port when the URL has one (`"192.168.1.51:9001"` for `http://192.168.1.51:9001/…`). A
-status file that is missing, unparsable or more than an hour old makes the inbox's `runner` source unknown (exit 3).
+forge's `hosts`, with its port when the URL has one (`"192.168.1.51:9001"` for `http://192.168.1.51:9001/…`).
+
+grove trusts only a status that root alone could have written: a regular file (not a symlink), **owned by root**,
+that neither its group nor others may write. That holds for a `~/…` path too: a file in your home must still be
+root-owned and mode `0644` or stricter. A status file that is missing, untrusted, unparsable, more than an hour old,
+or more than 5 minutes ahead of this host's clock makes the inbox's `runner` source unknown (exit 3), with the reason.
 
 ## Theme
 

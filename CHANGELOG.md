@@ -19,8 +19,10 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   runner's host publishes (`pot-runner-status/1`, homelab's contract), named in grove.toml as
   `[hosts.HOST.runners.NAME] status = PATH`, and offers **Grant** for each repository whose runner stopped for a
   grant: `pot-runner-grant grant NAME --from CHECKOUT --commit SHA` (homelab's wrapper), class `sign`, built from
-  grove's own checkout and its `HEAD`. A missing, unparsable or hour-old status makes the new `runner` source
-  unknown (exit 3). See `docs/reference/cli/runner.md`.
+  grove's own checkout and its `HEAD`. Only a status root alone could write is trusted (a regular file, not a
+  symlink, owned by root, not writable by group or others), and the status's text is escaped in the title. A
+  missing, untrusted, unparsable, hour-old or future status makes the new `runner` source unknown (exit 3). See
+  `docs/reference/cli/runner.md`.
 
 ### Changed
 

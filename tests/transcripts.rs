@@ -75,7 +75,9 @@ fn sync_transcript() {
     cases(&world).case("docs/reference/cli/sync.md").run();
 }
 
-/// pot runners' published status (`pot-runner-status/1`) gets a world of its own: `world.sh DIR runner`.
+/// pot runners' published status (`pot-runner-status/1`) gets a world of its own: `world.sh DIR runner`. Its status
+/// files are the test's user's, which only the `test-hooks` feature trusts in place of root's.
+#[cfg(feature = "test-hooks")]
 #[test]
 fn runner_transcript() {
     let world = World::runner();

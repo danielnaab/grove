@@ -4,8 +4,8 @@
 //!
 //! Read leniently: unknown fields are ignored, and a state or reason grove does not know is one it does not act on.
 //! The file is data, never a command: grove builds every argv from its own reads. A file that is missing, does not
-//! parse, is not `pot-runner-status/1`, or was observed more than an hour ago is an error (the inbox's `runner`
-//! source is unknown, exit 3).
+//! parse, is not `pot-runner-status/1`, was observed more than an hour ago or more than 5 minutes ahead, or is not a
+//! regular file only root may write (`read`) is an error (the inbox's `runner` source is unknown, exit 3).
 
 use std::path::Path;
 use std::time::{Duration, SystemTime};
@@ -17,6 +17,9 @@ pub const SCHEMA: &str = "pot-runner-status/1";
 
 /// A status older than this is stale: the timer runs every 5 minutes.
 pub const STALE: Duration = Duration::from_secs(3600);
+
+/// A status this far ahead of this host's clock is not trusted either.
+pub const AHEAD: Duration = Duration::from_secs(300);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RunnerStatus {
@@ -109,12 +112,71 @@ struct RawSource {
 }
 
 /// Read the status file at `path`, as of `now`. The error says why it is unknown, in words for `? runner: …`.
+///
+/// Only a file root writes is trusted: a regular file, not a symlink, owned by root, that neither its group nor others
+/// may write. It is opened without following a symlink, and judged by the open file's own metadata.
 pub fn read(path: &Path, now: SystemTime) -> Result<RunnerStatus, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| match e.kind() {
+    use std::io::Read;
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+
+    let unreadable = |e: std::io::Error| match e.kind() {
         std::io::ErrorKind::NotFound => "no status file (is the runner's status timer deployed?)".to_string(),
         _ => format!("cannot read it: {e}"),
-    })?;
+    };
+    let link = std::fs::symlink_metadata(path).map_err(unreadable)?;
+    if link.file_type().is_symlink() {
+        return Err(SYMLINK.into());
+    }
+    let mut file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(i32::try_from(rustix::fs::OFlags::NOFOLLOW.bits()).expect("O_NOFOLLOW fits an int"))
+        .open(path)
+        .map_err(|e| {
+            if e.raw_os_error() == Some(rustix::io::Errno::LOOP.raw_os_error()) {
+                SYMLINK.into()
+            } else {
+                unreadable(e)
+            }
+        })?;
+    let meta = file.metadata().map_err(unreadable)?;
+    if !meta.is_file() {
+        return Err("not a regular file".into());
+    }
+    let owner = trusted_owner();
+    if meta.uid() != owner {
+        return Err(if owner == 0 {
+            format!(
+                "owned by uid {}, not root: only a root-owned status is trusted",
+                meta.uid()
+            )
+        } else {
+            format!("owned by uid {}, not {owner}", meta.uid())
+        });
+    }
+    if meta.mode() & 0o022 != 0 {
+        return Err(format!(
+            "writable by group or others (mode {:o}): only a status root alone may write is trusted",
+            meta.mode() & 0o7777
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text).map_err(unreadable)?;
     parse(&text, now)
+}
+
+const SYMLINK: &str = "a symlink: only the regular file the runner's host writes is trusted";
+
+/// The uid a status file must be owned by: root. Built with the `test-hooks` feature (tests only, never a package),
+/// `GROVE_TEST_RUNNER_OWNER` names another, since a test cannot make a root-owned file.
+fn trusted_owner() -> u32 {
+    #[cfg(feature = "test-hooks")]
+    if let Some(uid) = std::env::var("GROVE_TEST_RUNNER_OWNER")
+        .ok()
+        .and_then(|u| u.parse().ok())
+    {
+        return uid;
+    }
+    0
 }
 
 /// The status in `text`, as of `now`.
@@ -129,6 +191,11 @@ pub fn parse(text: &str, now: SystemTime) -> Result<RunnerStatus, String> {
     let observed_text = raw.observed_at.unwrap_or_default();
     let observed_at = crate::output::parse_timestamp(&observed_text)
         .ok_or_else(|| format!("observed_at is not a UTC time: {observed_text:?}"))?;
+    if observed_at.duration_since(now).is_ok_and(|ahead| ahead > AHEAD) {
+        return Err(format!(
+            "observed_at is in the future ({observed_text}), more than 5 minutes ahead of this host's clock"
+        ));
+    }
     if now.duration_since(observed_at).is_ok_and(|age| age > STALE) {
         return Err(format!(
             "stale: observed {} ({observed_text}), more than an hour ago",

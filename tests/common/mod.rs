@@ -88,7 +88,15 @@ impl World {
             ("NO_COLOR", "1".into()),
             ("TZ", "UTC".into()),
             ("LC_ALL", "C".into()),
+            // With the test-hooks feature, a pot runner's status file owned by the test's user stands in for a
+            // root-owned one (src/sources/runner.rs); without it the variable is ignored.
+            ("GROVE_TEST_RUNNER_OWNER", self.uid().to_string()),
         ]
+    }
+
+    /// The uid that owns the world's files: the test's user.
+    pub fn uid(&self) -> u32 {
+        std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&self.root).expect("the world's root"))
     }
 
     /// `grove ARGS` in the world, from `cwd` (default: HOME).

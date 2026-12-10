@@ -17,7 +17,8 @@ terminal, never without one.
 these holds, else `agent` (the lead or the agent that opened it may merge it):
 
 1. the head branch is not `agent/*`: a person's pull request;
-2. the base branch's protection requires approvals (Forgejo `branch_protections`, the rule named for the base);
+2. the base branch's protection requires approvals (Forgejo `branch_protections`: the rule named for the base,
+   else the first whose glob name matches it; a repository with rules none of which matches the base is yours);
 3. that rule's merge whitelist does not name the pull request's author;
 4. the head touches an authority path (`AGENTS.md`, `CLAUDE.md`, `grants.json`, `allowed_signers`, `.claude/`,
    `.pi/`, `.github/`, `.forgejo/`), or which paths it touches is unknown (read with git, as of the last fetch);
@@ -118,7 +119,10 @@ grove: daniel/alpha#2 merged ANOTHER HEAD: merge commit 9999999's parents are 11
 ## Running a merge
 
 [`grove do`](do.md) re-reads a merging item's repository past the forge cache before it shows anything, so the head,
-CI and `mergeable` it shows are the forge's now; with `--rev`, a change runs nothing (exit 10). Its dialog shows a
+CI and `mergeable` it shows are the forge's now; with `--rev`, a change runs nothing (exit 10), and so does a re-read
+that fails (the cache's facts are not shown as current). A check that exits 10 inside `grove do` stops the steps,
+and `grove do` exits 1 naming that step, as for any failed step. Under an agent marker (`CLAUDECODE`,
+`CODEX_SANDBOX`, `POT`, `POT_POLICY`) no confirm class runs (exit 10): a guard, not a boundary. Its dialog shows a
 `merges` block beside the steps: the repository, `#N`, base, head SHA, the merge commit style, CI, mergeable,
 approvals and whose merge it is, with the reasons. Without a terminal a merge never runs, `--execute` or not (exit
 10).

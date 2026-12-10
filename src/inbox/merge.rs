@@ -61,6 +61,9 @@ pub fn plan(
     if let Some(protection) = &gate.protection {
         match &protection.value {
             Err(_) => why.push(PROTECTION_UNKNOWN.into()),
+            Ok(None) if gate.rules.unwrap_or(0) > 0 => {
+                why.push(format!("no protection rule matches {}", pull.base));
+            }
             Ok(None) => {}
             Ok(Some(rule)) => {
                 required = rule.required_approvals;

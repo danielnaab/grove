@@ -74,8 +74,9 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         })
         .filter(act::merges)
         .collect();
+    let mut unread = None;
     if !merging.is_empty() {
-        act::reread_merges(ctx, &setup, &merging.iter().collect::<Vec<_>>());
+        unread = act::reread_merges(ctx, &setup, &merging.iter().collect::<Vec<_>>()).err();
         inbox = inbox::collect(ctx, &setup)?;
     }
     let items = resolve(&inbox, args.items)?;
@@ -93,7 +94,11 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
     // What each item needs before it may run: nothing (a policy), or a refusal and a command that helps.
     let checks: Vec<std::result::Result<Policy, Refusal>> = items
         .iter()
-        .map(|i| act::may_run(i, args.rev).and_then(|()| confirm(i, args, tty)))
+        .map(|i| match &unread {
+            // Its facts could not be read now: the cache's are not shown as current, and nothing runs.
+            Some(why) if act::merges(i) => Err((why.clone(), Some("grove forge --refresh".to_string()))),
+            _ => act::may_run(i, args.rev).and_then(|()| confirm(ctx, i, args, tty)),
+        })
         .collect();
 
     if !ctx.json {
@@ -297,11 +302,11 @@ fn print_body(ctx: &Context, results: Vec<Result_>) {
 }
 
 /// How the item is confirmed. `--show` stops before this, so it never refuses.
-fn confirm(item: &Item, args: &Args, tty: bool) -> std::result::Result<Policy, Refusal> {
+fn confirm(ctx: &Context, item: &Item, args: &Args, tty: bool) -> std::result::Result<Policy, Refusal> {
     if args.show {
         return Ok(Policy::Ask);
     }
-    act::confirm(item, tty, args.execute)
+    act::confirm(item, tty, args.execute, ctx.agent)
 }
 
 fn result(

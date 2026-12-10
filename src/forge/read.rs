@@ -147,6 +147,10 @@ pub struct MergeView {
     /// reads no merge gate (GitHub).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub protection: Option<Fact<Option<api::Protection>>>,
+    /// How many protection rules the repository has, when they were read: some, none of which protects the base,
+    /// makes the merge yours (it fails closed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<usize>,
     /// Official approvals at the head that are neither stale nor dismissed: read only when the rule requires some.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub approvals: Option<Fact<u64>>,
@@ -555,9 +559,21 @@ struct Candidate {
     reviews: Option<Read<Vec<api::Review>>>,
 }
 
-/// The protection rule for `base` among `rules`: the one whose name is the branch.
+/// The protection rule for `base` among `rules`, as Forgejo picks it: the rule named exactly for the branch, else
+/// the first whose name is a glob that matches it (`*` does not cross `/`). A name that is no valid glob matches
+/// nothing; a repository with rules none of which matches makes the merge yours (`inbox::merge`), so a glob grove
+/// reads differently fails closed.
 fn rule_for<'r>(rules: &'r [api::Protection], base: &str) -> Option<&'r api::Protection> {
-    rules.iter().find(|r| r.rule == base)
+    let options = glob::MatchOptions {
+        case_sensitive: true,
+        require_literal_separator: true,
+        require_literal_leading_dot: false,
+    };
+    rules.iter().find(|r| r.rule == base).or_else(|| {
+        rules
+            .iter()
+            .find(|r| glob::Pattern::new(&r.rule).is_ok_and(|p| p.matches_with(base, options)))
+    })
 }
 
 enum Task<'t> {
@@ -964,6 +980,9 @@ fn merge_view(
         ),
         Err(e) => Fact::unknown(e.to_string(), source, now),
     });
+    let rules = protections
+        .and_then(|read| read.as_ref().ok())
+        .map(|seen| seen.value.len());
     let approvals = candidate.reviews.map(|read| {
         fact(read, source, now, |reviews| {
             api::approvals_at(&reviews, &pull.head_sha)
@@ -976,6 +995,7 @@ fn merge_view(
     };
     MergeView {
         protection,
+        rules,
         approvals,
         allow_merge_commits,
         mergeable,

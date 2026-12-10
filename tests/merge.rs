@@ -56,10 +56,15 @@ impl MergeWorld {
 
     /// alpha's `main` branch protection.
     fn protect(&self, approvals: u64, whitelist: Option<&[&str]>) {
+        self.protect_rule("main", approvals, whitelist);
+    }
+
+    /// alpha's one branch protection rule, named `rule` (a branch, or a glob).
+    fn protect_rule(&self, rule: &str, approvals: u64, whitelist: Option<&[&str]>) {
         self.forgejo.put(
             "/api/v1/repos/daniel/alpha/branch_protections",
             &json!([{
-                "rule_name": "main", "branch_name": "main", "required_approvals": approvals,
+                "rule_name": rule, "branch_name": "", "required_approvals": approvals,
                 "enable_merge_whitelist": whitelist.is_some(),
                 "merge_whitelist_usernames": whitelist.unwrap_or_default(),
             }]),
@@ -565,6 +570,8 @@ fn several_merges_and_lands_go_together_under_one_y() {
             &format!("{} do {a} {b}", env!("CARGO_BIN_EXE_grove")),
             "/dev/null",
         ])
+        // A clean environment: no agent marker (CLAUDECODE, CODEX_SANDBOX, POT, POT_POLICY), as in a Rex pane, so
+        // the y is taken.
         .env_clear()
         .envs(mw.world.env())
         .env("SHELL", common::which("sh"))
@@ -757,4 +764,84 @@ fn reading_merges_and_checking_them_change_no_repository() {
             .chain(&mw.github.log())
             .all(|l| l.method == "GET")
     );
+}
+
+#[test]
+fn a_glob_rule_protects_the_base_and_no_matching_rule_makes_the_merge_yours() {
+    let mw = merge_world("notes.md");
+    let cache = mw.world.home.join(".local/state/grove/forge");
+    // Forgejo rule names may be globs: `ma*` protects main, and its whitelist names the author.
+    mw.protect_rule("ma*", 0, Some(&["daniel", "bot"]));
+    let item = mw.item(&mw.alpha_id());
+    assert_eq!(item["facts"]["merge"]["value"]["merger"], "agent", "{item:#}");
+
+    // Rules that protect other branches only: none matches main, so it fails closed.
+    mw.protect_rule("release/*", 0, Some(&["daniel", "bot"]));
+    std::fs::remove_dir_all(&cache).unwrap();
+    let item = mw.item(&mw.alpha_id());
+    let merge = &item["facts"]["merge"]["value"];
+    assert_eq!(merge["merger"], "you", "{merge:#}");
+    assert!(
+        merge["why"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("no protection rule matches main")),
+        "{merge:#}"
+    );
+
+    // No rules at all: no gate.
+    mw.forgejo
+        .put("/api/v1/repos/daniel/alpha/branch_protections", &json!([]));
+    std::fs::remove_dir_all(&cache).unwrap();
+    let item = mw.item(&mw.alpha_id());
+    assert_eq!(item["facts"]["merge"]["value"]["merger"], "agent", "{item:#}");
+}
+
+#[test]
+fn a_merge_whose_forge_facts_cannot_be_read_again_runs_nothing() {
+    let mw = merge_world("notes.md");
+    mw.protect(0, Some(&["daniel"]));
+    let item = mw.item(&mw.alpha_id());
+    assert_eq!(item["verb"], "Merge");
+    let short = item["short"].as_str().unwrap().to_string();
+    // The forge fails now; the cache still holds the facts it showed.
+    mw.forgejo.set("*", Override::Status(503));
+    let out = mw.grove(&["do", &short, "--show"]);
+    assert_eq!(out.code, 10, "{}{}", out.stdout, out.stderr);
+    assert!(
+        out.stdout.contains("could not read its forge facts again"),
+        "{}",
+        out.stdout
+    );
+    assert_eq!(mw.ran(), "");
+}
+
+#[test]
+fn an_agent_marker_refuses_every_confirm_class() {
+    let mw = merge_world("notes.md");
+    mw.protect(0, Some(&["daniel"]));
+    let item = mw.item(&mw.alpha_id());
+    let short = item["short"].as_str().unwrap().to_string();
+    for marker in ["CLAUDECODE", "CODEX_SANDBOX", "POT"] {
+        // A merge, and a Land (push).
+        for args in [
+            vec!["do", short.as_str()],
+            vec!["do", short.as_str(), "--alt", "land"],
+        ] {
+            let mut cmd = mw.world.grove(&args);
+            cmd.env(marker, "1");
+            let out = run(cmd);
+            assert_eq!(out.code, 10, "{marker} {args:?}: {}{}", out.stdout, out.stderr);
+            assert!(
+                out.stdout.contains(&format!("an agent marker is set ({marker})")),
+                "{}",
+                out.stdout
+            );
+        }
+    }
+    // --show still shows; nothing ran.
+    let mut cmd = mw.world.grove(&["do", &short, "--show"]);
+    cmd.env("CLAUDECODE", "1");
+    assert_eq!(run(cmd).code, 0);
+    assert_eq!(mw.ran(), "");
 }

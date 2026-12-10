@@ -1500,6 +1500,7 @@ mod tests {
             host: "h".into(),
             now: SystemTime::UNIX_EPOCH,
             json: false,
+            agent: None,
         };
         let v = serde_json::json!({"dirty": true, "modified": 1, "staged": 0, "path": "/home/u/src/a", "n": null});
         assert_eq!(shown_value(&ctx, &v), "dirty true, modified 1, path ~/src/a");

@@ -233,6 +233,12 @@ key touch, a passphrase or `gh`'s prompts work). It is the only command that cha
 
    Several ITEMs are allowed only if all are `read` or `local`; a confirm-class item runs alone (one publishing
    step per invocation, design §6).
+
+   **Agent markers** (grove#53's review, 2026-12-10): a confirm class is refused (exit 10; the dashboard says why)
+   when `CLAUDECODE`, `CODEX_SANDBOX`, `POT` or `POT_POLICY` is set, tty or not, as homelab's `pot-runner-grant`
+   refuses. It is a guard against an agent answering a `y` by mistake, not a boundary: an agent running as the
+   person can unset a variable. The lead runs `grove do` in a Rex pane, which starts without them, so that path
+   works. (`POT_POLICY` still makes `grove do` refuse outright, exit 1, before this.)
 5. **Sign what was shown.** Immediately before a signing step, grove recomputes the file's SHA-256 and requires
    it to equal the one shown and the `HEAD` blob; otherwise it stops (exit 1) and signs nothing. After
    `ssh-keygen` writes `ID.md.sig`, the next step is the lander's dry run, which verifies the signature against the

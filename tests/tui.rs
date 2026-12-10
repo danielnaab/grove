@@ -39,6 +39,7 @@ fn ctx() -> Context {
         host: "testhost".into(),
         now: now(),
         json: false,
+        agent: None,
     }
 }
 

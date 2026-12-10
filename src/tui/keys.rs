@@ -310,7 +310,9 @@ fn land_marked(app: &mut App) -> Option<Intent> {
             ));
             return None;
         };
-        if let Err((why, _)) = act::may_run(&land, None) {
+        if let Err((why, _)) = act::may_run(&land, None)
+            .and_then(|()| act::confirm(&land, true, false, app.ctx().and_then(|c| c.agent)).map(|_| ()))
+        {
             app.message = Some(format!("not run: {} {}: {why}", land.kind, land.short));
             return None;
         }
@@ -338,7 +340,8 @@ fn act_on(app: &mut App, item: crate::inbox::Item) -> Option<Intent> {
         app.message = Some(format!("{} {}: nothing to run{more}", item.kind, item.short));
         return None;
     }
-    let refused = act::may_run(&item, None).and_then(|()| act::confirm(&item, true, false));
+    let agent = app.ctx().and_then(|c| c.agent);
+    let refused = act::may_run(&item, None).and_then(|()| act::confirm(&item, true, false, agent));
     match refused {
         Ok(Policy::Run(confirmed)) => Some(Intent::Run {
             item: Box::new(item),

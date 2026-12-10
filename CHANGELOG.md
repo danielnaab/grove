@@ -18,7 +18,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   --match-head-commit SHA`; on Forgejo `fj pr merge` bracketed by grove's read checks `grove forge PATH --pr N
   --expect-head SHA` and `--expect-merged SHA`, since fj has no head guard. Whose merge it is (`merger`: `you` or
   `agent`, with reasons) is derived from the forge's branch protection (required approvals, the merge whitelist) and
-  the authority paths the head touches; an unreadable protection makes it yours. Merge is Enter's action when it is
+  the authority paths the head touches; an unreadable protection, or rules none of which matches the base (exact
+  name, else a glob), makes it yours. Merge is Enter's action when it is
   yours, ready and touches no authority path, with Land in the menu; otherwise it waits in the menu, or the item asks
   for your approval in the browser first. Only merge candidates (yours, an agent's or asking your review, no draft,
   CI `success`) cost the extra reads. See [Merge](docs/reference/cli/merge.md).
@@ -26,7 +27,11 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   cache; exit 0 as expected, 10 not, 1 unreadable.
 - `grove do` reads a merging item's forge facts again past the cache before it shows anything, and shows a `merges`
   block. Several marked pull requests run their Merges and Lands under one `y` (`grove do A B`, `--alt merge`), each
-  re-derived just before its steps; one that changed is skipped and reported.
+  re-derived just before its steps; one that changed is skipped and reported. When that re-read fails, the merge
+  runs nothing (exit 10, with the reason): the cache's facts are not shown as current.
+- **Agent markers refuse confirm classes.** `grove do` and the dashboard refuse `push`, `sign`, `merge` and `host`
+  steps (exit 10) when `CLAUDECODE`, `CODEX_SANDBOX`, `POT` or `POT_POLICY` is set, as homelab's `pot-runner-grant`
+  does. A guard against an agent giving the `y`, not a boundary; a Rex pane starts without them.
 
 - **Runner grants: `runner.stopped`** (reserved-steps note §2, Decisions 6 and 7). A pot runner's stops were
   invisible to grove, since the runner's state is in its own `0700` home: on 2026-11-30 flexion-assistant's meeting

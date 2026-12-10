@@ -28,6 +28,9 @@ of its `short`.
    | `push`, `sign`, `merge`, `host` | asks; only a fresh `y` runs it, anything else declines (exit 10) | never runs (exit 10) |
 
    A stopped run's `pot grant` is class `sign`: it grants in your name, so it never runs on one key.
+
+   Under an agent marker (`CLAUDECODE`, `CODEX_SANDBOX`, `POT` or `POT_POLICY` set) a confirm class never runs
+   (exit 10), tty or not: a guard against an agent answering, not a boundary.
    Several ITEMs run together only when every one is `read` or `local`, or every one is a pull request's Land or
    Merge (`--alt land`, `--alt merge`, or Land or Merge as its `next`): one `y` runs them all, one push or merge
    each, and each is re-derived just before its steps (one that changed is skipped and reported). Any other item

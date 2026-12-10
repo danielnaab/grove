@@ -69,8 +69,43 @@ pub fn may_run(item: &Item, rev: Option<&str>) -> std::result::Result<(), Refusa
     }
 }
 
-/// How an item that may run is confirmed: the policy for its class, or why a person has to decide.
-pub fn confirm(item: &Item, tty: bool, execute: bool) -> std::result::Result<Policy, Refusal> {
+/// The variables that mark an agent's (or a pot run's) environment, as homelab's `pot-runner-grant` checks them.
+pub const AGENT_MARKERS: [&str; 4] = ["CLAUDECODE", "CODEX_SANDBOX", "POT", "POT_POLICY"];
+
+/// The first agent marker set in this environment (non-empty), if any.
+pub fn agent_marker() -> Option<&'static str> {
+    marker_in(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+}
+
+fn marker_in(set: impl Fn(&str) -> bool) -> Option<&'static str> {
+    AGENT_MARKERS.into_iter().find(|name| set(name))
+}
+
+/// How an item that may run is confirmed: the policy for its class, or why a person has to decide. A confirm class
+/// (`push`, `sign`, `merge`, `host`) is refused under an agent marker, whatever the terminal: the `y` is a person's.
+/// It is a guard against an agent answering by mistake, not a boundary (an agent can unset a variable); the lead
+/// runs `grove do` in a Rex pane, which starts without them.
+pub fn confirm(
+    item: &Item,
+    tty: bool,
+    execute: bool,
+    agent: Option<&str>,
+) -> std::result::Result<Policy, Refusal> {
+    if item.class >= Class::Push
+        && item.class != Class::Manual
+        && let Some(marker) = agent
+    {
+        return Err((
+            format!(
+                "an agent marker is set ({marker}): {} steps need a person's fresh y, in a terminal without one",
+                item.class.name()
+            ),
+            Some(format!(
+                "grove do {} in a pane of your own (a Rex pane starts without it)",
+                item.short
+            )),
+        ));
+    }
     match policy(item.class, tty, execute) {
         Policy::NeedsYou(why) => {
             let try_ = matches!(item.class, Class::Read | Class::Local)
@@ -207,11 +242,17 @@ pub fn merges(item: &Item) -> bool {
 }
 
 /// Read the forge facts of these items' repositories again past the cache (a narrowed refresh), so the inbox
-/// derived next shows the head, CI and `mergeable` as they are now. Nothing when none merges.
-pub fn reread_merges(ctx: &Context, setup: &crate::commands::Setup, items: &[&Item]) {
+/// derived next shows the head, CI and `mergeable` as they are now. Nothing when none merges. When they cannot be
+/// read now (the forge fails, the credential is missing), why: the cache's facts are not shown as current, and the
+/// merge runs nothing.
+pub fn reread_merges(
+    ctx: &Context,
+    setup: &crate::commands::Setup,
+    items: &[&Item],
+) -> std::result::Result<(), String> {
     let merging: Vec<&Item> = items.iter().copied().filter(|i| merges(i)).collect();
-    if merging.is_empty() || setup.config.forges.is_empty() {
-        return;
+    if merging.is_empty() {
+        return Ok(());
     }
     let repos: Vec<String> = merging.iter().flat_map(|i| i.touches()).collect();
     let which: Vec<usize> = setup
@@ -221,8 +262,29 @@ pub fn reread_merges(ctx: &Context, setup: &crate::commands::Setup, items: &[&It
         .filter(|(_, r)| repos.contains(&crate::inbox::repo_identity(ctx, r)))
         .map(|(i, _)| i)
         .collect();
-    if !which.is_empty() {
-        crate::forge::read::read(ctx, setup, Some(&which), crate::forge::read::Mode::Refresh);
+    if setup.config.forges.is_empty() || which.is_empty() {
+        return Err(format!("{} is on no forge grove reads here", repos.join(", ")));
+    }
+    let report = crate::forge::read::read(ctx, setup, Some(&which), crate::forge::read::Mode::Refresh);
+    let mut why = Vec::new();
+    for repo in &report.repos {
+        let forge = report.forges.iter().find(|f| f.name == repo.forge);
+        if let Some(Err(e)) = forge.map(|f| &f.refresh.value) {
+            why.push(format!("{}: {e}", repo.name));
+        } else if let Err(e) = &repo.pulls.value {
+            why.push(format!("{}: {e}", repo.name));
+        }
+    }
+    if report.repos.is_empty() {
+        why.push(format!("{}: not on a forge grove reads", repos.join(", ")));
+    }
+    if why.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "could not read its forge facts again, so the merge runs nothing ({})",
+            why.join("; ")
+        ))
     }
 }
 
@@ -240,7 +302,8 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
     // A merge is re-derived past the cache: its head, CI and `mergeable` as the forge has them now.
     if merges(shown) {
         let setup = crate::commands::Setup::load(ctx).map_err(|e| (e.message, e.try_.or(e.fix)))?;
-        reread_merges(ctx, &setup, &[shown]);
+        reread_merges(ctx, &setup, &[shown])
+            .map_err(|why| (why, Some("grove forge --refresh".to_string())))?;
     }
     let inbox = crate::inbox::derive(ctx, crate::inbox::ForgeMode::Cached)
         .map_err(|e| (e.message, e.try_.or(e.fix)))?;
@@ -554,6 +617,13 @@ fn spawn(argv: &[String], cwd: &std::path::Path, quiet: bool) -> Ran {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_markers() {
+        assert_eq!(marker_in(|_| false), None);
+        assert_eq!(marker_in(|n| n == "CODEX_SANDBOX"), Some("CODEX_SANDBOX"));
+        assert_eq!(marker_in(|n| n == "POT" || n == "CLAUDECODE"), Some("CLAUDECODE"));
+    }
 
     #[test]
     fn confirm_policy() {

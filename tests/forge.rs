@@ -1168,3 +1168,39 @@ fn a_pull_request_merged_by_a_step_leaves_the_inbox_and_the_saved_inbox_at_once(
         "other repositories' items stay: {ids:?}"
     );
 }
+
+/// A pull request merged outside grove stays in the inbox while the forge's cache is fresh (5 minutes): `grove inbox`
+/// says how old the forge's facts are, and `grove forge --refresh` reads them again.
+#[test]
+fn inbox_says_how_old_the_forge_facts_are_and_a_refresh_ends_a_merged_pull_request() {
+    let fw = forge_world(&["cred"]);
+    let id = format!("pr:{}/danielnaab/lib#9", fw.github.host());
+    let has = |json: &serde_json::Value| {
+        json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|i| i["id"] == id.as_str())
+    };
+    assert!(has(&fw.grove(&["inbox", "--json"]).json()));
+
+    // Merged on the forge (by hand, not through grove): it is no longer open.
+    fw.github.put(
+        "/api/v3/repos/danielnaab/lib/pulls?state=open&per_page=100",
+        &serde_json::json!([]),
+    );
+    let out = fw.grove(&["inbox"]);
+    let line = out
+        .stdout
+        .lines()
+        .find(|l| l.starts_with("forge read "))
+        .unwrap_or_else(|| panic!("no forge age: {}", out.stdout));
+    assert!(
+        line.ends_with(" ago (grove forge --refresh reads it again)"),
+        "{line}"
+    );
+    assert!(has(&fw.grove(&["inbox", "--json"]).json()));
+
+    assert_eq!(fw.grove(&["forge", "--refresh"]).code, 0);
+    assert!(!has(&fw.grove(&["inbox", "--json"]).json()));
+}

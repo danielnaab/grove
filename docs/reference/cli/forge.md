@@ -216,6 +216,10 @@ Open pull requests that are yours, an agent's (`agent/*`) or that request your r
 red CI on a default branch becomes a `forge.ci` item. Their ids use the canonical identity, so they are the same on
 every host. Their next step opens the page (read): forge writes stay with the forges' own tools.
 
+The forges' facts come from the cache while it is fresh (5 minutes), so the last line says how old they are. A pull
+request merged outside grove in that time is still listed; `grove forge --refresh` reads the forges again now. A
+step `grove do` runs reads its own repository's forge facts again right after (read your writes).
+
 ```console
 $ grove inbox wiki
 ? 10
@@ -229,5 +233,6 @@ housekeeping (grove inbox --housekeeping lists it)
 1 needs you: 1 forge · housekeeping: 1 in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
+forge read [..] ago (grove forge --refresh reads it again)
 
 ```

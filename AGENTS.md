@@ -129,5 +129,12 @@ made.
 
 ## Working here
 
-- Commit in small steps that each build and pass. Do not push or publish.
+- Commit in small steps that each build and pass.
+- Pushes and merges go through the grove process ([reserved steps](docs/concepts/reserved-steps.md); Daniel,
+  2026-12-10). Push only your own `agent/*` branch, and open a pull request; never push to `main`. Whose merge it
+  is follows the note's rule (§1.1: branch protection and authority paths). Merge it yourself only when that rule
+  says it is an agent's, after CI is green. Otherwise it is Daniel's: it reaches him as a grove item, which he
+  confirms with `y`. Never merge a change to an authority path (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.pi/`).
+- Never make or push a release tag. A release goes out through a landing plan that Daniel signs through grove
+  (`plan.sign`, `plan.land`).
 - If pot denies something (a package, a path, a host), stop and report `pot why <item>`. Do not work around it.

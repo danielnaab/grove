@@ -8,7 +8,7 @@
 //! latest release as `tuteur release verify` (release/1) checks it:
 //!
 //! - `latest`: the highest signed `vX.Y.Z` tag, from local tags; `verified`: release/1 of it.
-//! - `unreleased`: commits on `origin/main` (as of the last fetch) after it.
+//! - `unreleased`: non-merge commits on `origin/main` (as of the last fetch) after it.
 //! - `conventions`: whether `CHANGELOG.md` at the latest tag has its `## vX.Y.Z` section, `vX.Y.Z` tags that are
 //!   not signed (not releases), and the version file `release.json` names at `origin/main`.
 //! - `prepared`: remote `agent/release-X.Y.Z` branches above the latest release (one at or below it is a left-over;
@@ -74,7 +74,9 @@ fn unreleased(
     let Some((branch, main)) = main_ref(path)? else {
         return Ok(None);
     };
-    let Some(count) = git::count(path, &format!("{}..{main}", latest.commit))?.filter(|n| *n > 0) else {
+    // Merge commits are not counted (Daniel, 2026-12-10): only merges since the tag is nothing to release.
+    let Some(count) = git::count_no_merges(path, &format!("{}..{main}", latest.commit))?.filter(|n| *n > 0)
+    else {
         return Ok(None);
     };
     let identity = repo_identity(ctx, repo);

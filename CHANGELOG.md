@@ -10,6 +10,10 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   under the summary, as the dashboard's title does. They come from the cache while it is fresh (5 minutes), so a
   pull request merged outside grove in that time is still listed (homelab #118 on 2026-12-09); the line says so and
   what reads them again.
+- **Prepare release leaves merge commits out.** `release.unreleased` counts only non-merge commits on `origin/main`
+  since the latest signed tag, and a provider whose only commits since the tag are merges (a release tagged at its
+  pull request's head, then merged with a merge commit) has no item. Docs-, CI- and dev-flake-only commits still
+  count (Daniel, 2026-12-10).
 
 ### Fixed
 

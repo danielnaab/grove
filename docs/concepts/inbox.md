@@ -17,6 +17,7 @@ sources:
   - "G2.1 UX pass, slice 3 (potting-shed: task grove-ux-pass, Decisions 2026-12-01): color by role in the terminal's ANSI colors, [theme], NO_COLOR, the mouse (§15)"
   - "G2.1 UX pass, slice 4 (potting-shed: task grove-ux-pass; Daniel, 2026-12-02, modeled on gh-dash, lazygit and k9s): rows as columns, z layouts, the status line, narrow terminals (§16)"
   - "Read your writes, marked acted items and Write plan (§18): Daniel's report after Prepare release for tuteur and knowledge-base-kit and the landing of tuteur v0.5.0 through the Rex picker (\"after acting on an item, it seems the old state is still cached\"), and the design he agreed, 2026-12-08"
+  - "Daniel's decision, 2026-12-10 (grove inbox cleanup): `release.unreleased` counts only non-merge commits since the latest release"
 ---
 
 # The inbox: items, identity and actions (G2 design)
@@ -47,7 +48,7 @@ each step its action class, so grove never guesses a class from a command line.
 | `host.step` | `grove here` (this host), host reports (others) | host, config repo, step (pull, bump, switch) | pull (local), bump (local or manual), switch: `hosts.HOST.after` as `sh -c` (host) | activated = HEAD and pins current |
 | `host.report` | host reports | report unverified, or older than 2 days | manual: `grove here --report` on that host | a fresh verified report |
 | `pot.doctor` | `doctor/1` (this host, and each report) | host, marked check | pot's `fix` text (manual) | the check is unmarked |
-| `release.unreleased` | git: latest signed `vX.Y.Z`, `origin/main`, remote `agent/release-*` | provider with commits on `origin/main` after its latest release and no open plan | `release-prepare` on Daniel's key (push; Decision 3) | a plan for it exists, or the tag lands (a plan's outcome says so before a fetch brings the tag, 2026-12-09) |
+| `release.unreleased` | git: latest signed `vX.Y.Z`, `origin/main`, remote `agent/release-*` | provider with non-merge commits on `origin/main` after its latest release and no open plan (merge commits are not counted, so only merges since the tag is no item; Daniel, 2026-12-10) | `release-prepare` on Daniel's key (push; Decision 3) | a plan for it exists, or the tag lands (a plan's outcome says so before a fetch brings the tag, 2026-12-09) |
 | `plan.sign` | landing records (`landing-plan/1`) | plan with no `.sig`, not expired | `ssh-keygen -Y sign …` then `asst land --plan … --dry-run --sign-tags --json` (sign) | a valid `.sig` exists |
 | `plan.land` | landing records, `.sig`, `.outcome.json` | signed plan with no outcome, or a stopped one, not expired | `asst land --plan ID.md --sign-tags` in the plan's folder (merge) | outcome: every entry done |
 | `forge.pr` | forge facts | open PR requesting Daniel's review, his own, or an agent's `agent/*` PR | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14) | closed or merged |

@@ -19,8 +19,11 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
   `git status` refreshes the index and takes `index.lock`. Run fetch with `GIT_TERMINAL_PROMPT=0` and
   `-c gc.auto=0 -c maintenance.auto=false`.
 - **A person starts every action.** `grove do` shows host, class, argv and cwd first. `read` and `local` run on
-  one key, or without a tty only with `--execute`. `push`, `sign`, `merge` and `host` need a fresh `y` on a tty,
-  one per invocation, and never run without one (exit 10). A signing step signs only the bytes it showed.
+  one key, or without a tty only with `--execute`. `push`, `sign`, `merge` and `host` need a fresh `y`, read from
+  `/dev/tty`, one per invocation (several marked merges or lands may share one), and never run without one, nor
+  while an agent marker (`CLAUDECODE`, `CODEX_SANDBOX`, `POT`, `POT_POLICY`) is set (exit 10). The marker check is
+  a guard, not a boundary ([reserved steps](docs/concepts/reserved-steps.md)). An ask's steps are at least `push`,
+  whatever the ask declares. A signing step signs only the bytes it showed.
   Cross-host items are shown, never run. Every step is appended to `actions.jsonl` (who, when, host, argv,
   exit); no output is kept.
 - **Production repositories are observed only.** A repository listed in `hosts.<this host>.production` is never
@@ -110,9 +113,12 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
   tool by `PATH`, not per checkout) and `release/1` from `tuteur release verify --json` (tuteur 0.3.1);
   `landing-plan/1` plans with their `.sig` and `.outcome.json` from the landing records, and `asst land --plan
   FILE --dry-run --json` as their preflight (asst's); forge facts from grove's own read-only adapters
-  (`grove forge --json`). Their JSON Schemas and golden fixtures live in their owners' repositories. grove
+  (`grove forge --json`); `pot-runner-status/1` from the pot runner's published status file (homelab's;
+  `[hosts.HOST.runners.NAME] status`). Their JSON Schemas and golden fixtures live in their owners' repositories. grove
   treats them as data: it parses them leniently, ignores unknown fields, and turns a missing or unreadable
   source into `unknown` facts.
+- `grove-ask/1` is grove's own, the first contract grove produces: the asks agents file with `grove ask add`
+  (`contracts/grove-ask-1.schema.json`).
 - The release-flow conventions (a `CHANGELOG.md` section per tag, signed `vX.Y.Z` tags, pot's `release.json`)
   are called "release conventions" in grove, not `release/1`, which is tuteur's `release verify` contract.
 - The readers live in `src/sources/` behind one boundary (`Sources`). Nothing else in grove knows the contracts'

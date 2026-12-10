@@ -2151,3 +2151,38 @@ fn a_confirm_dialog_that_cannot_fit_offers_no_y() {
     let ran = press(&mut app, KeyCode::Char('y'));
     assert!(matches!(ran, Some(Intent::Run { .. })), "{ran:?}");
 }
+
+/// Long words wrap onto more rows than their characters alone suggest: the dialog counts its rows exactly, so at
+/// every size either its last line (the y line) is on screen, or it says lines are hidden and `y` runs nothing.
+/// (Re-review of #51: `/bin/gh` and 22 words of 49 characters on a 104x50 screen clipped the question unseen.)
+#[test]
+fn a_confirm_dialog_shows_its_y_line_or_offers_no_y_at_every_size() {
+    let mut argv = vec!["/bin/gh".to_string()];
+    argv.extend((0..22).map(|n| format!("{n:02}{}", "w".repeat(47))));
+    let mut ask = hostile_ask(1, 0);
+    ask.next = vec![Step::run(argv, Path::new("/home/u/w"), Class::Push)];
+    for width in [40u16, 60, 80, 104, 140] {
+        for height in 8u16..80 {
+            let ctx = ctx();
+            let mut app = App::new("testhost");
+            app.apply(Ok(Snapshot {
+                inbox: Inbox::new(&ctx, vec![ask.clone()], sources(), None),
+                ctx: ctx.clone(),
+                actions: Vec::new(),
+            }));
+            assert!(press(&mut app, KeyCode::Enter).is_none());
+            let screen = render(&app, width, height);
+            let rows: Vec<&str> = screen.lines().collect();
+            let above_footer = &rows[..rows.len().saturating_sub(1)];
+            let y_line = above_footer
+                .iter()
+                .any(|r| r.contains("y runs it; any other key cancels"));
+            let hidden = screen.contains("lines hidden");
+            let ran = matches!(press(&mut app, KeyCode::Char('y')), Some(Intent::Run { .. }));
+            assert!(
+                (ran && y_line && !hidden) || (!ran && hidden),
+                "{width}x{height}: ran {ran}, y line {y_line}, hidden {hidden}\n{screen}"
+            );
+        }
+    }
+}

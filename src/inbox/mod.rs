@@ -1282,12 +1282,14 @@ pub fn lead(ctx: &Context, item: &Item) -> Vec<Lead> {
         lines.push(Lead::Note("nothing to run".into()));
     }
     for step in &item.next {
-        lines.push(Lead::Step(
+        lines.push(Lead::Step(if item.kind == asks::KIND {
+            step.literal_lines()
+        } else {
             step.lines(|p: &Path| ctx.tilde(p))
                 .into_iter()
                 .map(|l| tilde_text(ctx, &l))
-                .collect(),
-        ));
+                .collect()
+        }));
     }
     lines.push(Lead::Blank);
     let class = match &item.why_not {
@@ -1413,6 +1415,22 @@ pub fn detail(ctx: &Context, item: &Item) -> String {
 /// A step for people.
 pub fn shown_step(ctx: &Context, step: &Step) -> String {
     tilde_text(ctx, &step.display(|p: &Path| ctx.tilde(p)))
+}
+
+/// Text for a person in plain ASCII, every other character escaped (`asks::ascii`): for argv shown without a
+/// context (the dashboard's history before its first read).
+pub fn plain(text: &str) -> String {
+    crate::asks::ascii(text)
+}
+
+/// A step of the item `id` as one line: an ask's literally (`Step::literal`: no `~`, look-alikes escaped), as its
+/// dialog shows it; any other item's as `shown_step`.
+pub fn shown_step_of(ctx: &Context, id: &str, step: &Step) -> String {
+    if id.starts_with("ask:") {
+        step.literal()
+    } else {
+        shown_step(ctx, step)
+    }
 }
 
 /// RFC 3339 for a commit's time.

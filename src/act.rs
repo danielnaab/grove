@@ -585,7 +585,7 @@ pub fn run(
                 grove: env!("CARGO_PKG_VERSION"),
             },
         )?;
-        let shown = crate::inbox::shown_step(ctx, &Step::run(argv.clone(), cwd, *class));
+        let shown = crate::inbox::shown_step_of(ctx, &item.id, &Step::run(argv.clone(), cwd, *class));
         let shown = shown
             .split_once(" && ")
             .filter(|(cd, _)| cd.starts_with("cd "))

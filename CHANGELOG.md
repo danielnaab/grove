@@ -55,7 +55,12 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
     anything outside printable ASCII in `$'…'` form and the step flagged, a literal `~` quoted; size limits (64 argv
     words of 1024 bytes, 8 `requested_by` keys) and the dashboard's confirm dialog offers no `y` when it cannot show
     every line; on read, `filed.at` may not be in the future and `expires` must be within 7 days of now; `grove ask
-    rm` refuses inside a pot run (review of #51).
+    rm` refuses inside a pot run (review of #51);
+  - an ask's steps show literally everywhere (`grove show`, `grove inbox`'s `next:`, the dashboard's copy and
+    history, `grove log`), as in its dialog.
+- The dashboard's confirm dialogs wrap their lines by hand and count the rows exactly: when every line does not
+  fit, the dialog says how many are hidden and `y` runs nothing (before, long words could push the question off the
+  dialog unseen).
 - Shown commands write a word holding a control character or a bidi control in `$'…'` form, escaped, for every
   item.
 

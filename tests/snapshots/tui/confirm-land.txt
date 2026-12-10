@@ -5,12 +5,13 @@ grove · testhost · 5 need you · 1 housekeeping (1 hidden) · read 0s ago · f
 │runs                                                                              ││Pull request #5 is an agent's; CI is success at       │
 │  Review   beta   a1b2    in review, 2 commits (1 unsigned)                   read││5555555. It is a fast-forward of main and touches     │
 │hosts                                                                             ││authority paths (AGENTS.md): read them before it      │
-│  Switch      ┌ push: 2 pull requests, one fresh y ────────────────────────────────────────────────────────────────────────┐forge marks   │
-│forge         │forge.pr  34449d  alpha #4: an agent's change (an agent's, CI success)                                      │reaches main. │
-│ *Open   ◆ alp│  on testhost, class push                                                                                   │              │
-│▸*Open   ◆ alp│  alternative land: Land                                                                                    │              │
-│housekeeping  │  1  git -C ~/src/alpha fetch origin                                                                        │              │
-│  + alpha  1 u│  2  git -C ~/src/alpha push origin 4444444444444444444444444444444444444444:refs/heads/main                │              │
+│  Switch          mac     ~/.workstation activated 1a2b3c, HEAD 4d5e6f        host││lands. Land pushes 5555555 to main; the forge marks   │
+│forge         ┌ push: 2 pull requests, one fresh y ────────────────────────────────────────────────────────────────────────┐reaches main. │
+│ *Open   ◆ alp│forge.pr  34449d  alpha #4: an agent's change (an agent's, CI success)                                      │              │
+│▸*Open   ◆ alp│  on testhost, class push                                                                                   │              │
+│housekeeping  │  alternative land: Land                                                                                    │              │
+│  + alpha  1 u│  1  git -C ~/src/alpha fetch origin                                                                        │              │
+│              │  2  git -C ~/src/alpha push origin 4444444444444444444444444444444444444444:refs/heads/main                │              │
 │              │  the forge marks the pull request merged when its commit reaches the base branch                           │              │
 │              │forge.pr  1037d0  alpha #5: an agent's change (an agent's, CI success)                                      │              │
 │              │  on testhost, class push                                                                                   │              │
@@ -19,12 +20,11 @@ grove · testhost · 5 need you · 1 housekeeping (1 hidden) · read 0s ago · f
 │              │  2  git -C ~/src/alpha push origin 5555555555555555555555555555555555555555:refs/heads/main                │              │
 │              │  the forge marks the pull request merged when its commit reaches the base branch                           │              │
 │              │                                                                                                            │              │
-│              │land 2 pull requests on testhost (push): git -C ~/src/alpha fetch origin; git -C ~/src/alpha push origin    │              │
-│              │4444444444444444444444444444444444444444:refs/heads/main; git -C ~/src/alpha fetch origin; git -C           │              │
-│              │~/src/alpha push origin 5555555555555555555555555555555555555555:refs/heads/main?                           │              │
+│              │land 2 pull requests on testhost (push): git -C ~/src/alpha fetch origin; git -C ~/src/alpha push origin 444│              │
+│              │4444444444444444444444444444444444444:refs/heads/main; git -C ~/src/alpha fetch origin; git -C ~/src/alpha p│              │
+│              │ush origin 5555555555555555555555555555555555555555:refs/heads/main?                                        │              │
 │              │                                                                                                            │              │
 │              │y lands them all; any other key cancels                                                                     │              │
-│              │                                                                                                            │              │
 │              └────────────────────────────────────────────────────────────────────────────────────────────────────────────┘              │
 │                                                                                  ││                                                      │
 │                                                                                  ││                                                      │

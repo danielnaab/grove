@@ -1047,7 +1047,10 @@ fn draw_history(frame: &mut Frame, app: &App, look: &Look, area: Rect) {
             a.class.clone().unwrap_or_else(|| "?".into()),
             a.confirmed.clone().unwrap_or_else(|| "?".into()),
             a.outcome(),
-            ctx.map_or_else(|| a.argv.join(" "), |ctx| inbox::shown_step(ctx, &a.step())),
+            ctx.map_or_else(
+                || inbox::plain(&a.argv.join(" ")),
+                |ctx| inbox::shown_step_of(ctx, &a.item, &a.step()),
+            ),
         ]);
     }
     let text = if actions.is_empty() {
@@ -1082,9 +1085,9 @@ fn history_entry(ctx: Option<&Context>, action: &Action) -> (String, String, Str
         Err(_) => format!("✗ {outcome}"),
     };
     let step = ctx.map_or_else(
-        || action.argv.join(" "),
+        || inbox::plain(&action.argv.join(" ")),
         |ctx| {
-            let shown = inbox::shown_step(ctx, &action.step());
+            let shown = inbox::shown_step_of(ctx, &action.item, &action.step());
             shown
                 .split_once(" && ")
                 .filter(|(cd, _)| cd.starts_with("cd "))
@@ -1182,40 +1185,81 @@ fn draw_confirm(frame: &mut Frame, app: &App, look: &Look, item: &Item) {
     lines.push(Line::styled("y runs it; any other key cancels", bold()));
     let lines = fit_confirm(frame, app, lines, 100);
     let title = format!(" {}: needs a fresh y ", item.class.name());
-    overlay(frame, title, look.class(item.class), lines, 100);
+    overlay_rows(frame, title, look.class(item.class), lines, 100);
 }
 
-/// The dialog's lines when they fit the screen. When they do not, as many as fit, then how many are hidden and that
-/// `y` is not offered: never a clipped dialog whose `y` would confirm lines the person did not see. Records the
-/// count in `app.hidden_lines`, which the keys read.
-fn fit_confirm<'a>(frame: &Frame, app: &App, mut lines: Vec<Line<'a>>, max_width: u16) -> Vec<Line<'a>> {
+/// The dialog's lines, wrapped by hand to the dialog's width so each is exactly one row, when they fit the screen.
+/// When they do not, as many rows as fit, then how many are hidden and that `y` is not offered: never a clipped
+/// dialog whose `y` would confirm lines the person did not see. Records the count in `app.hidden_lines`, which the
+/// keys read. The result is drawn without wrapping (`overlay_rows`), so what is counted is what is drawn.
+fn fit_confirm(frame: &Frame, app: &App, lines: Vec<Line<'static>>, max_width: u16) -> Vec<Line<'static>> {
     let screen = frame.area();
     let available = usize::from(screen.height.saturating_sub(2));
-    let rows = |lines: &[Line]| rows_of(lines, screen.width, max_width);
-    if rows(&lines) <= available {
+    let mut rows = hard_wrap(lines, inner_width(screen.width, max_width));
+    if rows.len() <= available {
         app.hidden_lines.set(0);
-        return lines;
+        return rows;
     }
-    let total = lines.len();
     let note = |hidden: usize| {
         Line::styled(
             format!("{hidden} lines hidden: the screen is too small to show every step, so y is not offered"),
             bold(),
         )
     };
-    let mut kept = total;
-    while kept > 0 {
-        kept -= 1;
-        let mut shown: Vec<Line> = lines[..kept].to_vec();
-        shown.push(note(total - kept));
-        if rows(&shown) <= available {
+    let total = rows.len();
+    // The note itself may wrap: keep as many rows as leave room for it.
+    let mut kept = available.saturating_sub(1);
+    loop {
+        let note_rows = hard_wrap(vec![note(total - kept)], inner_width(screen.width, max_width));
+        if kept + note_rows.len() <= available || kept == 0 {
+            rows.truncate(kept);
+            rows.extend(note_rows);
+            rows.truncate(available.max(1));
             break;
         }
+        kept -= 1;
     }
-    lines.truncate(kept);
-    lines.push(note(total - kept));
     app.hidden_lines.set(total - kept);
-    lines
+    rows
+}
+
+/// The columns inside an overlay on a screen `screen_width` wide (its border taken off).
+fn inner_width(screen_width: u16, max_width: u16) -> usize {
+    let width = screen_width
+        .saturating_sub(4)
+        .min(max_width)
+        .max(10)
+        .min(screen_width);
+    usize::from(width.saturating_sub(2).max(1))
+}
+
+/// Each line cut into rows of at most `inner` columns, character by character, keeping each span's style.
+fn hard_wrap(lines: Vec<Line<'static>>, inner: usize) -> Vec<Line<'static>> {
+    let mut rows = Vec::new();
+    for line in lines {
+        let mut row: Vec<Span<'static>> = Vec::new();
+        let mut used = 0;
+        for span in line.spans {
+            let mut text = String::new();
+            for c in span.content.chars() {
+                let width = Span::raw(c.to_string()).width();
+                if used + width > inner && used > 0 {
+                    if !text.is_empty() {
+                        row.push(Span::styled(std::mem::take(&mut text), span.style));
+                    }
+                    rows.push(Line::from(std::mem::take(&mut row)).style(line.style));
+                    used = 0;
+                }
+                text.push(c);
+                used += width;
+            }
+            if !text.is_empty() {
+                row.push(Span::styled(text, span.style));
+            }
+        }
+        rows.push(Line::from(row).style(line.style));
+    }
+    rows
 }
 
 /// The rows `lines` take in an overlay on a screen `screen_width` wide, wrapped as `overlay` wraps them.
@@ -1305,7 +1349,7 @@ fn draw_confirm_many(frame: &mut Frame, app: &App, look: &Look, items: &[Item]) 
     let lines = fit_confirm(frame, app, lines, 110);
     let class = items.iter().map(|i| i.class).max().unwrap_or(Class::Push);
     let title = format!(" {}: {} pull requests, one fresh y ", class.name(), items.len());
-    overlay(frame, title, look.class(class), lines, 110);
+    overlay_rows(frame, title, look.class(class), lines, 110);
 }
 
 fn draw_help(frame: &mut Frame) {
@@ -1315,6 +1359,31 @@ fn draw_help(frame: &mut Frame) {
 
 /// A bordered box over the middle of the screen, as tall as its wrapped text (and no taller than the screen); its
 /// border and title in `border` (a confirm dialog's class).
+/// An overlay of rows already cut to its width (`fit_confirm`): one row per line, drawn without wrapping.
+fn overlay_rows(frame: &mut Frame, title: String, border: Style, rows: Vec<Line>, max_width: u16) {
+    let screen = frame.area();
+    let width = screen
+        .width
+        .saturating_sub(4)
+        .min(max_width)
+        .max(10)
+        .min(screen.width);
+    let height = u16::try_from(rows.len() + 2)
+        .unwrap_or(u16::MAX)
+        .min(screen.height);
+    let area = Rect {
+        x: screen.x + (screen.width.saturating_sub(width)) / 2,
+        y: screen.y + (screen.height.saturating_sub(height)) / 2,
+        width,
+        height,
+    };
+    frame.render_widget(Clear, area);
+    frame.render_widget(
+        Paragraph::new(rows).block(Block::bordered().border_style(border).title(title)),
+        area,
+    );
+}
+
 fn overlay(frame: &mut Frame, title: String, border: Style, lines: Vec<Line>, max_width: u16) {
     let screen = frame.area();
     let width = screen.width.saturating_sub(4).min(max_width).max(10);

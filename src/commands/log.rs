@@ -80,7 +80,7 @@ fn print_human(ctx: &Context, actions: &[Action], skipped: usize) {
                 a.class.clone().unwrap_or_else(|| "?".into()),
                 a.confirmed.clone().unwrap_or_else(|| "?".into()),
                 a.outcome(),
-                crate::inbox::shown_step(ctx, &a.step()),
+                crate::inbox::shown_step_of(ctx, &a.item, &a.step()),
             ]);
         }
         crate::out!("{}", table.render(""));

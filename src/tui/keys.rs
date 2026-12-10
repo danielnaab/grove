@@ -382,17 +382,17 @@ fn copy(app: &mut App) -> Option<Intent> {
         app.message = Some(format!("{} {}: no steps to copy", item.kind, item.short));
         return None;
     }
-    Some(Intent::Copy(shell_line(ctx, &item.next)))
+    Some(Intent::Copy(shell_line(ctx, &item.id, &item.next)))
 }
 
 /// Steps as one line for a shell: each as `grove show` prints it, joined by `&&`, with a manual step as a comment
 /// at the end (it is for a person to do, not to paste).
-pub fn shell_line(ctx: &crate::context::Context, steps: &[Step]) -> String {
+pub fn shell_line(ctx: &crate::context::Context, id: &str, steps: &[Step]) -> String {
     let mut runs = Vec::new();
     let mut manual = Vec::new();
     for step in steps {
         match step {
-            Step::Run { .. } => runs.push(crate::inbox::shown_step(ctx, step)),
+            Step::Run { .. } => runs.push(crate::inbox::shown_step_of(ctx, id, step)),
             Step::Manual { manual: text } => manual.push(text.clone()),
         }
     }

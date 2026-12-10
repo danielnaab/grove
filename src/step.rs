@@ -98,6 +98,26 @@ impl Step {
             .collect()
     }
 
+    /// The step as an ask shows it (`quote_literal`): `cd CWD && ARGV`, the cwd absolute and every word literal,
+    /// anything outside printable ASCII escaped. A manual step is its text, escaped.
+    pub fn literal(&self) -> String {
+        self.literal_lines().join(" && ")
+    }
+
+    /// `literal` as lines: `cd CWD`, then the argv.
+    pub fn literal_lines(&self) -> Vec<String> {
+        match self {
+            Step::Manual { manual } => vec![crate::asks::ascii(manual)],
+            Step::Run { argv, cwd, .. } => vec![
+                format!("cd {}", quote_literal(&cwd.display().to_string())),
+                argv.iter()
+                    .map(|w| quote_literal(w))
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            ],
+        }
+    }
+
     /// The directory to `cd` to first (none when the argv names it after `-C`, or for a manual step), and the
     /// argv's words, quoted for a shell, the `cwd` shown as `tilde` makes it.
     pub fn parts(&self, tilde: impl Fn(&Path) -> String) -> (Option<String>, Vec<String>) {

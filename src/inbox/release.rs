@@ -1,5 +1,7 @@
 //! Items from releases: `release.unreleased` per provider (a repository with a signed `vX.Y.Z` tag) whose
-//! `origin/main` has commits after its latest release, and that no open landing plan names.
+//! `origin/main` has commits after its latest release, and that no open landing plan names. A plan that landed in
+//! full and tagged a newer release at a commit holding `origin/main` ends it too: the tag landed, and the checkout has
+//! not fetched it yet.
 //!
 //! The facts are the release conventions (a `CHANGELOG.md` section per tag, signed `vX.Y.Z` tags, pot's
 //! `release.json`; grove does not call them `release/1`, which is tuteur's `release verify` contract) and the
@@ -81,6 +83,13 @@ fn unreleased(
         .iter()
         .any(|p| !p.complete() && !p.expired(ctx.now) && p.entries.iter().any(|e| e.repo == identity))
     {
+        return Ok(None);
+    }
+
+    // A plan that landed in full tagged a release newer than this checkout's tags: the lander's outcome says the tag
+    // landed, and the checkout has not fetched since. When everything on `origin/main` here is in the tagged commit,
+    // nothing grove can see is unreleased (2026-12-09: grove v0.10.1, tagged hours before a fetch brought it).
+    if landed_since(path, plans, &identity, latest, &main)? {
         return Ok(None);
     }
 
@@ -166,6 +175,34 @@ fn unreleased(
         signer: None,
         ends_when: "a landing plan for it exists, or its release tag lands",
     }))
+}
+
+/// Whether a landing plan that landed in full (its outcome) tagged this repository at a version above its latest
+/// local release, at a commit this checkout has that holds `main`. A tagged commit git does not have says nothing.
+fn landed_since(
+    path: &std::path::Path,
+    plans: &[Plan],
+    identity: &str,
+    latest: &crate::estate::Release,
+    main: &str,
+) -> Result<bool> {
+    let latest = pins::version(&latest.tag).unwrap_or_default();
+    for plan in plans.iter().filter(|p| p.complete()) {
+        for (tag, sha) in plan
+            .entries
+            .iter()
+            .filter(|e| e.repo == identity)
+            .filter_map(|e| e.tags.as_ref())
+        {
+            if pins::version(tag).is_some_and(|v| v > latest)
+                && git::has_commit(path, sha)?
+                && git::is_ancestor(path, main, sha)?
+            {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
 }
 
 /// The commits since the latest release, as an alternative: `git log --oneline vX.Y.Z..origin/main` (read).

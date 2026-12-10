@@ -51,6 +51,8 @@ pub struct Entry {
     pub text: String,
     /// A tag entry's `TAG at SHA12`.
     pub tag: Option<String>,
+    /// A tag entry's tag and the full commit it names.
+    pub tags: Option<(String, String)>,
 }
 
 /// The lander's outcome file (`outcome: 1`, asst's `PlanReport`).
@@ -215,6 +217,7 @@ fn entry(value: &toml::Value) -> Entry {
     let short = |sha: &str| sha[..sha.len().min(12)].to_string();
     let kind = s("kind");
     let repo = s("repo");
+    let tags = (kind == "tag").then(|| (s("tag"), s("sha")));
     let (text, tag) = match kind.as_str() {
         "merge" => {
             let pr = value.get("pr").and_then(toml::Value::as_integer).unwrap_or(0);
@@ -246,6 +249,7 @@ fn entry(value: &toml::Value) -> Entry {
         repo,
         text,
         tag,
+        tags,
     }
 }
 

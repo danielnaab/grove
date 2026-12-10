@@ -95,9 +95,10 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         _session = Some(lock);
     }
     let mut watch = Watch {
-        writer: status::Writer::from_env(),
+        writer: status::Writer::from_env(status::WATCH_ID),
         terminal: std::io::IsTerminal::is_terminal(&std::io::stdout()),
         interval,
+        judge: status::Judge::new(interval * KEEP_INTERVALS),
         ..Watch::default()
     };
     children::at_signal(stop_read);
@@ -162,8 +163,8 @@ struct Watch {
     terminal: bool,
     interval: Duration,
     reading: Option<Reading>,
-    /// The state the last complete (not partial) saved inbox gave, blocked or idle, and when that inbox was read.
-    settled: Option<(State, SystemTime)>,
+    /// Turns saved inboxes into states, keeping a complete read's for a partial one while it is young.
+    judge: status::Judge,
     /// The last full read's failure, and when: it stands until an inbox saved after it.
     failure: Option<(SystemTime, String)>,
     /// What the last printed line said, less its age, for output that is not a terminal.
@@ -385,64 +386,18 @@ impl Watch {
         self.judge(&inbox, ctx.now)
     }
 
-    /// The report for a saved inbox (hidden items left out): `grove inbox`'s exit says which tier holds what.
+    /// The report for a saved inbox (hidden items left out): `status::Judge`'s verdict.
     fn judge(&mut self, inbox: &Inbox, now: SystemTime) -> Report {
-        let exit = super::inbox::exit(inbox);
-        let needs_you = inbox.visible_needs_you();
-        let unread = inbox.sources.failed();
-        // Only a complete read settles a state; a partial one is kept from it while it is young enough.
-        let keep_for = self.interval * KEEP_INTERVALS;
-        let (state, what, kept) = match exit {
-            Exit::NeedsYou => (State::Blocked, "needs_you", false),
-            Exit::Partial if needs_you > 0 => (State::Blocked, "partial", false),
-            Exit::Partial => match self.settled {
-                Some((last, at)) if age_at(now, at) < keep_for => (last, "partial", true),
-                _ => (State::Error, "partial", false),
-            },
-            _ => (State::Idle, "clear", false),
-        };
-        if matches!(exit, Exit::NeedsYou | Exit::Ok) {
-            self.settled = Some((state, inbox.observed_at.0));
-        }
-        let mut summary = super::inbox::summary(inbox);
-        if !unread.is_empty() {
-            summary = format!("{summary} · unread: {}", unread.join(", "));
-            match (kept, self.settled) {
-                (true, Some((_, at))) => {
-                    let _ = write!(
-                        summary,
-                        " (kept {} from the complete read {})",
-                        state.name(),
-                        output::age(now, at)
-                    );
-                }
-                (false, Some((_, at))) if state == State::Error => {
-                    let _ = write!(
-                        summary,
-                        " (the last complete read, {}, is too old to keep)",
-                        output::age(now, at)
-                    );
-                }
-                _ if state == State::Error => summary.push_str(" (no complete read yet)"),
-                _ => {}
-            }
-        }
-        let title = match (state, needs_you) {
-            (State::Blocked, 1) => "grove: 1 needs you".to_string(),
-            (State::Blocked, 0) => "grove: something needs you".to_string(),
-            (State::Blocked, n) => format!("grove: {n} need you"),
-            (State::Error, _) => "grove: the inbox is partial".to_string(),
-            _ => "grove: nothing needs you".to_string(),
-        };
+        let v = self.judge.judge(inbox, now);
         Report {
-            kept,
-            needs_you,
+            kept: v.kept,
+            needs_you: v.needs_you,
             housekeeping: inbox.summary.housekeeping,
-            unread,
+            unread: v.unread,
             observed_at: Some(inbox.observed_at.0),
-            title,
-            summary,
-            ..Report::empty(state, what, exit)
+            title: v.title,
+            summary: v.summary,
+            ..Report::empty(v.state, v.inbox, v.exit)
         }
     }
 
@@ -578,11 +533,6 @@ fn unsaved(ctx: &Context, stdout: &str) -> Saved {
             ctx.tilde(&inbox::saved::path(&ctx.state_dir()))
         )),
     }
-}
-
-/// How long before `now` a read at `at` was (zero for one in the future).
-fn age_at(now: SystemTime, at: SystemTime) -> Duration {
-    now.duration_since(at).unwrap_or(Duration::ZERO)
 }
 
 /// grove's error message from a failed `grove inbox --json`: its JSON error on stdout, or else the first line of

@@ -437,7 +437,7 @@ impl Draft {
     }
 }
 
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Summary {
     pub items: usize,
     /// Items with steps that may run on this host.
@@ -542,7 +542,7 @@ pub fn housekeeping<'a>(items: impl IntoIterator<Item = &'a Item>) -> Vec<(House
         .collect()
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Sources {
     pub git: State,
     pub tuteur: State,
@@ -591,7 +591,7 @@ impl Sources {
 }
 
 /// How many of the items are hidden, and how.
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct HiddenCount {
     pub snoozed: usize,
     pub dismissed: usize,
@@ -621,7 +621,7 @@ impl HiddenCount {
 
 /// `Deserialize` reads it back from grove's saved inbox (`saved`), which counts it again after marking what is hidden
 /// now.
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Inbox {
     pub host: String,
     pub observed_at: crate::observe::Time,

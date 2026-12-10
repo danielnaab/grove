@@ -234,10 +234,18 @@ fn runs_in_a_scratch_workspace_under_a_temporary_directory_are_hidden_by_default
     let world = World::estate();
     let stop =
         serde_json::json!({"reason": "grant", "kits": [], "fix": "pot grant agent", "grantedSince": false});
+    // A stop counts only while its checkout is there: this one is in the world's own temporary directory ($TMPDIR).
+    let scratch = world.root.join("tmp/grove-fixture-scratch/nc");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let grove = |args: &[&str]| {
+        let mut cmd = world.grove(args);
+        cmd.env("TMPDIR", world.root.join("tmp"));
+        cmd
+    };
     add_runs(
         &world,
         &[
-            scratch_run("5970", "stopped", "/tmp/grove-fixture-scratch/nc", &stop),
+            scratch_run("5970", "stopped", &scratch.display().to_string(), &stop),
             scratch_run(
                 "6a6b",
                 "review",
@@ -246,7 +254,7 @@ fn runs_in_a_scratch_workspace_under_a_temporary_directory_are_hidden_by_default
             ),
         ],
     );
-    let json = run(world.grove(&["inbox", "--json"])).json();
+    let json = run(grove(&["inbox", "--json"])).json();
     assert!(
         !items(&json)
             .iter()
@@ -255,7 +263,7 @@ fn runs_in_a_scratch_workspace_under_a_temporary_directory_are_hidden_by_default
     );
     assert_eq!(json["hidden"]["scratch"], 2);
 
-    let all = run(world.grove(&["inbox", "--all", "--json"])).json();
+    let all = run(grove(&["inbox", "--all", "--json"])).json();
     let scratch: Vec<&Value> = items(&all)
         .iter()
         .filter(|i| i["title"].as_str().unwrap().starts_with("nc:"))
@@ -265,7 +273,7 @@ fn runs_in_a_scratch_workspace_under_a_temporary_directory_are_hidden_by_default
         assert_eq!(item["hidden"]["how"], "scratch");
         assert_eq!(item["tier"], "needs_you");
     }
-    let out = run(world.grove(&["inbox", "--all"]));
+    let out = run(grove(&["inbox", "--all"]));
     assert!(
         out.stdout
             .contains("hidden: a scratch workspace under a temporary directory, hidden by default"),

@@ -578,9 +578,41 @@ fn an_unreadable_ask_file_is_an_unknown_source_not_an_item() {
 fn filing_an_ask_writes_only_under_the_state_directory() {
     let world = World::build();
     let before = tree(&world.home);
+    let repos = || -> Vec<String> {
+        ["alpha", "beta", "gamma"]
+            .iter()
+            .map(|r| world.src(r))
+            .chain([world.home.join(".workstation")])
+            .map(|c| {
+                let index = world.git(
+                    &c,
+                    &["rev-parse", "--path-format=absolute", "--git-path", "index"],
+                );
+                format!(
+                    "{}{}{:?}",
+                    world.git(&c, &["rev-parse", "HEAD"]),
+                    world.git(&c, &["for-each-ref"]),
+                    std::fs::read(index.trim()).unwrap()
+                )
+            })
+            .collect()
+    };
+    let heads = repos();
     filed(&world, &ask(&world, "release-files"));
-    let out = run(world.grove(&["ask", "list"]));
-    assert_eq!(out.code, 0);
+    for args in [
+        &["ask", "list"][..],
+        &["ask", "list", "--all", "--json"],
+        &["inbox"],
+        &["show", "ask"],
+    ] {
+        let out = run(world.grove(args));
+        assert!(
+            [0, 1, 3, 10].contains(&out.code),
+            "grove {args:?}: {}",
+            out.stderr
+        );
+    }
+    assert_eq!(repos(), heads, "HEAD, refs and the index are unchanged");
     let after = tree(&world.home);
     let state = world.home.join(".local/state");
     let changed: Vec<&String> = after
@@ -592,14 +624,24 @@ fn filing_an_ask_writes_only_under_the_state_directory() {
     assert!(changed.is_empty(), "{changed:#?}");
 }
 
-/// Every file under `dir` with its bytes' length and modification time.
+/// Every file under `dir` but git's (`.git/`), with its bytes' length and modification time.
 fn tree(dir: &Path) -> Vec<String> {
     let mut out = Vec::new();
     let mut stack = vec![dir.to_path_buf()];
     while let Some(path) = stack.pop() {
-        let meta = std::fs::symlink_metadata(&path).unwrap();
+        let Ok(meta) = std::fs::symlink_metadata(&path) else {
+            continue; // removed while we looked
+        };
         if meta.is_dir() {
-            for e in std::fs::read_dir(&path).unwrap() {
+            // git's own files: the fixture's commits may leave git maintenance running in the background, which
+            // takes `objects/maintenance.lock`. HEAD, refs and the index are compared above.
+            if path.file_name().is_some_and(|n| n == ".git") {
+                continue;
+            }
+            let Ok(entries) = std::fs::read_dir(&path) else {
+                continue;
+            };
+            for e in entries {
                 stack.push(e.unwrap().path());
             }
         } else {

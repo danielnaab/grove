@@ -132,7 +132,14 @@ pub fn header(ctx: &Context, item: &Item) -> Vec<String> {
         lines.push(format!("  alternative {key}: {}", item.verb));
     }
     if item.kind == crate::inbox::asks::KIND {
-        lines.extend(crate::inbox::asks::shown(ctx, item));
+        // The title is the agent's: escaped, as every string the ask's lines show.
+        lines[0] = format!(
+            "{}  {}  {}",
+            item.kind,
+            item.short,
+            crate::asks::quoted(&item.title)
+        );
+        lines.extend(crate::inbox::asks::shown(item));
         return lines;
     }
     for (n, step) in item.next.iter().enumerate() {
@@ -166,6 +173,9 @@ fn signer(item: &Item) -> Option<&str> {
 
 /// What a confirm class asks before its fresh `y`: host, class, the steps and what is signed.
 pub fn question(ctx: &Context, item: &Item) -> String {
+    if item.kind == crate::inbox::asks::KIND {
+        return crate::inbox::asks::question(item);
+    }
     let steps: Vec<String> = item
         .next
         .iter()

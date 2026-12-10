@@ -271,14 +271,23 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
             format!("CI failed on {branch}. Open the CI runs to see why.")
         }
         "ask" => {
+            use crate::asks::quoted;
             let ask = fact(facts, "ask");
-            let who = ask
-                .and_then(|a| a["requested_by"]["agent"].as_str())
-                .unwrap_or("an agent");
             let why = ask.and_then(|a| a["why"].as_str()).unwrap_or_default();
+            let from = ask
+                .and_then(|a| a["requested_by"]["agent"].as_str())
+                .map(|a| {
+                    format!(
+                        " It claims to come from agent {}; grove did not check that.",
+                        quoted(a)
+                    )
+                })
+                .unwrap_or_default();
             format!(
-                "{who} asks you to run its steps, in its own words: \"{title}\" Why, as it says: \"{why}\" \
-                 Read every argument; run it only if you agree, or decline it (grove ask rm)."
+                "An agent asks you to run its steps. In its words: title {}, why {}.{from} Read every argument; run \
+                 it only if you agree, or decline it (grove ask rm).",
+                quoted(title),
+                quoted(why)
             )
         }
         _ => format!("{title}."),

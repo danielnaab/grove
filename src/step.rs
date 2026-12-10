@@ -146,6 +146,50 @@ pub fn quote(word: &str) -> String {
     format!("'{}'", word.replace('\'', r"'\''"))
 }
 
+/// A word as an ask's dialog shows it (`docs/reference/cli/ask.md`): plain ASCII and never expanded by a shell. A word
+/// with any character outside printable ASCII is written in `$'…'` form with each such character escaped
+/// (`\u200b`, `\u0430`), so a zero-width or look-alike character cannot pass for nothing or for a Latin letter; a
+/// word with a shell character, `~` included, is single-quoted, so `'~/x'` is the literal word.
+pub fn quote_literal(word: &str) -> String {
+    if !word.chars().all(|c| (' '..='~').contains(&c)) {
+        return escaped_all(word);
+    }
+    let safe = |c: char| c.is_ascii_alphanumeric() || "-_./:@%+=,".contains(c);
+    if !word.is_empty() && word.chars().all(safe) {
+        return word.to_string();
+    }
+    format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// Whether a word holds a character outside printable ASCII (`quote_literal` escapes it).
+pub fn has_non_ascii(word: &str) -> bool {
+    !word.chars().all(|c| (' '..='~').contains(&c))
+}
+
+/// `$'…'` with every character outside printable ASCII escaped.
+fn escaped_all(word: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::from("$'");
+    for c in word.chars() {
+        match c {
+            '\'' => out.push_str("\\'"),
+            '\\' => out.push_str("\\\\"),
+            ' '..='~' => out.push(c),
+            c if c.is_ascii() => {
+                let _ = write!(out, "\\x{:02x}", u32::from(c));
+            }
+            c if u32::from(c) <= 0xffff => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => {
+                let _ = write!(out, "\\U{:08x}", u32::from(c));
+            }
+        }
+    }
+    out.push('\'');
+    out
+}
+
 /// `$'…'`: `\'`, `\\`, `\xNN` for an ASCII control character, `\uNNNN` for any other that hides text.
 fn escaped(word: &str) -> String {
     use std::fmt::Write;
@@ -157,8 +201,11 @@ fn escaped(word: &str) -> String {
             c if c.is_ascii_control() => {
                 let _ = write!(out, "\\x{:02x}", u32::from(c));
             }
-            c if crate::asks::hides_text(c) => {
+            c if crate::asks::hides_text(c) && u32::from(c) <= 0xffff => {
                 let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c if crate::asks::hides_text(c) => {
+                let _ = write!(out, "\\U{:08x}", u32::from(c));
             }
             c => out.push(c),
         }
@@ -189,6 +236,10 @@ mod tests {
         );
         assert_eq!(shown(&odd), r"cd ~/'my dir' && sh -c 'echo it'\''s'");
         assert_eq!(shown(&Step::manual("ask the lead")), "ask the lead");
+        assert_eq!(quote_literal("~/x"), "'~/x'");
+        assert_eq!(quote_literal("a\u{200b}b"), r"$'a\u200bb'");
+        assert_eq!(quote_literal("\u{430}pple"), r"$'\u0430pple'");
+        assert_eq!(quote_literal("plain-word"), "plain-word");
         assert_eq!(quote("a\u{1b}[2J'\\\u{202e}"), r"$'a\x1b[2J\'\\\u202e'");
         let tilde = |p: &Path| p.display().to_string().replace("/home/u", "~");
         assert_eq!(pot.lines(tilde), ["cd ~/src/beta", "pot review a1b2 --fetch"]);

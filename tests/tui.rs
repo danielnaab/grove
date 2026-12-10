@@ -2066,3 +2066,88 @@ fn the_status_follows_the_inbox() {
     );
     assert_eq!(msg, "the inbox could not be read: no config");
 }
+
+/// An ask whose every field holds text that would hide or rewrite the dialog, as a hand-written file could.
+fn hostile_ask(steps: usize, words: usize) -> Item {
+    let mut argv = vec![
+        "/bin/gh".to_string(),
+        "a\u{200b}b\u{1b}[8m".to_string(),
+        "~/x".to_string(),
+    ];
+    argv.extend((0..words).map(|n| format!("word-{n}")));
+    let next = (0..steps)
+        .map(|_| Step::run(argv.clone(), Path::new("/home/u/w\u{2028}"), Class::Push))
+        .collect();
+    let item = item(
+        "ask:testhost:2026-12-01-hostile",
+        "ask",
+        "asks",
+        "Attach\u{1b}[8m files",
+        next,
+    );
+    with_facts(
+        item,
+        &[(
+            "ask",
+            json!({
+                "slug": "hostile", "title": "Attach\u{1b}[8m files", "why": "w\u{202e}hy",
+                "requested_by": { "agent\u{1b}": "claude\u{1b}[2K" },
+                "filed": { "at": "2026-12-01T00:00:00Z\u{1b}[8m", "user": "daniel\u{1b}[2K\rFAKE",
+                           "claudecode": true, "rex_block": false },
+                "ends_when": { "file": "/tmp/x\n  1  in ~/w, class push:\u{1b}[8m" },
+                "expires": "2026-12-02T00:00:00Z\u{1b}",
+                "declared": ["read"],
+            }),
+        )],
+    )
+}
+
+fn hides(text: &str) -> bool {
+    text.chars().any(|c| c.is_control() || !c.is_ascii())
+}
+
+#[test]
+fn an_ask_dialog_escapes_every_string_it_shows() {
+    let item = hostile_ask(1, 0);
+    let ctx = ctx();
+    for line in grove::act::header(&ctx, &item) {
+        assert!(!hides(&line), "{line:?}");
+    }
+    let question = grove::act::question(&ctx, &item);
+    assert!(!hides(&question), "{question:?}");
+    assert!(
+        question.contains("'~/x'"),
+        "a literal ~ stays literal: {question}"
+    );
+    assert!(!hides(&item.sentence), "{:?}", item.sentence);
+}
+
+#[test]
+fn a_confirm_dialog_that_cannot_fit_offers_no_y() {
+    let ctx = ctx();
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx, vec![hostile_ask(5, 30)], sources(), None),
+        ctx: ctx.clone(),
+        actions: Vec::new(),
+    }));
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    let screen = render(&app, 80, 24);
+    assert!(screen.contains("lines hidden"), "{screen}");
+    let ran = press(&mut app, KeyCode::Char('y'));
+    assert!(ran.is_none(), "y ran a dialog it could not show: {ran:?}");
+    assert!(
+        app.message.as_deref().is_some_and(|m| m.contains("hidden")),
+        "{:?}",
+        app.message
+    );
+
+    // On a screen it fits, y runs.
+    assert!(press(&mut app, KeyCode::Enter).is_none());
+    assert!(matches!(app.mode, Mode::Confirm(_)));
+    let screen = render(&app, 240, 400);
+    assert!(!screen.contains("lines hidden"), "{screen}");
+    let ran = press(&mut app, KeyCode::Char('y'));
+    assert!(matches!(ran, Some(Intent::Run { .. })), "{ran:?}");
+}

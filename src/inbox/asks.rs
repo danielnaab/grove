@@ -149,21 +149,25 @@ fn executable(path: &Path) -> bool {
 /// What `grove do` and the dashboard's dialog show of an ask before anything runs: its title and why quoted as
 /// the agent's words, the agent's claim beside what grove observed, and each step's argv one argument per line, as
 /// it will run.
-pub fn shown(ctx: &Context, item: &Item) -> Vec<String> {
+pub fn shown(item: &Item) -> Vec<String> {
+    use crate::asks::{ascii, quoted};
+    use crate::step::{has_non_ascii, quote_literal};
     let Some(ask) = item.facts.get("ask").and_then(|f| f.value.as_ref().ok()) else {
         return Vec::new();
     };
-    let text = |v: &Value| crate::step::quote(v.as_str().unwrap_or_default());
+    // Every string below is the agent's or read from a file: each is shown through `ascii`, `quoted` or
+    // `quote_literal`, never raw, so none can hide or rewrite the lines around it or the question after them.
+    let text = |v: &Value| v.as_str().map_or_else(|| "?".to_string(), ascii);
     let mut lines = vec![
         "  the agent's words, not grove's:".to_string(),
-        format!("    title  {}", text(&ask["title"])),
-        format!("    why    {}", text(&ask["why"])),
+        format!("    title  {}", quoted(ask["title"].as_str().unwrap_or_default())),
+        format!("    why    {}", quoted(ask["why"].as_str().unwrap_or_default())),
     ];
     let claim: Vec<String> = ask["requested_by"]
         .as_object()
         .into_iter()
         .flatten()
-        .map(|(k, v)| format!("{k}={}", text(v)))
+        .map(|(k, v)| format!("{}={}", ascii(k), quoted(v.as_str().unwrap_or_default())))
         .collect();
     lines.push(format!("    requested by (a claim)  {}", claim.join(" ")));
     let filed = &ask["filed"];
@@ -176,21 +180,18 @@ pub fn shown(ctx: &Context, item: &Item) -> Vec<String> {
     };
     lines.push(format!(
         "  grove observed: filed {} by {}, CLAUDECODE {}, REX_BLOCK {}",
-        filed["at"].as_str().unwrap_or("?"),
-        filed["user"].as_str().unwrap_or("?"),
+        text(&filed["at"]),
+        text(&filed["user"]),
         set("claudecode"),
         set("rex_block"),
     ));
     let ends = match serde_json::from_value::<EndsWhen>(ask["ends_when"].clone()) {
         Ok(EndsWhen::Ran(_)) => "when it has run with every step exiting 0".to_string(),
-        Ok(EndsWhen::Item(id)) => format!("when item {id} ends"),
-        Ok(EndsWhen::File(path)) => format!("when {} exists", ctx.tilde(&path)),
+        Ok(EndsWhen::Item(id)) => format!("when item {} ends", ascii(&id)),
+        Ok(EndsWhen::File(path)) => format!("when {} exists", quote_literal(&path.display().to_string())),
         Err(_) => "?".to_string(),
     };
-    lines.push(format!(
-        "  ends {ends}; expires {}",
-        ask["expires"].as_str().unwrap_or("?")
-    ));
+    lines.push(format!("  ends {ends}; expires {}", text(&ask["expires"])));
     let declared = ask["declared"].as_array();
     for (n, step) in item.next.iter().enumerate() {
         let Step::Run { argv, cwd, class } = step else {
@@ -200,17 +201,46 @@ pub fn shown(ctx: &Context, item: &Item) -> Vec<String> {
             .and_then(|d| d.get(n))
             .and_then(Value::as_str)
             .filter(|d| *d != class.name())
-            .map(|d| format!(" (declared {d})"))
+            .map(|d| format!(" (declared {})", ascii(d)))
             .unwrap_or_default();
+        let cwd = cwd.display().to_string();
         lines.push(format!(
             "  {}  in {}, class {}{was}:",
             n + 1,
-            crate::step::quote(&ctx.tilde(cwd)),
+            quote_literal(&cwd),
             class.name()
         ));
+        if has_non_ascii(&cwd) || argv.iter().any(|w| has_non_ascii(w)) {
+            lines.push("     (non-ASCII characters in this step, shown escaped as \\uXXXX)".to_string());
+        }
         for word in argv {
-            lines.push(format!("      {}", crate::step::quote(word)));
+            lines.push(format!("      {}", quote_literal(word)));
         }
     }
     lines
+}
+
+/// The question an ask's `y` answers: host, class, and each step's cwd and argv as `shown` writes them.
+pub fn question(item: &Item) -> String {
+    let steps: Vec<String> = item
+        .next
+        .iter()
+        .filter_map(|step| match step {
+            Step::Run { argv, cwd, .. } => Some(format!(
+                "in {}: {}",
+                crate::step::quote_literal(&cwd.display().to_string()),
+                argv.iter()
+                    .map(|w| crate::step::quote_literal(w))
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            )),
+            Step::Manual { .. } => None,
+        })
+        .collect();
+    format!(
+        "run {} on {}: {}?",
+        item.class.name(),
+        crate::asks::ascii(&item.where_),
+        steps.join("; ")
+    )
 }

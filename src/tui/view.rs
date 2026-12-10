@@ -1180,8 +1180,56 @@ fn draw_confirm(frame: &mut Frame, app: &App, look: &Look, item: &Item) {
     lines.push(Line::from(crate::act::question(ctx, item)));
     lines.push(Line::from(""));
     lines.push(Line::styled("y runs it; any other key cancels", bold()));
+    let lines = fit_confirm(frame, app, lines, 100);
     let title = format!(" {}: needs a fresh y ", item.class.name());
     overlay(frame, title, look.class(item.class), lines, 100);
+}
+
+/// The dialog's lines when they fit the screen. When they do not, as many as fit, then how many are hidden and that
+/// `y` is not offered: never a clipped dialog whose `y` would confirm lines the person did not see. Records the
+/// count in `app.hidden_lines`, which the keys read.
+fn fit_confirm<'a>(frame: &Frame, app: &App, mut lines: Vec<Line<'a>>, max_width: u16) -> Vec<Line<'a>> {
+    let screen = frame.area();
+    let available = usize::from(screen.height.saturating_sub(2));
+    let rows = |lines: &[Line]| rows_of(lines, screen.width, max_width);
+    if rows(&lines) <= available {
+        app.hidden_lines.set(0);
+        return lines;
+    }
+    let total = lines.len();
+    let note = |hidden: usize| {
+        Line::styled(
+            format!("{hidden} lines hidden: the screen is too small to show every step, so y is not offered"),
+            bold(),
+        )
+    };
+    let mut kept = total;
+    while kept > 0 {
+        kept -= 1;
+        let mut shown: Vec<Line> = lines[..kept].to_vec();
+        shown.push(note(total - kept));
+        if rows(&shown) <= available {
+            break;
+        }
+    }
+    lines.truncate(kept);
+    lines.push(note(total - kept));
+    app.hidden_lines.set(total - kept);
+    lines
+}
+
+/// The rows `lines` take in an overlay on a screen `screen_width` wide, wrapped as `overlay` wraps them.
+fn rows_of(lines: &[Line], screen_width: u16, max_width: u16) -> usize {
+    let width = screen_width.saturating_sub(4).min(max_width).max(10);
+    let inner = usize::from(width.saturating_sub(2).max(1));
+    lines
+        .iter()
+        .map(|l| {
+            let width = l.width().max(1);
+            // Word wrapping can take a row more than the characters alone.
+            width.div_ceil(inner) + usize::from(width > inner)
+        })
+        .sum()
 }
 
 /// The item's menu (`.`): what Enter does, then its alternatives, each with its verb, class and command. Choosing
@@ -1254,6 +1302,7 @@ fn draw_confirm_many(frame: &mut Frame, app: &App, look: &Look, items: &[Item]) 
     lines.push(Line::from(crate::act::question_many(ctx, &refs)));
     lines.push(Line::from(""));
     lines.push(Line::styled(many_answer(items), bold()));
+    let lines = fit_confirm(frame, app, lines, 110);
     let class = items.iter().map(|i| i.class).max().unwrap_or(Class::Push);
     let title = format!(" {}: {} pull requests, one fresh y ", class.name(), items.len());
     overlay(frame, title, look.class(class), lines, 110);
@@ -1269,15 +1318,7 @@ fn draw_help(frame: &mut Frame) {
 fn overlay(frame: &mut Frame, title: String, border: Style, lines: Vec<Line>, max_width: u16) {
     let screen = frame.area();
     let width = screen.width.saturating_sub(4).min(max_width).max(10);
-    let inner = usize::from(width.saturating_sub(2).max(1));
-    let rows: usize = lines
-        .iter()
-        .map(|l| {
-            let width = l.width().max(1);
-            // Word wrapping can take a row more than the characters alone.
-            width.div_ceil(inner) + usize::from(width > inner)
-        })
-        .sum();
+    let rows = rows_of(&lines, screen.width, max_width);
     let height = u16::try_from(rows + 2).unwrap_or(u16::MAX).min(screen.height);
     let area = Rect {
         x: screen.x + (screen.width.saturating_sub(width)) / 2,

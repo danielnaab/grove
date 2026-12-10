@@ -3,6 +3,7 @@ status: draft
 sources:
   - "Daniel's steps through grove, §3 Asks (docs/concepts/reserved-steps.md, grove #45, 6b29b5b); Decisions 8-11 accepted as recommended by Daniel, 2026-12-09"
   - "Untrusted ask files are refused: Daniel, 2026-12-10, on grove #51 (reserved-steps.md §3.2)"
+  - "The independent review of grove #51, 2026-12-10: escaping, sizes, times on read (reserved-steps.md §3.2)"
   - AGENTS.md, Hard rules ("A person starts every action", "No stored secrets", "grove runs on the host, never inside a pot run")
   - tests/fixtures/README.md (the world these transcripts run in)
 ---
@@ -67,7 +68,14 @@ grove's own contract; its schema is [`contracts/grove-ask-1.schema.json`](../../
   control character or a bidi control is shown in `$'…'` form, escaped. A program that is not on `PATH` makes the
   item not run here, as does a `cwd` that is gone or in a production repository.
 - **The agent's words.** The title, why and `requested_by` are quoted as the agent's, beside what grove observed
-  when it was filed.
+  when it was filed. Nothing an agent wrote or a file holds is shown raw: text is plain ASCII with every other
+  character as `\u{HEX}`, in quotes the agent cannot close; an argv word or cwd with anything outside printable
+  ASCII is shown in `$'…'` form with those characters escaped (`$'a\u200bb'`), and the step is flagged; a word
+  starting with `~` is quoted (`'~/x'`), since grove never expands it. The dashboard's dialog never clips: when it
+  cannot show every line it says how many are hidden and offers no `y`.
+- **Sizes.** At most 64 argv words per step of at most 1024 bytes each, a `cwd` or `ends_when.file` of at most 4096
+  bytes, `ends_when.item` of at most 512, and `requested_by` of at most 8 keys (32 characters) with values of at
+  most 200. Title, why, `requested_by` and `ends_when` reject control, bidi and invisible characters.
 - **Changed after it was shown.** The item's `rev` covers the steps, `ends_when` and host (not the title or why).
   `grove do ID --rev REV` and the dashboard refuse an ask whose rev changed; before each step, `grove do` reads the
   ask's file again and runs nothing more when it changed, was closed or expired.
@@ -80,11 +88,11 @@ grove's own contract; its schema is [`contracts/grove-ask-1.schema.json`](../../
 - **Untrusted files are refused** (Daniel, 2026-12-10). An ask file not owned by you, group- or world-writable, or a
   symbolic link, is refused, and so is every ask when `asks/` itself is not yours or is group- or world-writable
   (`grove ask add` then fails and names the `chmod` that fixes it). Every read also re-applies the add-time checks
-  above (the slug, the fields, secrets, a production `cwd`, 5 steps, `expires` within 7 days of filing, 10 open asks:
-  the oldest ten are kept). A refused file is never offered, run or closed: `grove ask list` (`refused` in JSON: `file`
+  above (the slug, the fields, secrets, a production `cwd`, the sizes, 5 steps, `filed.at` not in the future,
+  `expires` within 7 days of filing and of now, 10 open asks: the oldest ten are kept). A refused file is never offered, run or closed: `grove ask list` (`refused` in JSON: `file`
   and `why`) and the inbox's `asks` source show its path and the reason, never what it holds (exit 3).
-- **Not from a pot run.** With `POT_POLICY` set, `grove ask add` refuses (exit 1): an ask is a command you run as
-  yourself, outside the sandbox.
+- **Not from a pot run.** With `POT_POLICY` set, `grove ask add` and `grove ask rm` refuse (exit 1): an ask is a
+  command you run as yourself, outside the sandbox.
 
 Exit codes: **0** ok; **1** rejected or refused (nothing filed), or no such ask; **3** `grove ask list` refused a
 file.
@@ -117,7 +125,7 @@ Inside a pot run, nothing is filed:
 ```console
 $ POT_POLICY=/etc/pot/policy.json grove ask add release-files.json
 ? 1
-grove: grove is inside a pot run (POT_POLICY is set): grove ask add files nothing there; an ask is a command you run as yourself, outside the sandbox
+grove: grove is inside a pot run (POT_POLICY is set): grove ask add changes no ask there; an ask is a command you run as yourself, outside the sandbox
   try: ask the lead on the host to file it, if it agrees
 
 ```
@@ -127,7 +135,7 @@ What `grove ask add` rejects names the field, and nothing is filed:
 ```console
 $ grove ask add bidi-title.json
 ? 1
-grove: ask rejected: title has a control character or a bidi override: one plain line
+grove: ask rejected: title has a control, bidi or invisible character: one plain line
   try: grove ask add --help
 
 $ grove ask add six-steps.json

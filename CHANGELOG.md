@@ -50,7 +50,12 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   - grove refuses untrusted ask files (Daniel, 2026-12-10): an ask file, or the `asks/` directory, not owned by the
     running user or group- or world-writable is never offered, and every read re-applies the add-time checks
     (slug, fields, secrets, production `cwd`, limits). `grove ask list` and the inbox's `asks` source show a refused
-    file with its path and the reason, never its contents.
+    file with its path and the reason, never its contents;
+  - nothing an agent wrote reaches a dialog raw: text is shown as ASCII with `\u{HEX}` escapes, argv and cwd with
+    anything outside printable ASCII in `$'…'` form and the step flagged, a literal `~` quoted; size limits (64 argv
+    words of 1024 bytes, 8 `requested_by` keys) and the dashboard's confirm dialog offers no `y` when it cannot show
+    every line; on read, `filed.at` may not be in the future and `expires` must be within 7 days of now; `grove ask
+    rm` refuses inside a pot run (review of #51).
 - Shown commands write a word holding a control character or a bidi control in `$'…'` form, escaped, for every
   item.
 

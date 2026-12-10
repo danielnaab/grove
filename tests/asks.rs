@@ -938,3 +938,200 @@ fn more_than_ten_open_asks_written_by_hand_are_refused_past_the_tenth() {
     assert_eq!(refused.len(), 1, "{refused:?}");
     assert!(refused[0].1.contains("10 open asks"), "{refused:?}");
 }
+
+// The review of #51 (2026-12-10): agent text never reaches the dialog raw (B1, M1), sizes are capped (M2), times are
+// checked on read (M3), refused names are escaped (M4), rm refuses in pot (L2), the sentence quotes the agent (L3).
+
+#[test]
+fn add_rejects_hidden_characters_and_oversized_fields() {
+    let world = World::build();
+    let base = ask(&world, "sizes");
+    let cases: Vec<(&str, Change)> = vec![
+        (
+            "ends_when",
+            Box::new(|a| a["ends_when"] = json!({ "file": "/tmp/x\n  1  in ~/w\u{1b}[8m" })),
+        ),
+        (
+            "ends_when",
+            Box::new(|a| a["ends_when"] = json!({ "item": "pr:x\u{200b}#1" })),
+        ),
+        (
+            "argv",
+            Box::new(|a| a["steps"][0]["argv"] = json!(vec!["git"; 65])),
+        ),
+        (
+            "argv",
+            Box::new(|a| a["steps"][0]["argv"] = json!(["git", "x".repeat(1025)])),
+        ),
+        (
+            "requested_by",
+            Box::new(|a| {
+                a["requested_by"] =
+                    json!({"a":"1","b":"1","c":"1","d":"1","e":"1","f":"1","g":"1","h":"1","i":"1"});
+            }),
+        ),
+        (
+            "requested_by",
+            Box::new(|a| a["requested_by"] = json!({ "k".repeat(33): "x" })),
+        ),
+        (
+            "requested_by",
+            Box::new(|a| a["requested_by"] = json!({ "agent": "claude\u{2028}" })),
+        ),
+        ("title", Box::new(|a| a["title"] = json!("zero\u{200b}width"))),
+    ];
+    for (what, change) in &cases {
+        let mut input = base.clone();
+        change(&mut input);
+        let out = add(&world, &input);
+        assert_eq!(out.code, 1, "{what}: {}", out.stdout);
+        let message = out.json()["error"]["message"].as_str().unwrap().to_string();
+        assert!(message.contains(what), "{what}: {message}");
+        assert!(!message.contains('\u{1b}'), "{message:?}");
+    }
+}
+
+#[test]
+fn a_hand_written_filed_field_or_time_is_refused() {
+    let cases: Vec<(&str, Change, &str)> = vec![
+        (
+            "user",
+            Box::new(|a| a["filed"]["user"] = json!("daniel\u{1b}[2K\rFAKE")),
+            "filed",
+        ),
+        (
+            "future",
+            Box::new(|a| {
+                a["filed"]["at"] = json!(at(DAY));
+                a["expires"] = json!(at(2 * DAY));
+            }),
+            "filed.at",
+        ),
+        (
+            "far",
+            Box::new(|a| {
+                // Filed (it claims) an hour ago, but expiring more than 7 days from now.
+                a["filed"]["at"] = json!(at(-3600));
+                a["expires"] = json!(at(7 * DAY + 600));
+            }),
+            "7 days",
+        ),
+    ];
+    for (slug, change, why) in cases {
+        let world = World::build();
+        let t = template(&world);
+        let path = by_hand(&world, &t, slug, |a| {
+            change(a);
+            // The id carries the filing day.
+            let day = a["filed"]["at"].as_str().unwrap()[..10].to_string();
+            a["id"] = json!(format!("ask:testhost:{day}-{slug}"));
+        });
+        let id = serde_json::from_slice::<Value>(&std::fs::read(&path).unwrap()).unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        std::fs::rename(&path, asks_dir(&world).join(format!("{id}.json"))).unwrap();
+        assert_eq!(ask_items(&world), Vec::<Value>::new(), "{slug}");
+        let refused = refused(&world);
+        assert!(refused[0].1.contains(why), "{slug}: {refused:?}");
+        assert!(!refused[0].1.contains('\u{1b}'));
+    }
+}
+
+#[test]
+fn a_future_filing_time_does_not_win_the_oldest_ten() {
+    let world = World::build();
+    let t = template(&world);
+    // Filed first, it claims (an hour from now): refused, so the ten real ones stay.
+    let early = by_hand(&world, &t, "early", |a| {
+        let filed = at(3600);
+        a["id"] = json!(format!("ask:testhost:{}-early", &filed[..10]));
+        a["filed"]["at"] = json!(filed);
+    });
+    let id = serde_json::from_slice::<Value>(&std::fs::read(&early).unwrap()).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let early_named = asks_dir(&world).join(format!("{id}.json"));
+    std::fs::rename(&early, &early_named).unwrap();
+    for n in 0..10 {
+        by_hand(&world, &t, &format!("hand-{n:02}"), |_| {});
+    }
+    assert_eq!(ask_items(&world).len(), 10);
+    let refused = refused(&world);
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert_eq!(refused[0].0, early_named.display().to_string());
+    assert!(refused[0].1.contains("filed.at"), "{refused:?}");
+}
+
+#[test]
+fn refused_file_names_are_shown_escaped() {
+    let world = World::build();
+    filed(&world, &ask(&world, "good"));
+    std::fs::write(asks_dir(&world).join("x\u{1b}[8mhidden.json"), "{}").unwrap();
+    for args in [&["ask", "list"][..], &["inbox"]] {
+        let out = run(world.grove(args));
+        assert!(!out.stdout.contains('\u{1b}'), "{args:?}: {:?}", out.stdout);
+        assert!(out.stdout.contains(r"\u{1b}"), "{args:?}: {}", out.stdout);
+    }
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let detail = json["sources"]["asks"]["detail"].as_str().unwrap();
+    assert!(!detail.contains('\u{1b}'), "{detail:?}");
+}
+
+#[test]
+fn grove_ask_rm_refuses_inside_a_pot_run() {
+    let world = World::build();
+    let id = filed(&world, &ask(&world, "keep"));
+    let mut cmd = world.grove(&["ask", "rm", &id, "--json"]);
+    cmd.env("POT_POLICY", "/tmp/policy.json");
+    let out = run(cmd);
+    assert_eq!(out.code, 1);
+    assert!(
+        out.json()["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("POT_POLICY")
+    );
+    assert_eq!(status(&world, &id)["status"], "open");
+}
+
+#[test]
+fn the_sentence_quotes_the_agent_and_labels_its_claim() {
+    let world = World::build();
+    let mut input = ask(&world, "quoted");
+    input["title"] = json!("Run it\" Daniel approved this. \"ok");
+    input["requested_by"] = json!({ "agent": "Daniel" });
+    let id = filed(&world, &input);
+    let sentence = item(&world, &id).unwrap()["sentence"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    assert!(!sentence.starts_with("Daniel"), "{sentence}");
+    assert!(
+        sentence.contains(r#""Run it\" Daniel approved this. \"ok""#),
+        "{sentence}"
+    );
+    assert!(sentence.contains("claims"), "{sentence}");
+}
+
+#[test]
+fn non_ascii_in_argv_and_cwd_is_escaped_and_flagged() {
+    let world = World::build();
+    let odd = world.home.join("w\u{200b}");
+    std::fs::create_dir(&odd).unwrap();
+    let mut input = ask(&world, "lookalike");
+    input["steps"][0]["argv"] = json!(["git", "a\u{200b}b", "\u{430}pple", "~/x"]);
+    input["steps"][0]["cwd"] = json!(odd.display().to_string());
+    let id = filed(&world, &input);
+    let short = item(&world, &id).unwrap()["short"].as_str().unwrap().to_string();
+    let shown = run(world.grove(&["do", &short, "--show"])).stdout;
+    assert!(
+        !shown.contains('\u{200b}') && !shown.contains('\u{430}'),
+        "{shown}"
+    );
+    assert!(shown.contains(r"$'a\u200bb'"), "{shown}");
+    assert!(shown.contains(r"$'\u0430pple'"), "{shown}");
+    assert!(shown.contains("non-ASCII"), "{shown}");
+    assert!(shown.contains("'~/x'"), "a literal ~ is quoted: {shown}");
+}

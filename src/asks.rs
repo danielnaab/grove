@@ -35,6 +35,17 @@ pub const MAX_LIFE: Duration = Duration::from_secs(7 * 86_400);
 /// Closed asks are pruned this long after they closed.
 const KEEP_CLOSED: Duration = Duration::from_secs(14 * 86_400);
 const TITLE_MAX: usize = 120;
+/// Size limits, so an ask's dialog stays one a person can read through (review of #51, M2; §3.2).
+const ARGV_WORDS: usize = 64;
+const WORD_MAX: usize = 1024;
+const PATH_MAX: usize = 4096;
+const ITEM_MAX: usize = 512;
+const CLAIM_KEYS: usize = 8;
+const CLAIM_KEY_MAX: usize = 32;
+const CLAIM_VALUE_MAX: usize = 200;
+const USER_MAX: usize = 64;
+/// How far a filing time may be ahead of this host's clock (another grove's clock, say).
+const SKEW: Duration = Duration::from_secs(300);
 const WHY_MAX: usize = 600;
 /// `grove-ask/1`'s fields: what the agent writes.
 const CONTRACT: [&str; 9] = [
@@ -173,13 +184,55 @@ fn file(dir: &Path, id: &str) -> PathBuf {
     dir.join(format!("{id}.json"))
 }
 
-/// A character that would hide or reorder what a person reads: a control character, or a bidi control.
+/// A character that would hide, reorder or blank out what a person reads: a control character (C0, DEL, C1), a bidi
+/// control, or an invisible or format character (zero-width spaces and joiners, line and paragraph separators,
+/// soft hyphen, word joiners, variation selectors, tags, the byte-order mark, Hangul fillers).
 pub fn hides_text(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
-            '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
+            '\u{00ad}'
+                | '\u{034f}'
+                | '\u{061c}'
+                | '\u{115f}'
+                | '\u{1160}'
+                | '\u{17b4}'
+                | '\u{17b5}'
+                | '\u{180b}'..='\u{180f}'
+                | '\u{200b}'..='\u{200f}'
+                | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{206f}'
+                | '\u{3164}'
+                | '\u{fe00}'..='\u{fe0f}'
+                | '\u{feff}'
+                | '\u{ffa0}'
+                | '\u{fff0}'..='\u{fffb}'
+                | '\u{1d173}'..='\u{1d17a}'
+                | '\u{e0000}'..='\u{e0fff}'
         )
+}
+
+/// `text` for a person, plain ASCII: each character that is not printable ASCII written as `\u{HEX}`, and `\` as
+/// `\\`, so nothing in it can hide, reorder or pass for something else. Every string an ask's dialog shows goes
+/// through this or `step::quote_literal`.
+pub fn ascii(text: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    for c in text.chars() {
+        match c {
+            '\\' => out.push_str("\\\\"),
+            ' '..='~' => out.push(c),
+            c => {
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+            }
+        }
+    }
+    out
+}
+
+/// `text` in double quotes the agent cannot close: `ascii`, with `"` written as `\"`.
+pub fn quoted(text: &str) -> String {
+    format!("\"{}\"", ascii(text).replace('"', "\\\""))
 }
 
 /// Whether the ask is checked as `grove ask add` files it, or as read back from the state directory (where a cwd
@@ -245,7 +298,7 @@ fn fields(
         }
         if text.chars().any(hides_text) {
             return Err(format!(
-                "{name} has a control character or a bidi override: one plain line"
+                "{name} has a control, bidi or invisible character: one plain line"
             ));
         }
         if text.chars().count() > max {
@@ -255,16 +308,26 @@ fn fields(
     };
     let title = line("title", TITLE_MAX)?;
     let why = line("why", WHY_MAX)?;
-    let claim = "requested_by must be an object of one-line strings (the agent's claim)";
+    let claim = format!(
+        "requested_by must be an object of at most {CLAIM_KEYS} plain one-line strings (the agent's claim), keys of \
+         at most {CLAIM_KEY_MAX} characters and values of at most {CLAIM_VALUE_MAX}"
+    );
     let mut requested_by = BTreeMap::new();
-    for (key, value) in object
+    let claims = object
         .get("requested_by")
         .and_then(Value::as_object)
-        .ok_or(claim)?
-    {
-        let text = value.as_str().ok_or(claim)?;
-        if key.chars().chain(text.chars()).any(hides_text) || text.chars().count() > WHY_MAX {
-            return Err(claim.into());
+        .ok_or_else(|| claim.clone())?;
+    if claims.len() > CLAIM_KEYS {
+        return Err(claim);
+    }
+    for (key, value) in claims {
+        let text = value.as_str().ok_or_else(|| claim.clone())?;
+        if key.is_empty()
+            || key.chars().chain(text.chars()).any(hides_text)
+            || key.chars().count() > CLAIM_KEY_MAX
+            || text.chars().count() > CLAIM_VALUE_MAX
+        {
+            return Err(claim);
         }
         requested_by.insert(key.clone(), text.to_string());
     }
@@ -294,14 +357,21 @@ fn fields(
         if argv.is_empty() || argv[0].is_empty() {
             return Err(format!("steps[{n}].argv must be a list of strings, not empty"));
         }
+        if argv.len() > ARGV_WORDS || argv.iter().any(|w| w.len() > WORD_MAX) {
+            return Err(format!(
+                "steps[{n}].argv must hold at most {ARGV_WORDS} words of at most {WORD_MAX} bytes each"
+            ));
+        }
         let cwd = step.get("cwd").and_then(Value::as_str).map(PathBuf::from);
-        let Some(cwd) = cwd.filter(|c| c.is_absolute()) else {
-            return Err(format!("steps[{n}].cwd must be an absolute path"));
+        let Some(cwd) = cwd.filter(|c| c.is_absolute() && c.as_os_str().len() <= PATH_MAX) else {
+            return Err(format!(
+                "steps[{n}].cwd must be an absolute path of at most {PATH_MAX} bytes"
+            ));
         };
         if mode == Mode::Add && !cwd.is_dir() {
             return Err(format!(
                 "steps[{n}].cwd {} is not a directory here",
-                cwd.display()
+                ascii(&cwd.display().to_string())
             ));
         }
         let class = step.get("class").and_then(Value::as_str).unwrap_or_default();
@@ -354,11 +424,24 @@ fn ends_when(value: &Value) -> std::result::Result<EndsWhen, String> {
     let (key, v) = object.iter().next().ok_or_else(problem)?;
     match (key.as_str(), v) {
         ("ran", Value::Bool(true)) => Ok(EndsWhen::Ran(true)),
-        ("item", Value::String(id)) if !id.is_empty() && !id.chars().any(hides_text) => {
+        ("item", Value::String(id))
+            if !id.is_empty() && !id.chars().any(hides_text) && id.len() <= ITEM_MAX =>
+        {
             Ok(EndsWhen::Item(id.clone()))
         }
-        ("file", Value::String(path)) if Path::new(path).is_absolute() => Ok(EndsWhen::File(path.into())),
-        ("file", Value::String(_)) => Err("ends_when.file must be an absolute path".into()),
+        ("item", Value::String(_)) => Err(format!(
+            "ends_when.item must be an item id of at most {ITEM_MAX} bytes, with no control, bidi or invisible \
+             character"
+        )),
+        ("file", Value::String(path))
+            if Path::new(path).is_absolute() && !path.chars().any(hides_text) && path.len() <= PATH_MAX =>
+        {
+            Ok(EndsWhen::File(path.into()))
+        }
+        ("file", Value::String(_)) => Err(format!(
+            "ends_when.file must be an absolute path of at most {PATH_MAX} bytes, with no control, bidi or \
+             invisible character"
+        )),
         _ => Err(problem()),
     }
 }
@@ -423,12 +506,34 @@ pub fn production(setup: &crate::commands::Setup) -> Vec<(String, PathBuf)> {
 
 /// An ask as stored, checked by the rules it was filed under: the file's name is its id, and its id its host, day
 /// and slug.
-fn read_one(path: &Path, host: &str, production: &[(String, PathBuf)]) -> std::result::Result<Ask, String> {
+fn read_one(
+    path: &Path,
+    host: &str,
+    production: &[(String, PathBuf)],
+    now: SystemTime,
+) -> std::result::Result<Ask, String> {
     trusted(path)?;
     let bytes = std::fs::read(path).map_err(|e| format!("cannot read it ({})", e.kind()))?;
     let value: Value = serde_json::from_slice(&bytes).map_err(|_| "not JSON".to_string())?;
     let f = fields(&value, host, production, Mode::Read)?;
     let ask: Ask = serde_json::from_value(value).map_err(|_| "not an ask grove wrote".to_string())?;
+    // What grove adds is checked as strictly as what the agent writes: a hand-written file could hold anything.
+    let user = &ask.filed.user;
+    if user.is_empty() || user.chars().count() > USER_MAX || user.chars().any(hides_text) {
+        return Err(format!(
+            "filed.user is not a plain user name of at most {USER_MAX} characters"
+        ));
+    }
+    if let Some(closed) = &ask.closed {
+        let how_ok = ["ran", "ended", "expired", "withdrawn", "declined"].contains(&closed.how.as_str());
+        let why_ok = closed
+            .why
+            .as_ref()
+            .is_none_or(|w| w.chars().count() <= WHY_MAX && !w.chars().any(hides_text));
+        if !how_ok || !why_ok || output::parse_timestamp(&closed.at).is_none() {
+            return Err("closed is not how grove closes an ask".into());
+        }
+    }
     let stem = path
         .file_name()
         .and_then(|n| n.to_str())
@@ -447,8 +552,14 @@ fn read_one(path: &Path, host: &str, production: &[(String, PathBuf)]) -> std::r
     ) else {
         return Err("its times are not YYYY-MM-DDTHH:MM:SSZ".into());
     };
+    if filed > now + SKEW {
+        return Err("filed.at is in the future".into());
+    }
     if expires > filed + MAX_LIFE {
         return Err("it expires more than 7 days after it was filed".into());
+    }
+    if expires > now + MAX_LIFE {
+        return Err("it expires more than 7 days from now".into());
     }
     Ok(ask)
 }
@@ -484,12 +595,21 @@ pub struct Refused {
 
 impl Refused {
     pub fn display(&self) -> String {
-        format!("refused {}: {}", self.file.display(), self.why)
+        format!(
+            "refused {}: {}",
+            ascii(&self.file.display().to_string()),
+            ascii(&self.why)
+        )
     }
 }
 
 /// The asks in `dir`, and each file grove refuses: every file, when the directory itself is not to be trusted.
-fn read_dir(dir: &Path, host: &str, production: &[(String, PathBuf)]) -> (Vec<Ask>, Vec<Refused>) {
+fn read_dir(
+    dir: &Path,
+    host: &str,
+    production: &[(String, PathBuf)],
+    now: SystemTime,
+) -> (Vec<Ask>, Vec<Refused>) {
     let mut asks = Vec::new();
     let mut problems = Vec::new();
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -509,7 +629,7 @@ fn read_dir(dir: &Path, host: &str, production: &[(String, PathBuf)]) -> (Vec<As
     for path in paths {
         let read = match &untrusted {
             Some(why) => Err(format!("its directory {} is {why}", dir.display())),
-            None => read_one(&path, host, production),
+            None => read_one(&path, host, production, now),
         };
         match read {
             Ok(ask) => asks.push(ask),
@@ -646,7 +766,7 @@ fn settle_locked(
     write: bool,
 ) -> Result<Settled> {
     let state = ctx.state_dir();
-    let (mut asks, mut refused) = read_dir(&dir(&state), &ctx.host, production);
+    let (mut asks, mut refused) = read_dir(&dir(&state), &ctx.host, production, ctx.now);
     // At most 10 open asks on every read, as when they are filed: the oldest ten are kept.
     asks.sort_by(|a, b| (&a.filed.at, &a.id).cmp(&(&b.filed.at, &b.id)));
     for ask in asks.split_off(asks.len().min(MAX_OPEN)) {
@@ -673,7 +793,7 @@ fn settle_locked(
         }
     }
     if write {
-        let (closed, _) = read_dir(&closed_dir(&state), &ctx.host, &[]);
+        let (closed, _) = read_dir(&closed_dir(&state), &ctx.host, &[], ctx.now);
         for ask in closed {
             let at = ask.closed.as_ref().and_then(|c| output::parse_timestamp(&c.at));
             if at.is_some_and(|at| at + KEEP_CLOSED < ctx.now) {
@@ -686,7 +806,7 @@ fn settle_locked(
 
 /// The closed asks, newest first.
 pub fn closed(ctx: &Context) -> (Vec<Ask>, Vec<Refused>) {
-    let (mut asks, refused) = read_dir(&closed_dir(&ctx.state_dir()), &ctx.host, &[]);
+    let (mut asks, refused) = read_dir(&closed_dir(&ctx.state_dir()), &ctx.host, &[], ctx.now);
     asks.sort_by(|a, b| {
         let at = |x: &Ask| x.closed.as_ref().map(|c| c.at.clone()).unwrap_or_default();
         at(b).cmp(&at(a))
@@ -705,8 +825,8 @@ pub struct Added {
 pub fn refuse_in_pot(what: &str) -> Result<()> {
     if std::env::var_os("POT_POLICY").is_some() {
         return Err(Error::new(format!(
-            "grove is inside a pot run (POT_POLICY is set): {what} files nothing there; an ask is a command you run as \
-             yourself, outside the sandbox"
+            "grove is inside a pot run (POT_POLICY is set): {what} changes no ask there; an ask is a command you run \
+             as yourself, outside the sandbox"
         ))
         .try_("ask the lead on the host to file it, if it agrees"));
     }
@@ -803,6 +923,7 @@ pub fn remove(
     handle: &str,
     why: Option<&str>,
 ) -> Result<Ask> {
+    refuse_in_pot("grove ask rm")?;
     if let Some(why) = why
         && (why.chars().any(hides_text) || why.chars().count() > WHY_MAX)
     {
@@ -813,12 +934,7 @@ pub fn remove(
     }
     let state = ctx.state_dir();
     let _lock = lock(&state)?;
-    let settled = settle_locked(
-        ctx,
-        production,
-        &|_| None,
-        std::env::var_os("POT_POLICY").is_none(),
-    )?;
+    let settled = settle_locked(ctx, production, &|_| None, true)?;
     let ask = find(ctx, handle, &settled.open)?;
     if ask.closed.is_some() {
         return Err(
@@ -854,7 +970,7 @@ pub fn still_shown(
     let asks = dir(&ctx.state_dir());
     trusted(&asks).map_err(|why| format!("{id}: its directory {} is {why}", asks.display()))?;
     let path = file(&asks, id);
-    let ask = read_one(&path, &ctx.host, production)
+    let ask = read_one(&path, &ctx.host, production, SystemTime::now())
         .map_err(|why| format!("{id} is no longer open as shown: {why}"))?;
     if ask.rev() != rev {
         return Err(format!(

@@ -45,7 +45,16 @@ pub fn handle(app: &mut App, key: KeyEvent) -> Option<Intent> {
     match std::mem::replace(&mut app.mode, Mode::List) {
         Mode::List => list(app, key),
         Mode::Confirm(item) => {
-            // Only a fresh `y` runs; any other key declines.
+            // Only a fresh `y` runs; any other key declines. A dialog that could not show every line offers no `y`.
+            let hidden = app.hidden_lines.replace(0);
+            if hidden > 0 {
+                app.message = Some(format!(
+                    "not run: {hidden} lines of the dialog were hidden; make the terminal larger, or run grove do {} \
+                     in a terminal",
+                    item.short
+                ));
+                return None;
+            }
             if key.code == KeyCode::Char('y') && key.modifiers.difference(KeyModifiers::SHIFT).is_empty() {
                 Some(Intent::Run {
                     item,
@@ -58,6 +67,13 @@ pub fn handle(app: &mut App, key: KeyEvent) -> Option<Intent> {
         }
         Mode::Menu { item, cursor } => menu(app, *item, cursor, key),
         Mode::ConfirmMany(items) => {
+            let hidden = app.hidden_lines.replace(0);
+            if hidden > 0 {
+                app.message = Some(format!(
+                    "not run: {hidden} lines of the dialog were hidden; make the terminal larger"
+                ));
+                return None;
+            }
             if key.code == KeyCode::Char('y') && key.modifiers.difference(KeyModifiers::SHIFT).is_empty() {
                 app.marked.clear();
                 Some(Intent::RunMany { items })

@@ -26,6 +26,8 @@ not installed. That is why pins and runs show as `?`.
 - [`grove do`](do.md): run an item's steps as you, confirmed by class (the only command that changes anything)
 - [`grove snooze`, `grove dismiss`, `grove unhide`](snooze.md): hide an item until a time or until it changes
 - [`grove log`](log.md): what `grove do` ran
+- [`grove inbox`'s runner grants](runner.md): a pot runner's stops, from the status its host publishes (runs in a
+  world of its own)
 - [`grove forge`](forge.md): pull requests, review requests and CI from the forges, read only (runs against
   fake forges on `127.0.0.1`)
 - [`grove watch`](watch.md): the inbox as the terminal's program status (OSC 7501), for a background Rex pane

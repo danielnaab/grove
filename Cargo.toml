@@ -34,6 +34,9 @@ crossterm = { version = "0.29", optional = true }
 [features]
 default = ["tui"]
 tui = ["dep:ratatui", "dep:crossterm"]
+# Tests only: GROVE_TEST_RUNNER_OWNER names the uid a pot runner's status file must be owned by, in place of root,
+# since a test cannot make a root-owned file. Never in a package build (flake.nix turns it on for the test checks).
+test-hooks = []
 
 [dev-dependencies]
 trycmd = "0.15"                                     # Markdown CLI transcripts (docs/reference/cli)

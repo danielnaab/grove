@@ -26,6 +26,7 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `git.worktrees` | git | repository with old worktrees that have items (below) | `git -C MAIN worktree remove PATH` per worktree, as text (manual): removing a checkout is yours |
 | `run.review` | `pot runs --json` (runs/1 or runs/2) | pot run in `review` | `pot review ID --fetch` in its workspace (read) |
 | `run.stopped` | `pot runs --json` (runs/1 or runs/2) | workspace whose newest run is a stop not granted since, in a checkout that is still there | pot's `fix`, when it is `pot grant …` (sign); otherwise its text (manual) |
+| `runner.stopped` | a pot runner's status file, `pot-runner-status/1` (homelab's), from `hosts.HOST.runners` | repository whose runner's newest run is a grant stop not granted since | `pot-runner-grant grant NAME --from CHECKOUT --commit SHA` in `~` (sign); see [runner.md](runner.md) |
 | `pin.behind` | `tuteur status --json` (status/1), `flake.lock` | pin behind its provider's latest release, or off release (as `grove rollout`) | `tuteur upgrade …` or `nix flake update …` (local); a flake input that names its tag is manual |
 | `host.step` | `~/.config/grove/activated/REPO` (this host), host reports (others) | host and config repository whose activated commit is not the repository's `HEAD` here | `hosts.HOST.after` as `sh -c` in the repository (host) |
 | `host.report` | host reports | report not verified, or older than 2 days | on that host, `grove here --report`, signed and copied (manual) |
@@ -430,6 +431,10 @@ $ grove inbox --json
     "forge": {
       "state": "absent",
       "detail": "no [forges] in grove.toml"
+    },
+    "runner": {
+      "state": "absent",
+      "detail": "no runners on testhost in grove.toml"
     }
   }
 }

@@ -4,7 +4,8 @@
 //!   never the working tree. `config check --file PATH` reads a draft and says that grove does not use it.
 //! - Schema `version = 1`: `[discover] scan` / `ignore` (globs, `~` expanded), `[tags] NAME = [ADDRESS, ...]`,
 //!   `[hosts.HOST] production = [ADDRESS, ...]`, `[hosts.HOST.after] ADDRESS = "COMMAND"` (the repositories that
-//!   configure HOST and the command that activates each), `[aliases] ADDRESS = [URL, ...]` (other URLs that name
+//!   configure HOST and the command that activates each), `[hosts.HOST.runners.NAME] status = "PATH"` (a pot
+//!   runner's status file, `pot-runner-status/1`; reserved-steps note §2.4), `[aliases] ADDRESS = [URL, ...]` (other URLs that name
 //!   a repository, such as a mirror), `[release] prepare = [ARGV]` (what prepares a release, with `{repo}`, `{path}`
 //!   and `{version}` filled in; Decision 3 of the inbox note) and `[release] plans = "DIR"` (where landing plans
 //!   live, in a checkout; Decision 5), and `[forges.NAME]` (a forge grove reads, read only: `kind`, `url`, `hosts`,
@@ -122,6 +123,17 @@ pub struct Named {
     pub line: usize,
 }
 
+/// `hosts.HOST.runners.NAME.status = "PATH"`: a pot runner on HOST (its user, NAME) publishes its status there
+/// (`pot-runner-status/1`, homelab's contract).
+#[derive(Debug, Clone)]
+pub struct Runner {
+    pub host: String,
+    pub name: String,
+    /// The status file, as written (`~` not expanded).
+    pub status: String,
+    pub line: usize,
+}
+
 /// `hosts.HOST.after.ADDRESS = "COMMAND"`: ADDRESS configures HOST, and COMMAND activates it there.
 #[derive(Debug, Clone)]
 pub struct After {
@@ -142,6 +154,8 @@ pub struct Config {
     pub production: Vec<Named>,
     /// `hosts.HOST.after`, in file order.
     pub after: Vec<After>,
+    /// `hosts.HOST.runners.NAME`, in file order.
+    pub runners: Vec<Runner>,
     /// `aliases.ADDRESS`: URLs that also name the repository at ADDRESS.
     pub aliases: Vec<Named>,
     /// `release.prepare`: the argv that prepares a release, with placeholders (`PLACEHOLDERS`).
@@ -214,6 +228,7 @@ impl Config {
             tags: Vec::new(),
             production: Vec::new(),
             after: Vec::new(),
+            runners: Vec::new(),
             aliases: Vec::new(),
             prepare: None,
             plans: None,
@@ -233,6 +248,11 @@ impl Config {
     /// `hosts.HOST.after` for `host`: its config repositories and their commands.
     pub fn after_on(&self, host: &str) -> Vec<&After> {
         self.after.iter().filter(|a| a.host == host).collect()
+    }
+
+    /// `hosts.HOST.runners` for `host`.
+    pub fn runners_on(&self, host: &str) -> Vec<&Runner> {
+        self.runners.iter().filter(|r| r.host == host).collect()
     }
 
     /// The production list for `host`, if the config has one.
@@ -505,8 +525,17 @@ impl Schema<'_> {
                     self.after(&host, value);
                     continue;
                 }
+                if key.get_ref() == "runners" {
+                    self.runners(&host, value);
+                    continue;
+                }
                 if key.get_ref() != "production" {
-                    self.unknown(&key.span(), &path, key.get_ref(), &["production", "after"]);
+                    self.unknown(
+                        &key.span(),
+                        &path,
+                        key.get_ref(),
+                        &["production", "after", "runners"],
+                    );
                     continue;
                 }
                 let path = join(&path, "production");
@@ -809,6 +838,65 @@ impl Schema<'_> {
         self.entry(full, json!(text), line);
     }
 
+    /// `hosts.HOST.runners`: a table of `NAME = { status = "PATH" }`. NAME is the runner's user; PATH is absolute or
+    /// starts with `~/`.
+    fn runners(&mut self, host: &str, value: &Spanned<DeValue<'_>>) {
+        let path = format!("hosts.{host}.runners");
+        let Some(table) = self.table(value, &path) else {
+            return;
+        };
+        for (key, value) in in_order(table) {
+            let line = self.line(&key.span());
+            let name = key.get_ref().to_string();
+            let path = join(&path, &name);
+            if !runner_name(&name) {
+                self.problem(
+                    &key.span(),
+                    format!("{path}: a runner's name is its user, [a-z0-9][a-z0-9-]*"),
+                );
+                continue;
+            }
+            let Some(fields) = self.table(value, &path) else {
+                continue;
+            };
+            let mut status = None;
+            let mut said = false;
+            for (key, value) in in_order(fields) {
+                if key.get_ref() != "status" {
+                    self.unknown(&key.span(), &path, key.get_ref(), &["status"]);
+                    continue;
+                }
+                said = true;
+                let full = join(&path, "status");
+                match value.get_ref().as_str() {
+                    Some(file) if file.starts_with('/') || file.starts_with("~/") => {
+                        self.entry(full, json!(file), self.line(&key.span()));
+                        status = Some(file.to_string());
+                    }
+                    _ => self.problem(
+                        &value.span(),
+                        format!("{full} must be a file's path (absolute, or starting with ~/)"),
+                    ),
+                }
+            }
+            let Some(status) = status else {
+                if !said {
+                    self.problems.push((
+                        line,
+                        format!("{path}: status is missing (the runner's status file)"),
+                    ));
+                }
+                continue;
+            };
+            self.config.runners.push(Runner {
+                host: host.to_string(),
+                name,
+                status,
+                line,
+            });
+        }
+    }
+
     /// `hosts.HOST.after`: a table of `ADDRESS = "COMMAND"`.
     fn after(&mut self, host: &str, value: &Spanned<DeValue<'_>>) {
         let path = format!("hosts.{host}.after");
@@ -831,6 +919,16 @@ impl Schema<'_> {
             });
         }
     }
+}
+
+/// A runner's name (its user), and a name `pot-runner-grant grant` takes: `[a-z0-9][a-z0-9-]*`.
+pub fn runner_name(name: &str) -> bool {
+    name.bytes()
+        .next()
+        .is_some_and(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
 }
 
 /// A value for `config check`: a string or a list of strings as written.
@@ -988,6 +1086,47 @@ mod tests {
             err.message,
             "t.toml:3: unknown key sources.timout (did you mean sources.timeout?)"
         );
+    }
+
+    #[test]
+    fn hosts_runners() {
+        let config = check(
+            "version = 1\n[hosts.h.runners.pot-runner]\nstatus = \"/var/lib/pot-runner-status/status.json\"\n\
+             [hosts.m.runners.r2]\nstatus = \"~/s.json\"\n",
+        )
+        .unwrap();
+        let runners = config.runners_on("h");
+        assert_eq!(
+            (
+                runners[0].name.as_str(),
+                runners[0].status.as_str(),
+                runners[0].line
+            ),
+            ("pot-runner", "/var/lib/pot-runner-status/status.json", 2)
+        );
+        assert_eq!(config.runners_on("m")[0].status, "~/s.json");
+        assert!(config.runners_on("x").is_empty());
+        for (toml, message) in [
+            (
+                "[hosts.h.runners.pot-runner]\nstatus = \"status.json\"\n",
+                "t.toml:3: hosts.h.runners.pot-runner.status must be a file's path (absolute, or starting with ~/)",
+            ),
+            (
+                "[hosts.h.runners.pot-runner]\n",
+                "t.toml:2: hosts.h.runners.pot-runner: status is missing (the runner's status file)",
+            ),
+            (
+                "[hosts.h.runners.Pot_Runner]\nstatus = \"/s\"\n",
+                "t.toml:2: hosts.h.runners.Pot_Runner: a runner's name is its user, [a-z0-9][a-z0-9-]*",
+            ),
+            (
+                "[hosts.h.runners.r]\nstatus = \"/s\"\nstate = \"/s\"\n",
+                "t.toml:4: unknown key hosts.h.runners.r.state (did you mean hosts.h.runners.r.status?)",
+            ),
+        ] {
+            let err = check(&format!("version = 1\n{toml}")).unwrap_err();
+            assert_eq!(err.message, message, "{toml}");
+        }
     }
 
     #[test]

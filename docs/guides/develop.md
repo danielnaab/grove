@@ -10,11 +10,15 @@ sources:
 
 ```sh
 nix develop          # cargo, rustc, clippy, rustfmt, cargo-deny
-cargo test           # transcripts and integration tests
-cargo test --no-default-features   # the CLI alone, without the dashboard (ratatui, crossterm)
+cargo test --features test-hooks   # transcripts and integration tests (as nix flake check runs them)
+cargo test --no-default-features --features test-hooks   # the CLI alone, without the dashboard (ratatui, crossterm)
 nix flake check      # the gate: build, clippy (pedantic, deny warnings), fmt, cargo-deny, tests; the same
                      # clippy and tests again with --no-default-features (the CLI alone)
 ```
+
+`test-hooks` is for tests only, never a package build: with it, `GROVE_TEST_RUNNER_OWNER` (which the fixture world sets
+to the test's user) stands in for root as the owner a pot runner's status file must have. Without it, the tests that
+need a readable status file (`runner.md`, most of `tests/runner.rs`) are left out.
 
 ## Behavior first
 

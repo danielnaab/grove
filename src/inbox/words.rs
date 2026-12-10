@@ -17,7 +17,7 @@ pub fn verb(kind: &str) -> &'static str {
         "git.dirty" => "See changes",
         "git.worktrees" => "Clean up",
         "run.review" => "Review run",
-        "run.stopped" => "Grant",
+        "run.stopped" | "runner.stopped" => "Grant",
         "pin.behind" => "Upgrade pin",
         "host.step" => "Switch",
         "host.report" => "Report",
@@ -153,6 +153,16 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
             let reason = get("reason").filter(|r| !r.is_empty()).unwrap_or("permission");
             format!(
                 "pot run {run} stopped: it needs a {reason}. Grant it if you want it to run, then start it again."
+            )
+        }
+        "runner.stopped" => {
+            let run = get("run").unwrap_or("?");
+            let runner = fact(facts, "runner")
+                .and_then(|r| r["name"].as_str())
+                .unwrap_or("the runner");
+            format!(
+                "{runner}'s pot run {run} stopped: it needs a grant. Grant its kits as {runner} from your checkout \
+                 here (pot asks you on this terminal); its next scheduled job then starts."
             )
         }
         "pin.behind" => {
@@ -381,6 +391,7 @@ mod tests {
             "git.worktrees",
             "run.review",
             "run.stopped",
+            "runner.stopped",
             "pin.behind",
             "host.step",
             "host.report",

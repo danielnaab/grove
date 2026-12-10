@@ -74,6 +74,7 @@
               commonArgs
               // {
                 inherit cargoArtifacts;
+                cargoExtraArgs = "--locked --features test-hooks";
                 cargoClippyExtraArgs = "--all-targets -- --deny warnings";
               }
             );
@@ -87,7 +88,14 @@
               cargoDenyChecks = "bans licenses sources";
             };
 
-            grove-test = craneLib.cargoTest (commonArgs // { inherit cargoArtifacts; });
+            # test-hooks: a pot runner's status file owned by the test's user stands in for a root-owned one.
+            grove-test = craneLib.cargoTest (
+              commonArgs
+              // {
+                inherit cargoArtifacts;
+                cargoExtraArgs = "--locked --features test-hooks";
+              }
+            );
 
             # The Rex module's pure parts (rex/grove.lua), with a plain Lua 5.1 as Rex 1.0 runs it and dkjson for
             # rex.json.decode; the fixture is `grove inbox --json` in the estate (rex/test_grove.lua says how).
@@ -108,7 +116,7 @@
               commonArgs
               // {
                 inherit cargoArtifacts;
-                cargoExtraArgs = "--locked --no-default-features";
+                cargoExtraArgs = "--locked --no-default-features --features test-hooks";
                 cargoClippyExtraArgs = "--all-targets -- --deny warnings";
               }
             );
@@ -116,7 +124,7 @@
               commonArgs
               // {
                 inherit cargoArtifacts;
-                cargoExtraArgs = "--locked --no-default-features";
+                cargoExtraArgs = "--locked --no-default-features --features test-hooks";
               }
             );
           };

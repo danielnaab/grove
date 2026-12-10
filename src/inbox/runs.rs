@@ -3,7 +3,7 @@
 //!
 //! Stops collapse per workspace: only the newest run of a workspace matters, since starting it again (or a newer
 //! run) supersedes the older stops. pot's ids are four hex digits and repeat, so a run's id carries its start
-//! time. No pot on `PATH` gives no items; a pot that fails makes the source `failed` (exit 3).
+//! time. A stop whose checkout was removed since ends. No pot on `PATH` gives no items; a pot that fails makes the source `failed` (exit 3).
 
 use std::collections::BTreeMap;
 use std::fmt::Write;
@@ -42,10 +42,12 @@ pub fn items(ctx: &Context, setup: &Setup, sources: &Sources) -> (Vec<Draft>, St
         let Some((newest, older)) = runs.split_last() else {
             continue;
         };
+        // A stop in a checkout that was removed since (an agent's worktree, `wt rm`) has nothing left to grant: it
+        // ends, and the older stops it superseded stay superseded.
         if let Some(stop) = newest
             .stop
             .as_ref()
-            .filter(|s| newest.state == "stopped" && !s.granted_since)
+            .filter(|s| newest.state == "stopped" && !s.granted_since && !removed(newest))
         {
             let superseded: Vec<&str> = older
                 .iter()
@@ -56,6 +58,11 @@ pub fn items(ctx: &Context, setup: &Setup, sources: &Sources) -> (Vec<Draft>, St
         }
     }
     (drafts, State::Ok)
+}
+
+/// The run's checkout is gone from this host. A run without a path is not: there is nothing to look at.
+fn removed(run: &Run) -> bool {
+    run.workspaces.first().is_some_and(|p| !p.exists())
 }
 
 /// A workspace's identity as pot names it (`repo:…`), else its path. A run without a workspace has none.
@@ -217,7 +224,7 @@ fn stopped(
         blocked: None,
         signs: None,
         signer: None,
-        ends_when: "a grant covers it, or a newer run of the workspace starts",
+        ends_when: "a grant covers it, a newer run of the workspace starts, or its checkout is removed",
     }
 }
 

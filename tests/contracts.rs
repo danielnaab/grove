@@ -180,10 +180,13 @@ fn graft_when_tuteur_is_absent() {
 fn runs_2_from_the_golden_fixture() {
     let world = World::build();
     let list = std::fs::read_to_string(fixture("runs-2/list.json")).unwrap();
-    let list = list.replace(
-        "/home/daniel/src/notes",
-        &world.src("alpha").display().to_string(),
-    );
+    // The fixture's workspaces, as checkouts of this world: a stop in a checkout that is gone ends.
+    let list = list
+        .replace(
+            "/home/daniel/src/notes",
+            &world.src("alpha").display().to_string(),
+        )
+        .replace("/home/daniel/src/graft", &world.src("beta").display().to_string());
     let tuteur = clean(&world, "tuteur");
     let pot = printing(&world, "pot", &list);
     with_stubs(&world, &[("tuteur", &tuteur)], &pot);

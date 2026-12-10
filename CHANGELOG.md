@@ -2,6 +2,15 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Fixed
+
+- **A stopped run whose checkout was removed ends.** pot keeps listing a run after its worktree is gone (`wt rm`), and
+  the inbox kept asking for a grant to run in a directory that no longer exists. When
+  the newest run of a workspace stopped in a checkout that is gone, the `run.stopped` item ends; the older stops it
+  superseded stay superseded.
+
 ## 0.10.1
 
 ### Fixed

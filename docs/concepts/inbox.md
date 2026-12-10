@@ -42,7 +42,7 @@ each step its action class, so grove never guesses a class from a command line.
 | `git.behind` | git, as of last fetch | clean checkout behind its upstream | `git -C PATH merge --ff-only @{u}` (local) | level, or ahead (then `git.unpushed`) |
 | `git.dirty` | git | dirty checkout | none: `grove status REPO` on Enter (read) | tree clean |
 | `run.review` | `runs/1` | run in `review` | `pot review ID --fetch` (read; decision 5's example) | fetched or discarded |
-| `run.stopped` | `runs/1` | workspace whose newest run is a `stop` not `grantedSince` | `pot grant` in the workspace (sign; Decision 1) | a grant covers it, or a newer run of that workspace started |
+| `run.stopped` | `runs/1` | workspace whose newest run is a `stop` not `grantedSince` | `pot grant` in the workspace (sign; Decision 1) | a grant covers it, a newer run of that workspace started, or the run's checkout was removed (2026-12-09) |
 | `pin.behind` | `status/1`, `flake.lock` (as `grove rollout`) | consumer pin behind or off release | `tuteur upgrade -C PATH P@vX` (local) | the pin is at the latest release |
 | `host.step` | `grove here` (this host), host reports (others) | host, config repo, step (pull, bump, switch) | pull (local), bump (local or manual), switch: `hosts.HOST.after` as `sh -c` (host) | activated = HEAD and pins current |
 | `host.report` | host reports | report unverified, or older than 2 days | manual: `grove here --report` on that host | a fresh verified report |

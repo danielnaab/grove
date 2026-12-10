@@ -154,7 +154,7 @@ $ grove show stop:testhost:repo:git.example.org/daniel/alpha --json
       }
     ],
     "hidden": null,
-    "ends_when": "a grant covers it, or a newer run of the workspace starts"
+    "ends_when": "a grant covers it, a newer run of the workspace starts, or its checkout is removed"
   }
 }
 

@@ -3,7 +3,8 @@
 //! Producers turn facts into items, one module per source: `git` (unpushed, behind, dirty), `runs` (pot runs in
 //! review, stops), `pins` (pins behind their provider's latest release), `hosts` (switches, stale reports) and
 //! `doctor` (rows pot doctor marks, here and in reports), `plans` (landing plans to sign or land), `release`
-//! (providers with unreleased commits) and `forge` (pull requests and red CI, from the forge adapters).
+//! (providers with unreleased commits), `forge` (pull requests and red CI, from the forge adapters) and `runner` (pot
+//! runners' stops, from their published status).
 //! Nothing is stored: an item that the producers no longer emit has ended.
 //!
 //! - `id` says what an item is about (`KIND:HOST:…`), never its state, so it is stable across refreshes.
@@ -23,6 +24,7 @@ mod pins;
 mod plans;
 mod release;
 pub mod row;
+mod runner;
 mod runs;
 pub mod saved;
 pub mod words;
@@ -555,6 +557,13 @@ pub struct Sources {
     pub landing: State,
     /// The forges in `[forges]`.
     pub forge: State,
+    /// This host's pot runners' status files (`hosts.HOST.runners`). Absent from a saved inbox older than it.
+    #[serde(default = "no_runners")]
+    pub runner: State,
+}
+
+fn no_runners() -> State {
+    State::Absent("no runners in grove.toml".into())
 }
 
 impl Sources {
@@ -567,6 +576,7 @@ impl Sources {
             &self.doctor,
             &self.landing,
             &self.forge,
+            &self.runner,
         ]
         .into_iter()
         .any(|s| matches!(s, State::Failed(_)))
@@ -582,6 +592,7 @@ impl Sources {
             ("doctor", &self.doctor),
             ("landing", &self.landing),
             ("forge", &self.forge),
+            ("runner", &self.runner),
         ]
         .into_iter()
         .filter(|(_, s)| matches!(s, State::Failed(_)))
@@ -684,9 +695,10 @@ impl Inbox {
             ("doctor", &self.sources.doctor),
             ("landing", &self.sources.landing),
             ("forge", &self.sources.forge),
+            ("runner", &self.sources.runner),
         ] {
             let chosen = match (what, state) {
-                ("landing", State::Absent(_)) => true,
+                ("landing" | "runner", State::Absent(_)) => true,
                 ("forge", State::Absent(d)) => d.starts_with("no [forges]"),
                 _ => false,
             };
@@ -804,7 +816,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
 /// host reports, then the hosts and `pot doctor`; the forges. Their drafts are put together in one fixed order, so
 /// the result does not depend on which finishes first.
 pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mode) -> Result<Inbox> {
-    let (git_read, pins_read, pot_read, hosts_read, forge_read) = std::thread::scope(|scope| {
+    let (git_read, pins_read, pot_read, hosts_read, forge_read, runner_read) = std::thread::scope(|scope| {
         let git = scope.spawn(|| git::items(ctx, setup));
         let pins = scope.spawn(|| pins::items(ctx, setup));
         let pot = scope.spawn(|| {
@@ -820,12 +832,14 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
             (hosts::items(ctx, setup, &reports), doctor::items(ctx, &reports))
         });
         let forge = scope.spawn(|| forge::items(ctx, setup, forge));
+        let runner = scope.spawn(|| runner::items(ctx, setup));
         (
             git.join().expect("the git reader does not panic"),
             pins.join().expect("the pins reader does not panic"),
             pot.join().expect("the pot reader does not panic"),
             hosts.join().expect("the hosts reader does not panic"),
             forge.join().expect("the forge reader does not panic"),
+            runner.join().expect("the runner reader does not panic"),
         )
     });
     let (mut drafts, git, folds) = git_read;
@@ -833,6 +847,8 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     let ((host_drafts, hosts), (doctor_drafts, doctor)) = hosts_read;
     let (forge_drafts, forge, forge_at, open_pulls) = forge_read;
     drafts.extend(run_drafts);
+    let (runner_drafts, runner) = runner_read;
+    drafts.extend(runner_drafts);
     let (pin_drafts, tuteur) = pins_read?;
     drafts.extend(pin_drafts);
     drafts.extend(host_drafts);
@@ -867,6 +883,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
         doctor,
         landing,
         forge,
+        runner,
     };
     apply_hidden(ctx, &mut items, &sources);
 
@@ -902,6 +919,7 @@ fn apply_hidden(ctx: &Context, items: &mut [Item], sources: &Sources) {
             "plan" => &sources.landing,
             "release" => return sources.git == State::Ok && sources.landing == State::Ok,
             "pr" | "ci" | "credential" => &sources.forge,
+            "runner" => &sources.runner,
             _ => return false,
         };
         *state == State::Ok
@@ -1058,7 +1076,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
     }
 }
 
-/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`,
+/// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `runner:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`,
 /// `doctor:HOST`; and `plan`, `release`, `pr` and `ci`, whose ids are the same on every host.
 fn prefix(kind: &str, host: &str) -> String {
     if kind.starts_with("plan.") {
@@ -1079,6 +1097,7 @@ fn prefix(kind: &str, host: &str) -> String {
     let short = match kind {
         "run.review" => "run",
         "run.stopped" => "stop",
+        "runner.stopped" => "runner",
         "pin.behind" => "pin",
         "host.step" => "host",
         "host.report" => "report",
@@ -1427,6 +1446,7 @@ mod tests {
                 doctor: State::Ok,
                 landing: State::Ok,
                 forge: State::Ok,
+                runner: State::Ok,
             },
             forge_at: None,
             theme: crate::theme::Theme::default(),

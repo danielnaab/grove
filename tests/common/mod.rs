@@ -34,6 +34,11 @@ impl World {
         world
     }
 
+    /// The world plus pot runners' status files and the repository they run (`world.sh DIR runner`).
+    pub fn runner() -> World {
+        World::build_with(&["runner"])
+    }
+
     fn build_with(args: &[&str]) -> World {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let root = dir

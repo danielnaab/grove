@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build grove's fixture world: a throwaway HOME with checkouts in every state grove reports.
 #
-#   tests/fixtures/world.sh DIR [estate]   # DIR must be empty or absent
+#   tests/fixtures/world.sh DIR [estate | runner]   # DIR must be empty or absent
 #
 # Layout (HOME = DIR/home), described for readers in tests/fixtures/README.md:
 #
@@ -19,13 +19,14 @@
 #
 #
 # With `estate`, the world also has providers, consumers and host reports for `grove rollout` and `grove here`
-# (see the end of this file and tests/fixtures/README.md).
+# (see the end of this file and tests/fixtures/README.md). With `runner`, it has pot runners' status files
+# (pot-runner-status/1) and a checkout of the repository they run (runner.md, tests/runner.rs).
 #
 # Every commit has a fixed author, committer and date, so commit IDs are the same on every run (except the
 # estate's ~/.workstation commits, which hold a public key made on each run).
 set -euo pipefail
 
-root=${1:?usage: world.sh DIR [estate]}
+root=${1:?usage: world.sh DIR [estate | runner]}
 estate=${2:-}
 mkdir -p "$root"
 root=$(cd "$root" && pwd -P)
@@ -137,6 +138,57 @@ TOML
 g -C "$ws" add grove/grove.toml
 g -C "$ws" commit -q -m "grove: config"
 printf '\n# draft, not committed\n' >>"$ws/grove/grove.toml"
+
+# ---- runner: pot runners' published status (pot-runner-status/1) and the repository they run. ----
+#
+#   home/src/meetings   a checkout of https://git.example.org/daniel/meetings, which the runners' jobs check out as
+#                       http://10.0.0.5:9001/daniel/meetings: [forges.home] lists 10.0.0.5:9001 among its hosts
+#   runner/*.json       status files, from tests/contracts/pot-runner-status-1/ with observed_at set to now:
+#     pot-runner.json   stopped.json on testhost: a grant stop (runner.stopped, sign)
+#     granted.json      granted-since.json on testhost: granted since, no item
+#     remote.json       stopped.json as it is, on platform-vm: shown, never run here
+#     oddname.json      stopped.json on testhost, naming the repository "Meetings": the step is manual
+if [ "$estate" = runner ]; then
+  remote meetings
+  clone meetings
+  contracts="$(cd "$(dirname "$0")/.." && pwd)/contracts/pot-runner-status-1"
+  mkdir -p "$root/runner"
+  now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+  fresh() { sed -e "s/\"observed_at\": \"[^\"]*\"/\"observed_at\": \"$now\"/" "$contracts/$1"; }
+  fresh stopped.json | sed 's/"host": "platform-vm"/"host": "testhost"/' >"$root/runner/pot-runner.json"
+  fresh granted-since.json | sed 's/"host": "platform-vm"/"host": "testhost"/' >"$root/runner/granted.json"
+  fresh stopped.json >"$root/runner/remote.json"
+  fresh stopped.json | sed -e 's/"host": "platform-vm"/"host": "testhost"/' -e 's/"name": "meetings"/"name": "Meetings"/' \
+    >"$root/runner/oddname.json"
+  g -C "$ws" checkout -q -- grove/grove.toml
+  cat >>"$ws/grove/grove.toml" <<TOML
+
+[hosts.testhost.runners.pot-runner]
+status = "$root/runner/pot-runner.json"
+
+[hosts.testhost.runners.granted]
+status = "$root/runner/granted.json"
+
+[hosts.testhost.runners.remote]
+status = "$root/runner/remote.json"
+
+[hosts.testhost.runners.oddname]
+status = "$root/runner/oddname.json"
+
+# another host's runners are not read here
+[hosts.otherhost.runners.pot-runner]
+status = "/var/lib/pot-runner-status/status.json"
+
+[forges.home]
+kind = "forgejo"
+url = "https://git.example.org"
+hosts = ["10.0.0.5:9001"]
+owners = ["daniel"]
+TOML
+  g -C "$ws" add grove/grove.toml
+  g -C "$ws" commit -q -m "grove: runners"
+  exit 0
+fi
 
 [ "$estate" = estate ] || exit 0
 

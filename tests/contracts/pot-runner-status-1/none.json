@@ -1,0 +1,15 @@
+{
+  "schema": "pot-runner-status/1",
+  "runner": "pot-runner",
+  "host": "platform-vm",
+  "observed_at": "2026-12-09T15:05:00Z",
+  "pot": "0.11.1",
+  "repos": [
+    {
+      "name": "meetings",
+      "url": "http://10.0.0.5:9001/daniel/meetings",
+      "newest": null,
+      "stop": null
+    }
+  ]
+}

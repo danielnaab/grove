@@ -44,6 +44,7 @@ each step its action class, so grove never guesses a class from a command line.
 | `git.dirty` | git | dirty checkout | none: `grove status REPO` on Enter (read) | tree clean |
 | `run.review` | `runs/1` | run in `review` | `pot review ID --fetch` (read; decision 5's example) | fetched or discarded |
 | `run.stopped` | `runs/1` | workspace whose newest run is a `stop` not `grantedSince` | `pot grant` in the workspace (sign; Decision 1) | a grant covers it, a newer run of that workspace started, or the run's checkout was removed (2026-12-09) |
+| `runner.stopped` | `pot-runner-status/1` (homelab's), the file `hosts.HOST.runners.NAME.status` names | repository whose runner's newest run is a grant stop not `granted_since` | `pot-runner-grant grant NAME --from CHECKOUT --commit SHA` in `~` (sign; [reserved steps](reserved-steps.md) §2.4) | not stopped for a grant any more, or granted since |
 | `pin.behind` | `status/1`, `flake.lock` (as `grove rollout`) | consumer pin behind or off release | `tuteur upgrade -C PATH P@vX` (local) | the pin is at the latest release |
 | `host.step` | `grove here` (this host), host reports (others) | host, config repo, step (pull, bump, switch) | pull (local), bump (local or manual), switch: `hosts.HOST.after` as `sh -c` (host) | activated = HEAD and pins current |
 | `host.report` | host reports | report unverified, or older than 2 days | manual: `grove here --report` on that host | a fresh verified report |
@@ -87,6 +88,7 @@ An item has two derived keys.
 | `git.*` | `git.unpushed:HOST:PATH:BRANCH`, `git.behind:HOST:PATH:BRANCH`, `git.dirty:HOST:PATH` | tip SHA and upstream SHA; dirty: the sorted changed paths |
 | `run.review` | `run:HOST:ID:STARTED` (pot ids are four hex digits and repeat, so the start time is part of it) | state, `attention` |
 | `run.stopped` | `stop:HOST:WORKSPACE_ID` (pot's `repo:…` identity) | the wanted kit digests |
+| `runner.stopped` | `runner:HOST:RUNNER:REPO` (the status's host, the runner's name, the repository's canonical identity) | the wanted kits' digests and source trees, not the commit |
 | `pin.behind` | `pin:HOST:CONSUMER_PATH:VIA` (`VIA` as rollout prints it: `pattern kit`, `flake input tool`) | pin and latest tag |
 | `host.step` | `host:HOST:STEP:REPO` | activated commit, HEAD |
 | `host.report`, `pot.doctor` | `report:HOST`, `doctor:HOST:CHECK` | report time bucketed by day; check text |

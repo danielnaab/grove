@@ -8,6 +8,7 @@ sources:
   - "sources.timeout: a tuteur status hung for minutes on platform-vm (2026-12-07, git remote-https to github);
     Daniel asked for a per-call timeout that kills the process group"
   - "watch.interval: grove watch's full reads every 5 minutes, configurable (Daniel, 2026-12-08)"
+  - "hosts.HOST.runners: grove reserved-steps note (docs/concepts/reserved-steps.md) §2.4, Decision 6 (Daniel, 2026-12-09)"
 ---
 
 # grove.toml
@@ -23,6 +24,7 @@ from the working tree. Unknown keys are errors.
 | `tags.NAME` | list of addresses | defines the group `@NAME`. It may not be named `dirty`, `unpushed` or `behind` |
 | `hosts.HOST.production` | list of addresses | on host HOST, these repositories are observed only and never fetched. HOST is the machine's hostname (`GROVE_HOST` overrides it) |
 | `hosts.HOST.after.ADDRESS` | string (a command) | ADDRESS configures HOST, and the command activates it there. `grove here` and `grove rollout` print it when HOST is behind |
+| `hosts.HOST.runners.NAME.status` | string (a file's path, absolute or `~/…`) | a pot runner on HOST (NAME is its user, `[a-z0-9][a-z0-9-]*`) publishes its status there, as `pot-runner-status/1` (homelab's contract): see [Runners](#runners) |
 | `aliases.ADDRESS` | list of URLs | other URLs that name the repository at ADDRESS (a mirror), so pins of them match it in `grove rollout` |
 | `release.prepare` | list of strings (an argv) | what prepares a release of a repository with unreleased commits: the `next` of its `release.unreleased` item, class `push`, run in its checkout. grove fills `{repo}` (its identity, `host/owner/name`), `{path}` (its checkout) and `{version}` (`X.Y.Z`, see [inbox](cli/inbox.md)). Without it, that item's step is manual |
 | `release.plans` | string (a directory, `~` allowed) | where landing plans (`landing-plan/1`) live, inside a git checkout; grove reads them from that checkout's `HEAD` tree, and their `.sig` and `.outcome.json` beside them. A prepared release's Write plan writes its plan to `DIR/YYYY-MM` |
@@ -52,6 +54,22 @@ url = "https://github.com"
 owners = ["danielnaab"]
 credential = ["gh", "auth", "token"]
 ```
+
+## Runners
+
+A pot runner keeps its runs and grants in its own home, which nobody else can read; its host publishes a status file
+instead (homelab's `pot-runner-status/1`, written every 5 minutes by a root service). grove reads the runners under
+`hosts.HOST` for the host it runs on, and no others:
+
+```toml
+[hosts.platform-vm.runners.pot-runner]
+status = "/var/lib/pot-runner-status/status.json"
+```
+
+Each repository whose runner stopped for a grant is a `runner.stopped` item (see [runner.md](cli/runner.md)). Its URL
+is matched to your checkout by its canonical identity, so the host the runner's jobs check out from must be one of a
+forge's `hosts`, with its port when the URL has one (`"192.168.1.51:9001"` for `http://192.168.1.51:9001/…`). A
+status file that is missing, unparsable or more than an hour old makes the inbox's `runner` source unknown (exit 3).
 
 ## Theme
 

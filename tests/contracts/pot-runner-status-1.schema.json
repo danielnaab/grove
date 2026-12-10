@@ -1,0 +1,73 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "pot-runner-status-1.schema.json",
+  "title": "pot-runner-status/1",
+  "description": "The pot-run runner's status, written by pot-runner-status.service to /var/lib/pot-runner-status/status.json (docs/contracts/pot-runner-status-1.md). A reader ignores fields it does not know.",
+  "type": "object",
+  "required": ["schema", "runner", "host", "observed_at", "pot", "repos"],
+  "properties": {
+    "schema": { "const": "pot-runner-status/1" },
+    "runner": { "type": "string", "description": "the runner's user" },
+    "host": { "type": "string", "description": "the host the runner and its grants are on" },
+    "observed_at": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$", "description": "when pot runs --json was read, UTC" },
+    "pot": { "type": ["string", "null"], "description": "the runner's pot version, null when the root is not the module's default" },
+    "repos": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "url", "newest", "stop"],
+        "properties": {
+          "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$", "description": "the grantRepos key: pot-runner-grant grant NAME" },
+          "url": { "type": "string", "description": "the URL the job checks out from, and the grant checkout's origin" },
+          "newest": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "required": ["run", "state", "started"],
+                "properties": {
+                  "run": { "type": "string", "pattern": "^[0-9a-f]{4}$" },
+                  "state": { "type": "string", "description": "runs/2's state: running, exited, stopped, review, or one pot adds" },
+                  "started": { "type": ["string", "null"], "description": "pot's local time" }
+                }
+              }
+            ]
+          },
+          "stop": {
+            "oneOf": [
+              { "type": "null" },
+              {
+                "type": "object",
+                "required": ["run", "reason", "granted_since", "fix", "kits"],
+                "properties": {
+                  "run": { "type": "string", "pattern": "^[0-9a-f]{4}$" },
+                  "reason": { "type": ["string", "null"], "description": "grant or guarantee" },
+                  "granted_since": { "type": "boolean" },
+                  "fix": { "type": ["string", "null"], "description": "pot's text, shown, never run" },
+                  "kits": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": ["id", "status", "digest", "source"],
+                      "properties": {
+                        "id": { "type": "string" },
+                        "status": { "type": ["string", "null"] },
+                        "digest": { "type": ["string", "null"] },
+                        "source": {
+                          "oneOf": [
+                            { "type": "null" },
+                            { "type": "object", "required": ["tree"], "properties": { "tree": { "type": "string" } }, "additionalProperties": false }
+                          ]
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

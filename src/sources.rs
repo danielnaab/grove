@@ -24,6 +24,7 @@ pub mod landing;
 mod pot;
 mod release;
 pub mod release_check;
+pub mod runner;
 mod tuteur;
 
 use std::path::{Path, PathBuf};

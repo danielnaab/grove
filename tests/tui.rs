@@ -227,6 +227,7 @@ fn sources() -> Sources {
         doctor: State::Ok,
         landing: State::Ok,
         forge: State::Ok,
+        runner: State::Ok,
     }
 }
 

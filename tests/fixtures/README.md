@@ -41,6 +41,20 @@ fixed authors and dates, so commit IDs never change (the config commit is `448eb
 | `~/keys/person`, `~/.gitconfig` | a throwaway key made on each run, which signs the signed plans; `~/.gitconfig` names `~/keys/person.pub` as `user.signingkey` (`gpg.format = ssh`). The tests point `GIT_CONFIG_GLOBAL` at it |
 | `stubs/runs.json` | pot's runs on testhost: `a1b2` in review in beta (2 commits, 1 unsigned); stops `c3d4` and then `e5f6` in alpha (one item: the newer supersedes the older); `0a0b` stopped in gamma but granted since; `1c1d` stopped in kit, then `2e2f` exited there; `3a3b` running in tool |
 
+## Runners
+
+`world.sh DIR runner` adds, to the plain world, what `runner.md` and `tests/runner.rs` read: pot runners' published
+status (`pot-runner-status/1`).
+
+| | |
+|---|---|
+| `~/src/meetings` | a checkout of `https://git.example.org/daniel/meetings`; the runners' jobs check it out as `http://10.0.0.5:9001/daniel/meetings` |
+| `runner/pot-runner.json` | `tests/contracts/pot-runner-status-1/stopped.json` on testhost, observed now: a grant stop (`runner.stopped`, sign) |
+| `runner/granted.json` | `granted-since.json` on testhost: granted since, no item |
+| `runner/remote.json` | `stopped.json` on platform-vm: shown, never run here |
+| `runner/oddname.json` | `stopped.json` on testhost, naming the repository `Meetings`: the step is manual |
+| `~/.workstation` | a second commit of grove.toml adds `[hosts.testhost.runners.*]` for those four, one for `otherhost` (not read here), and `[forges.home]` with `hosts = ["10.0.0.5:9001"]` and no credential |
+
 Keys are made with `ssh-keygen` on each run, so the estate's `~/.workstation` commit IDs change between runs.
 `inbox.md` and `show.md` run in the estate too. `World::estate()` puts the tuteur and pot stubs and `ssh-keygen` on grove's `PATH`.
 

@@ -13,6 +13,15 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   record is cleared when the dashboard ends. `grove watch` judges the inbox the same way (shared code, no change in
   what it reports).
 
+- **Runner grants: `runner.stopped`** (reserved-steps note §2, Decisions 6 and 7). A pot runner's stops were
+  invisible to grove, since the runner's state is in its own `0700` home: on 2026-11-30 flexion-assistant's meeting
+  agents stopped every 15 minutes after a kit pin move until a manual grant. grove now reads the status file the
+  runner's host publishes (`pot-runner-status/1`, homelab's contract), named in grove.toml as
+  `[hosts.HOST.runners.NAME] status = PATH`, and offers **Grant** for each repository whose runner stopped for a
+  grant: `pot-runner-grant grant NAME --from CHECKOUT --commit SHA` (homelab's wrapper), class `sign`, built from
+  grove's own checkout and its `HEAD`. A missing, unparsable or hour-old status makes the new `runner` source
+  unknown (exit 3). See `docs/reference/cli/runner.md`.
+
 ### Changed
 
 - **`grove inbox` says how old the forges' facts are**: `forge read 2m ago (grove forge --refresh reads it again)`

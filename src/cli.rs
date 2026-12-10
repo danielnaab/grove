@@ -195,6 +195,15 @@ pub enum Command {
         /// Never touch the network: the cache alone, with its ages
         #[arg(long)]
         cached: bool,
+        /// Read pull request N of ADDRESS now, past the cache, and check it (with --expect-head or --expect-merged)
+        #[arg(long, value_name = "N", requires = "address", conflicts_with_all = ["refresh", "cached"])]
+        pr: Option<u64>,
+        /// Exit 0 when the pull request is open at SHA, CI is success there and it merges cleanly; else 10
+        #[arg(long, value_name = "SHA", requires = "pr", conflicts_with = "expect_merged")]
+        expect_head: Option<String>,
+        /// Exit 0 when the pull request merged with a merge commit whose parents include SHA; else 10
+        #[arg(long, value_name = "SHA", requires = "pr")]
+        expect_merged: Option<String>,
     },
     /// Report the inbox as the terminal's status (OSC 7501) for Rex: blocked while something needs you
     Watch {

@@ -50,8 +50,8 @@ const HELP: &[&str] = &[
     ".             more: the item's other actions, from its tool's commands",
     "              (grove do ITEM --alt KEY); ⏎ or 1-9 chooses",
     "i             details: ids, revs, digests and facts (grove show)",
-    "m             mark a pull request to land; ⏎ lands the marked ones after",
-    "              one y, one push each (grove do A B --alt land)",
+    "m             mark a pull request to land or merge; ⏎ runs the marked ones",
+    "              after one y, one push or merge each (grove do A B)",
     "→ ← space     open / close a repository's housekeeping line (⏎ too)",
     "c             copy the steps as a shell line (OSC 52); the only action",
     "              on another host's or a manual item",
@@ -328,7 +328,12 @@ fn title_parts(app: &App, now: SystemTime) -> Vec<(String, bool)> {
         parts.push(("release only".into(), false));
     }
     if !app.marked.is_empty() {
-        parts.push((format!("{} marked to land (⏎)", app.marked.len()), false));
+        let what = if app.marked_items().iter().any(|i| i.is_merge()) {
+            "to land or merge"
+        } else {
+            "to land"
+        };
+        parts.push((format!("{} marked {what} (⏎)", app.marked.len()), false));
     }
     if !app.filter.is_empty() {
         parts.push((format!("filter: {}", app.filter), false));
@@ -1103,7 +1108,7 @@ fn footer_line(app: &App, look: &Look) -> Line<'static> {
         )),
         Mode::Confirm(_) => Line::from("y runs it; any other key cancels"),
         Mode::Menu { .. } => Line::from("⏎ or 1-9 chooses  j k move  Esc closes"),
-        Mode::ConfirmMany(_) => Line::from("y lands them all; any other key cancels"),
+        Mode::ConfirmMany(items) => Line::from(many_answer(items)),
         Mode::Help => Line::from("any key closes help"),
         Mode::List => match &app.message {
             Some(message) if message.starts_with("not run") || message.starts_with("grove:") => {
@@ -1225,7 +1230,17 @@ fn draw_menu(frame: &mut Frame, app: &App, look: &Look, item: &Item, cursor: usi
     overlay(frame, title, Style::default(), lines, 110);
 }
 
-/// The dialog for several Lands: what `grove do` prints for each, then the one question. Only `y` lands them.
+/// What `y` does with several marked pull requests: lands them, or runs their Lands and Merges.
+fn many_answer(items: &[Item]) -> &'static str {
+    if items.iter().any(|i| i.merges.is_some()) {
+        "y runs them all; any other key cancels"
+    } else {
+        "y lands them all; any other key cancels"
+    }
+}
+
+/// The dialog for several Lands and Merges: what `grove do` prints for each, then the one question. Only `y` runs
+/// them.
 fn draw_confirm_many(frame: &mut Frame, app: &App, look: &Look, items: &[Item]) {
     let Some(ctx) = app.ctx() else {
         return;
@@ -1238,9 +1253,10 @@ fn draw_confirm_many(frame: &mut Frame, app: &App, look: &Look, items: &[Item]) 
     let refs: Vec<&Item> = items.iter().collect();
     lines.push(Line::from(crate::act::question_many(ctx, &refs)));
     lines.push(Line::from(""));
-    lines.push(Line::styled("y lands them all; any other key cancels", bold()));
-    let title = format!(" push: {} pull requests, one fresh y ", items.len());
-    overlay(frame, title, look.class(Class::Push), lines, 110);
+    lines.push(Line::styled(many_answer(items), bold()));
+    let class = items.iter().map(|i| i.class).max().unwrap_or(Class::Push);
+    let title = format!(" {}: {} pull requests, one fresh y ", class.name(), items.len());
+    overlay(frame, title, look.class(class), lines, 110);
 }
 
 fn draw_help(frame: &mut Frame) {

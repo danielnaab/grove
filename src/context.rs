@@ -14,6 +14,9 @@ pub struct Context {
     /// When this invocation observes. Facts read during it are `now`.
     pub now: SystemTime,
     pub json: bool,
+    /// The agent marker set in this environment (`CLAUDECODE`, `CODEX_SANDBOX`, `POT`, `POT_POLICY`), read once at
+    /// start: a confirm class is refused under one (`act::confirm`).
+    pub agent: Option<&'static str>,
 }
 
 impl Context {
@@ -28,6 +31,7 @@ impl Context {
             host: host(),
             now: SystemTime::now(),
             json,
+            agent: crate::act::agent_marker(),
         })
     }
 

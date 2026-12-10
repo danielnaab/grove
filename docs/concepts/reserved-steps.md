@@ -123,15 +123,20 @@ canonical identity as it is (`HOST/OWNER/NAME`).
   6847c9b`) and exits 10, because a person has to look. It exits 1 when the forge cannot be read.
 - **`--expect-merged SHA`** exits 0 when the pull request is merged and its merge commit's parents include SHA
   (Forgejo: `merged`, `merge_commit_sha`, then `GET /repos/{o}/{r}/git/commits/{sha}` for the parents). If another
-  head was merged, it says so loudly and exits 10. A pre-check cannot close the gap of a few seconds between steps
-  1 and 2. Step 3 makes sure that gap is never silent.
+  head was merged, it says so loudly and exits 10; so does a pull request that is not merged. It exits 1 when the
+  forge cannot be read, as `--expect-head` does. A pre-check cannot close the gap of a few seconds between steps
+  1 and 2. Step 3 makes sure that gap is never silent. Inside `grove do` either check is a step like any other: a
+  check that exits 10 stops the steps, and `grove do` exits 1 with that step and its exit 10 in its report, since a
+  step's own exit is never passed through (inbox note §4). (Settled in grove#53's review, 2026-12-10.)
 - When fj gains a head guard (Forgejo's merge API already takes `head_commit_id`), the steps shrink to that one
   command. That is an upstream patch to forgejo-cli, not grove's work.
 
 Both forms come from the producer (`src/inbox/merge.rs`, beside `land.rs`), as argv. Nothing is parsed from a
 string.
 
-**`grove do` re-derives past the cache.** For an item with a `merge` step, step 1 of `grove do` (inbox note §4)
+**`grove do` re-derives past the cache.** If that read fails (the forge, or its credential), the merge runs nothing
+(exit 10, with the reason): the cache's facts are never shown as current (grove#53's review, 2026-12-10). For an
+item with a `merge` step, step 1 of `grove do` (inbox note §4)
 re-reads that repository's forge facts past the cache, as read-your-writes does, before it shows anything. A head,
 CI state or `mergeable` that changed since `--rev` runs nothing (exit 10). The dialog shows a new **`merges`**
 block, as `signs` does for a signing step: repository, `#N`, base, head SHA, style `merge commit`, CI, mergeable,

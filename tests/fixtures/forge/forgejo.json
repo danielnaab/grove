@@ -1,4 +1,29 @@
 {
+ "/api/v1/repos/daniel/alpha": {
+  "body": {
+   "allow_merge_commits": true,
+   "allow_rebase": true,
+   "allow_squash_merge": true,
+   "default_branch": "main",
+   "full_name": "daniel/alpha",
+   "id": 7,
+   "name": "alpha"
+  }
+ },
+ "/api/v1/repos/daniel/alpha/branch_protections": {
+  "body": [
+   {
+    "branch_name": "main",
+    "enable_merge_whitelist": true,
+    "merge_whitelist_usernames": [
+     "daniel",
+     "bot"
+    ],
+    "required_approvals": 0,
+    "rule_name": "main"
+   }
+  ]
+ },
  "/api/v1/repos/daniel/alpha/commits/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa/status": {
   "body": {
    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
@@ -45,6 +70,114 @@
     }
    ],
    "total_count": 1
+  }
+ },
+ "/api/v1/repos/daniel/alpha/git/commits/9999999999999999999999999999999999999999": {
+  "body": {
+   "parents": [
+    {
+     "sha": "1111111111111111111111111111111111111111",
+     "url": ""
+    },
+    {
+     "sha": "7777777777777777777777777777777777777777",
+     "url": ""
+    }
+   ],
+   "sha": "9999999999999999999999999999999999999999"
+  }
+ },
+ "/api/v1/repos/daniel/alpha/pulls/2": {
+  "body": {
+   "base": {
+    "label": "main",
+    "ref": "main",
+    "sha": "0000000000000000000000000000000000000000"
+   },
+   "draft": false,
+   "head": {
+    "label": "agent/alpha-docs",
+    "ref": "agent/alpha-docs",
+    "sha": "7777777777777777777777777777777777777777"
+   },
+   "html_url": "https://git.example.org/daniel/alpha/pulls/2",
+   "id": 202,
+   "merge_commit_sha": "9999999999999999999999999999999999999999",
+   "mergeable": false,
+   "merged": true,
+   "number": 2,
+   "requested_reviewers": null,
+   "state": "closed",
+   "title": "alpha: docs",
+   "updated_at": "2026-11-30T08:00:00Z",
+   "user": {
+    "avatar_url": "",
+    "full_name": "",
+    "id": 1,
+    "login": "bot"
+   }
+  }
+ },
+ "/api/v1/repos/daniel/alpha/pulls/3": {
+  "body": {
+   "base": {
+    "label": "main",
+    "ref": "main",
+    "sha": "0000000000000000000000000000000000000000"
+   },
+   "draft": false,
+   "head": {
+    "label": "readme",
+    "ref": "readme",
+    "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   },
+   "html_url": "https://git.example.org/daniel/alpha/pulls/3",
+   "id": 203,
+   "merge_commit_sha": null,
+   "mergeable": true,
+   "merged": false,
+   "number": 3,
+   "requested_reviewers": null,
+   "state": "open",
+   "title": "alpha: tidy the README",
+   "updated_at": "2026-11-30T08:00:00Z",
+   "user": {
+    "avatar_url": "",
+    "full_name": "",
+    "id": 1,
+    "login": "daniel"
+   }
+  }
+ },
+ "/api/v1/repos/daniel/alpha/pulls/4": {
+  "body": {
+   "base": {
+    "label": "main",
+    "ref": "main",
+    "sha": "0000000000000000000000000000000000000000"
+   },
+   "draft": false,
+   "head": {
+    "label": "agent/alpha-build",
+    "ref": "agent/alpha-build",
+    "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+   },
+   "html_url": "https://git.example.org/daniel/alpha/pulls/4",
+   "id": 204,
+   "merge_commit_sha": null,
+   "mergeable": true,
+   "merged": false,
+   "number": 4,
+   "requested_reviewers": null,
+   "state": "open",
+   "title": "alpha: fix the build",
+   "updated_at": "2026-11-30T08:00:00Z",
+   "user": {
+    "avatar_url": "",
+    "full_name": "",
+    "id": 1,
+    "login": "bot"
+   }
   }
  },
  "/api/v1/repos/daniel/alpha/pulls?state=open&limit=50": {

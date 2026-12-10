@@ -20,6 +20,7 @@ pub mod forge;
 mod git;
 mod hosts;
 mod land;
+pub mod merge;
 mod pins;
 mod plans;
 mod release;
@@ -160,6 +161,10 @@ pub struct Item {
     /// How a signing step signs when it signs no file (a release tag): which key, in words.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub signer: Option<String>,
+    /// What a merging step merges, shown before it runs (reserved-steps note §1.3): present when a step merges a
+    /// pull request.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub merges: Option<merge::Merges>,
     /// How the item is hidden (`grove snooze`, `grove dismiss`), when it is.
     pub hidden: Option<crate::hide::Entry>,
     #[serde(deserialize_with = "saved::interned")]
@@ -322,6 +327,7 @@ impl Item {
         }
         item.alternatives = Vec::new();
         item.chosen = Some(alt.key);
+        item.merges = merge::merges(item.kind, &item.facts, &item.next);
         if item.why_not.as_deref() == Some(MANUAL) && alt.class != Class::Manual {
             item.why_not = None;
         } else if item.why_not.is_none() && alt.class == Class::Manual {
@@ -350,6 +356,32 @@ impl Item {
     /// shown SHA.
     pub fn is_land(&self) -> bool {
         self.kind == "forge.pr" && self.verb == "Land" && self.class == Class::Push
+    }
+
+    /// The item as Merge runs it: itself when Merge is Enter's action, else its `merge` alternative. None when it
+    /// offers no Merge.
+    pub fn merge(&self) -> Option<Item> {
+        if self.is_merge() {
+            return Some(self.clone());
+        }
+        if self.kind != "forge.pr" {
+            return None;
+        }
+        self.choose("merge")
+    }
+
+    /// Whether this is a pull request's Merge, which may run with other Lands and Merges under one `y`: each merges
+    /// the head SHA it shows (reserved-steps note §1.4).
+    pub fn is_merge(&self) -> bool {
+        self.kind == "forge.pr" && self.verb == "Merge" && self.merges.is_some()
+    }
+
+    /// What marking a pull request runs (`m`, then Enter): Enter's Merge or Land, else its Land alternative.
+    pub fn land_or_merge(&self) -> Option<Item> {
+        if self.is_merge() {
+            return Some(self.clone());
+        }
+        self.land()
     }
 
     /// The repositories a step on it may change: its own, and those its landing plan's entries name (`merge
@@ -1027,6 +1059,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         format!("{}:{}", prefix(d.kind, &where_), d.id)
     };
     let class = step::class_of(&d.next);
+    let merges = merge::merges(d.kind, &d.facts, &d.next);
     let verb = d.verb.unwrap_or_else(|| words::verb(d.kind));
     let why_not = if d.next.is_empty() {
         None
@@ -1064,6 +1097,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         runs_here: why_not.is_none(),
         why_not,
         next: d.next,
+        merges,
         alternatives: d.also,
         signs: d.signs,
         signer: d.signer,
@@ -1400,6 +1434,7 @@ mod tests {
             alternatives: Vec::new(),
             signs: None,
             signer: None,
+            merges: None,
             hidden: None,
             ends_when: "",
             folded_into: None,
@@ -1465,6 +1500,7 @@ mod tests {
             host: "h".into(),
             now: SystemTime::UNIX_EPOCH,
             json: false,
+            agent: None,
         };
         let v = serde_json::json!({"dirty": true, "modified": 1, "staged": 0, "path": "/home/u/src/a", "n": null});
         assert_eq!(shown_value(&ctx, &v), "dirty true, modified 1, path ~/src/a");

@@ -52,7 +52,7 @@ each step its action class, so grove never guesses a class from a command line.
 | `release.unreleased` | git: latest signed `vX.Y.Z`, `origin/main`, remote `agent/release-*` | provider with non-merge commits on `origin/main` after its latest release and no open plan (merge commits are not counted, so only merges since the tag is no item; Daniel, 2026-12-10) | `release-prepare` on Daniel's key (push; Decision 3) | a plan for it exists, or the tag lands (a plan's outcome says so before a fetch brings the tag, 2026-12-09) |
 | `plan.sign` | landing records (`landing-plan/1`) | plan with no `.sig`, not expired | `ssh-keygen -Y sign …` then `asst land --plan … --dry-run --sign-tags --json` (sign) | a valid `.sig` exists |
 | `plan.land` | landing records, `.sig`, `.outcome.json` | signed plan with no outcome, or a stopped one, not expired | `asst land --plan ID.md --sign-tags` in the plan's folder (merge) | outcome: every entry done |
-| `forge.pr` | forge facts | open PR requesting Daniel's review, his own, or an agent's `agent/*` PR | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14) | closed or merged |
+| `forge.pr` | forge facts | open PR requesting Daniel's review, his own, or an agent's `agent/*` PR | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14); Merge (merge) when it is yours and merge-ready ([reserved steps](reserved-steps.md) §1) | closed or merged |
 | `forge.credential` | the forge's credential command | forge whose read credential is missing | how to make and save a read token (manual, §14) | the command prints a token |
 | `forge.ci` | forge facts | red CI on a default branch | `grove open REPO --ci` (read) | green, or a newer commit |
 
@@ -66,7 +66,8 @@ Notes on the choices:
   entries"), because only an agent rewrites a plan.
 - **Forge facts** arrive as the forge note's library structs (its §12), never by parsing `grove forge` output.
   `forge.pr`: `forge`, `repo` (the canonical id), `number`, `title`, `author`, `head`, `head_sha`, `base`,
-  `draft`, `review_requested`, `mine`, `agent`, `ci.state`, `url`, `source`, `observed_at`. `forge.ci`: `forge`,
+  `draft`, `review_requested`, `mine`, `agent`, `ci.state`, `url`, `mergeable`, `source`, `observed_at`; a merge
+  candidate also has a `merge` fact (reserved steps §1.6). `forge.ci`: `forge`,
   `repo`, `branch`, `sha`, `state`, the failing contexts (name, URL), `source`, `observed_at`. Forge writes stay
   `next` commands of `fj`, `gh` and `asst land --plan`.
 - **Not in v1:** live agents (v2), recipe dispatch (after v2), steward issues and Alertmanager (asst attention keeps
@@ -232,6 +233,18 @@ key touch, a passphrase or `gh`'s prompts work). It is the only command that cha
 
    Several ITEMs are allowed only if all are `read` or `local`; a confirm-class item runs alone (one publishing
    step per invocation, design §6).
+
+   **Agent markers** (grove#53's review, 2026-12-10): a confirm class is refused (exit 10; the dashboard says why)
+   when `CLAUDECODE`, `CODEX_SANDBOX`, `POT` or `POT_POLICY` is set, tty or not, as homelab's `pot-runner-grant`
+   refuses. It is a guard against an agent answering a `y` by mistake, not a boundary: an agent running as the
+   person can unset a variable. The lead runs `grove do` in a Rex pane, which starts without them, so that path
+   works. (`POT_POLICY` still makes `grove do` refuse outright, exit 1, before this.)
+
+   **The answer comes from the terminal** (grove#51's review, 2026-12-10): `grove do` asks only when stdin is a
+   terminal and `/dev/tty` opens, and reads the `y` from `/dev/tty`, never from stdin; without one it refuses (exit
+   10). The dashboard starts only with both, and reads its keys from that terminal. A `y` piped into grove does not
+   answer. A guard, not a boundary: whatever writes to the terminal itself still answers, such as `script(1)`'s
+   input, which it copies into the pty (`(sleep 3; echo y) | script -qec "grove do X" /dev/null` still runs X).
 5. **Sign what was shown.** Immediately before a signing step, grove recomputes the file's SHA-256 and requires
    it to equal the one shown and the `HEAD` blob; otherwise it stops (exit 1) and signs nothing. After
    `ssh-keygen` writes `ID.md.sig`, the next step is the lander's dry run, which verifies the signature against the
@@ -506,14 +519,15 @@ steps as tuteur prints them. grove never calls a forge's write API.
   commit reaches the base branch; the item says so.
 - **What the item shows** (its `land` fact, read locally as of the last fetch, so exact for the SHA that lands):
   CI at the head (from the forge); whether the head is a fast-forward of the base (`git merge-base --is-ancestor`);
-  and the authority paths it touches (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.pi/`, `.github/`, `.forgejo/`, from
+  and the authority paths it touches (`AGENTS.md`, `CLAUDE.md`, `.claude/`, `.pi/`, `.github/`, `.forgejo/`, and
+  `grants.json` and `allowed_signers` in any directory since reserved steps §1.1, from
   `git diff --name-only BASE...SHA`). Both are unknown until a fetch brings the head. grove reads them with git, not
   with a forge request for the pull request's files: it costs no rate budget, and it is the commit that lands.
 - **Enter's action.** Land is the verb (and Enter) when CI is green at the head, it is a fast-forward and it touches
   no authority path. Otherwise Enter opens the pull request and Land waits in the `.` menu, a deliberate choice. A
   head that is not a fast-forward offers no Land: rebasing is the agent's work.
 - **Several at once.** `m` marks pull requests in the dashboard; Enter lands the marked ones after one `y`, one
-  push each, in order; `grove do A B --alt land` is the CLI's form. Only Lands go together: every other confirm
+  push each, in order; `grove do A B --alt land` is the CLI's form. Only Lands and Merges go together (reserved steps §1.4): every other confirm
   class still runs alone.
 - **Land and tag** on `agent/release-X.Y.Z`: grove runs `tuteur release check -C REPO --json X.Y.Z SHA` (read only)
   when it derives the item. tuteur owns the contract, `release-check/1` (its `contracts/release-check-1.md`; schema

@@ -44,7 +44,7 @@ pub enum Intent {
     },
     /// Put this shell line on the terminal's clipboard (OSC 52).
     Copy(String),
-    /// Land these pull requests, one after another, under the one `y` given.
+    /// Land or merge these pull requests, one after another, under the one `y` given.
     RunMany {
         items: Vec<Item>,
     },
@@ -56,7 +56,7 @@ pub enum Mode {
     List,
     /// A confirm class's dialog for this item, as shown: only `y` runs it.
     Confirm(Box<Item>),
-    /// The marked pull requests' Lands, as shown: one `y` lands them all, one push each.
+    /// The marked pull requests' Lands and Merges, as shown: one `y` runs them all, one push or merge each.
     ConfirmMany(Vec<Item>),
     /// The item's menu (`.`): entry 0 is its `next`, then its alternatives; `cursor` is the entry selected.
     Menu {
@@ -136,7 +136,7 @@ pub struct App {
     pub history_open: bool,
     /// The detail pane shows the details too: ids, revs, digests and facts (`i`).
     pub details: bool,
-    /// Pull requests marked to land together (`m`), by id.
+    /// Pull requests marked to land or merge together (`m`), by id.
     pub marked: BTreeSet<String>,
     /// One line for the person, until the next key: what happened, or why not.
     pub message: Option<String>,

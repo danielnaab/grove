@@ -69,8 +69,43 @@ pub fn may_run(item: &Item, rev: Option<&str>) -> std::result::Result<(), Refusa
     }
 }
 
-/// How an item that may run is confirmed: the policy for its class, or why a person has to decide.
-pub fn confirm(item: &Item, tty: bool, execute: bool) -> std::result::Result<Policy, Refusal> {
+/// The variables that mark an agent's (or a pot run's) environment, as homelab's `pot-runner-grant` checks them.
+pub const AGENT_MARKERS: [&str; 4] = ["CLAUDECODE", "CODEX_SANDBOX", "POT", "POT_POLICY"];
+
+/// The first agent marker set in this environment (non-empty), if any.
+pub fn agent_marker() -> Option<&'static str> {
+    marker_in(|name| std::env::var_os(name).is_some_and(|v| !v.is_empty()))
+}
+
+fn marker_in(set: impl Fn(&str) -> bool) -> Option<&'static str> {
+    AGENT_MARKERS.into_iter().find(|name| set(name))
+}
+
+/// How an item that may run is confirmed: the policy for its class, or why a person has to decide. A confirm class
+/// (`push`, `sign`, `merge`, `host`) is refused under an agent marker, whatever the terminal: the `y` is a person's.
+/// It is a guard against an agent answering by mistake, not a boundary (an agent can unset a variable); the lead
+/// runs `grove do` in a Rex pane, which starts without them.
+pub fn confirm(
+    item: &Item,
+    tty: bool,
+    execute: bool,
+    agent: Option<&str>,
+) -> std::result::Result<Policy, Refusal> {
+    if item.class >= Class::Push
+        && item.class != Class::Manual
+        && let Some(marker) = agent
+    {
+        return Err((
+            format!(
+                "an agent marker is set ({marker}): {} steps need a person's fresh y, in a terminal without one",
+                item.class.name()
+            ),
+            Some(format!(
+                "grove do {} in a pane of your own (a Rex pane starts without it)",
+                item.short
+            )),
+        ));
+    }
     match policy(item.class, tty, execute) {
         Policy::NeedsYou(why) => {
             let try_ = matches!(item.class, Class::Read | Class::Local)
@@ -107,7 +142,11 @@ pub fn header(ctx: &Context, item: &Item) -> Vec<String> {
     if let Some(signer) = signer(item) {
         lines.push(format!("  signed with {signer}"));
     }
-    if item.kind == "forge.pr" && item.class >= Class::Push {
+    if let Some(merges) = &item.merges {
+        for (n, line) in crate::inbox::merge::lines(merges).iter().enumerate() {
+            lines.push(format!("  {}  {line}", if n == 0 { "merges" } else { "      " }));
+        }
+    } else if item.kind == "forge.pr" && item.class >= Class::Push {
         lines
             .push("  the forge marks the pull request merged when its commit reaches the base branch".into());
     }
@@ -142,22 +181,111 @@ pub fn question(ctx: &Context, item: &Item) -> String {
         question.push_str(", signed with ");
         question.push_str(signer);
     }
+    if let Some(merges) = &item.merges {
+        question.push_str(", merging ");
+        question.push_str(&merged(merges));
+    }
     question.push('?');
     question
 }
 
-/// What several Lands ask before their one fresh `y`: each push, as shown.
-pub fn question_many(ctx: &Context, items: &[&Item]) -> String {
-    let steps: Vec<String> = items
-        .iter()
-        .flat_map(|i| i.next.iter().map(|s| crate::inbox::shown_step(ctx, s)))
-        .collect();
-    let host = items.first().map_or("", |i| i.where_.as_str());
+/// `HOST/OWNER/NAME #N into BASE at SHA, a merge commit`.
+fn merged(m: &crate::inbox::merge::Merges) -> String {
     format!(
-        "land {} pull requests on {host} (push): {}?",
-        items.len(),
-        steps.join("; ")
+        "{} #{} into {} at {}, a {}",
+        m.repo, m.number, m.base, m.head_sha, m.style
     )
+}
+
+/// What several Lands and Merges ask before their one fresh `y`: every pull request and its steps, as shown.
+pub fn question_many(ctx: &Context, items: &[&Item]) -> String {
+    let host = items.first().map_or("", |i| i.where_.as_str());
+    if items.iter().all(|i| i.merges.is_none()) {
+        let steps: Vec<String> = items
+            .iter()
+            .flat_map(|i| i.next.iter().map(|s| crate::inbox::shown_step(ctx, s)))
+            .collect();
+        return format!(
+            "land {} pull requests on {host} (push): {}?",
+            items.len(),
+            steps.join("; ")
+        );
+    }
+    let each: Vec<String> = items
+        .iter()
+        .map(|i| {
+            let steps: Vec<String> = i.next.iter().map(|s| crate::inbox::shown_step(ctx, s)).collect();
+            let what = match &i.merges {
+                Some(m) => format!("merge {}", merged(m)),
+                None => format!("land {}", i.title),
+            };
+            format!("{what}: {}", steps.join("; "))
+        })
+        .collect();
+    let verb = if items.iter().all(|i| i.merges.is_some()) {
+        "merge"
+    } else {
+        "land and merge"
+    };
+    let class = items.iter().map(|i| i.class).max().unwrap_or(Class::Push).name();
+    format!(
+        "{verb} {} pull requests on {host} ({class}): {}?",
+        items.len(),
+        each.join(" | ")
+    )
+}
+
+/// Whether a step of the item merges a pull request: then `grove do` reads its forge facts past the cache before it
+/// shows anything (reserved-steps note §1.3).
+pub fn merges(item: &Item) -> bool {
+    item.merges.is_some()
+}
+
+/// Read the forge facts of these items' repositories again past the cache (a narrowed refresh), so the inbox
+/// derived next shows the head, CI and `mergeable` as they are now. Nothing when none merges. When they cannot be
+/// read now (the forge fails, the credential is missing), why: the cache's facts are not shown as current, and the
+/// merge runs nothing.
+pub fn reread_merges(
+    ctx: &Context,
+    setup: &crate::commands::Setup,
+    items: &[&Item],
+) -> std::result::Result<(), String> {
+    let merging: Vec<&Item> = items.iter().copied().filter(|i| merges(i)).collect();
+    if merging.is_empty() {
+        return Ok(());
+    }
+    let repos: Vec<String> = merging.iter().flat_map(|i| i.touches()).collect();
+    let which: Vec<usize> = setup
+        .repos
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| repos.contains(&crate::inbox::repo_identity(ctx, r)))
+        .map(|(i, _)| i)
+        .collect();
+    if setup.config.forges.is_empty() || which.is_empty() {
+        return Err(format!("{} is on no forge grove reads here", repos.join(", ")));
+    }
+    let report = crate::forge::read::read(ctx, setup, Some(&which), crate::forge::read::Mode::Refresh);
+    let mut why = Vec::new();
+    for repo in &report.repos {
+        let forge = report.forges.iter().find(|f| f.name == repo.forge);
+        if let Some(Err(e)) = forge.map(|f| &f.refresh.value) {
+            why.push(format!("{}: {e}", repo.name));
+        } else if let Err(e) = &repo.pulls.value {
+            why.push(format!("{}: {e}", repo.name));
+        }
+    }
+    if report.repos.is_empty() {
+        why.push(format!("{}: not on a forge grove reads", repos.join(", ")));
+    }
+    if why.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "could not read its forge facts again, so the merge runs nothing ({})",
+            why.join("; ")
+        ))
+    }
 }
 
 /// Re-derive the inbox and check that `shown` may run as the person saw it: still in the inbox, with the same rev,
@@ -171,6 +299,12 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
             Some("run grove on the host, outside pot".into()),
         ));
     }
+    // A merge is re-derived past the cache: its head, CI and `mergeable` as the forge has them now.
+    if merges(shown) {
+        let setup = crate::commands::Setup::load(ctx).map_err(|e| (e.message, e.try_.or(e.fix)))?;
+        reread_merges(ctx, &setup, &[shown])
+            .map_err(|why| (why, Some("grove forge --refresh".to_string())))?;
+    }
     let inbox = crate::inbox::derive(ctx, crate::inbox::ForgeMode::Cached)
         .map_err(|e| (e.message, e.try_.or(e.fix)))?;
     let Some(mut item) = inbox.items.into_iter().find(|i| i.id == shown.id) else {
@@ -180,7 +314,12 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
         ));
     };
     if let Some(key) = shown.chosen {
-        item = item.choose(key).ok_or_else(|| {
+        let chosen = if key == "merge" {
+            item.merge()
+        } else {
+            item.choose(key)
+        };
+        item = chosen.ok_or_else(|| {
             (
                 format!("{} no longer offers {key}", shown.short),
                 Some(format!("grove show {}", shown.short)),
@@ -188,7 +327,7 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
         })?;
     }
     may_run(&item, Some(&shown.rev))?;
-    if item.next != shown.next || item.signs != shown.signs {
+    if item.next != shown.next || item.signs != shown.signs || item.merges != shown.merges {
         return Err((
             "its steps changed since they were shown".into(),
             Some(format!("grove show {}", item.short)),
@@ -254,6 +393,32 @@ impl Via {
             Via::Tui => "tui",
         }
     }
+}
+
+/// Ask `question` on the controlling terminal and read the answer from it (`/dev/tty`), never from stdin: a `y`
+/// piped into grove does not answer. `Err` when `/dev/tty` cannot be opened (no controlling terminal): then nothing
+/// runs. A guard, not a boundary: whatever feeds the terminal itself (a pty, `script(1)`'s input) still answers.
+pub fn ask_tty(question: &str) -> std::result::Result<bool, String> {
+    let tty = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+        .map_err(|e| format!("cannot open /dev/tty to ask ({e})"))?;
+    let mut out = tty
+        .try_clone()
+        .map_err(|e| format!("cannot use /dev/tty ({e})"))?;
+    Ok(ask(question, &mut std::io::BufReader::new(tty), &mut out))
+}
+
+/// Whether a confirm class can be asked here: stdin is a terminal and `/dev/tty` opens.
+pub fn can_ask() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal()
+        && std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+            .is_ok()
 }
 
 /// Ask `question` on `out` and read one line from `input`: only `y` runs; anything else, or end of input,
@@ -478,6 +643,13 @@ fn spawn(argv: &[String], cwd: &std::path::Path, quiet: bool) -> Ran {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn agent_markers() {
+        assert_eq!(marker_in(|_| false), None);
+        assert_eq!(marker_in(|n| n == "CODEX_SANDBOX"), Some("CODEX_SANDBOX"));
+        assert_eq!(marker_in(|n| n == "POT" || n == "CLAUDECODE"), Some("CLAUDECODE"));
+    }
 
     #[test]
     fn confirm_policy() {

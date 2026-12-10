@@ -134,6 +134,30 @@ pub struct PullView {
     /// You are a requested reviewer, or the review search found it.
     pub review_requested: bool,
     pub ci: PullCi,
+    /// What a merge needs, read only for a merge candidate (reserved-steps note §1.2): an open pull request that is
+    /// yours, an agent's or requests your review, no draft, with CI `success` at its head. Absent otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merge: Option<MergeView>,
+}
+
+/// The forge's merge gate for a candidate, as read (reserved-steps note §1.1, §1.2).
+#[derive(Debug, Clone, Serialize)]
+pub struct MergeView {
+    /// The base branch's protection rule (Forgejo): null when the base has none. Absent on a forge where grove
+    /// reads no merge gate (GitHub).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub protection: Option<Fact<Option<api::Protection>>>,
+    /// How many protection rules the repository has, when they were read: some, none of which protects the base,
+    /// makes the merge yours (it fails closed).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rules: Option<usize>,
+    /// Official approvals at the head that are neither stale nor dismissed: read only when the rule requires some.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub approvals: Option<Fact<u64>>,
+    /// Whether the repository allows merge commits; null when the forge does not say.
+    pub allow_merge_commits: Fact<Option<bool>>,
+    /// Whether the forge says it merges cleanly; null while it has not said.
+    pub mergeable: Option<bool>,
 }
 
 /// A pull request's CI at its head: a state (`unknown` with a reason when it could not be read) and contexts.
@@ -520,6 +544,36 @@ struct Gathered {
     pulls: Vec<Read<Vec<Pull>>>,
     /// CI per head SHA, keyed `slug@sha`.
     pull_ci: BTreeMap<String, Read<api::Ci>>,
+    /// Per repository: what grove read of the repository itself (its default branch, merge commits allowed).
+    info: Vec<Option<Read<api::RepoInfo>>>,
+    /// Per repository with a merge candidate: its branch protection rules (Forgejo).
+    protections: Vec<Option<Read<Vec<api::Protection>>>>,
+    /// Per merge candidate, keyed `slug#N`: the pull request itself (GitHub) and its reviews (Forgejo, when its
+    /// base's rule requires approvals).
+    candidates: BTreeMap<String, Candidate>,
+}
+
+#[derive(Default)]
+struct Candidate {
+    now: Option<Read<api::PullNow>>,
+    reviews: Option<Read<Vec<api::Review>>>,
+}
+
+/// The protection rule for `base` among `rules`, as Forgejo picks it: the rule named exactly for the branch, else
+/// the first whose name is a glob that matches it (`*` does not cross `/`). A name that is no valid glob matches
+/// nothing; a repository with rules none of which matches makes the merge yours (`inbox::merge`), so a glob grove
+/// reads differently fails closed.
+fn rule_for<'r>(rules: &'r [api::Protection], base: &str) -> Option<&'r api::Protection> {
+    let options = glob::MatchOptions {
+        case_sensitive: true,
+        require_literal_separator: true,
+        require_literal_leading_dot: false,
+    };
+    rules.iter().find(|r| r.rule == base).or_else(|| {
+        rules
+            .iter()
+            .find(|r| glob::Pattern::new(&r.rule).is_ok_and(|p| p.matches_with(base, options)))
+    })
 }
 
 enum Task<'t> {
@@ -536,11 +590,13 @@ enum Out {
     Repo(
         usize,
         Read<String>,
+        Option<Read<api::RepoInfo>>,
         Option<Read<api::Ci>>,
         Option<Read<Vec<Pull>>>,
     ),
 }
 
+#[allow(clippy::too_many_lines)] // the refresh's reads, in the order they depend on each other
 fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[Target]) -> Gathered {
     let owners: BTreeSet<String> = targets
         .iter()
@@ -555,16 +611,23 @@ fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[T
         Task::Search(owner) => Out::Search((*owner).to_string(), adapter.repos_with_pulls(cx, owner)),
         Task::Repo(i) => {
             let t = &targets[*i];
-            let branch = match &t.local_branch {
-                Some(b) => Ok(Seen {
+            let (branch, info) = if let Some(b) = &t.local_branch {
+                let local = Seen {
                     value: b.clone(),
                     observed_at: cx.now,
-                }),
-                None => adapter.default_branch(cx, &t.slug),
+                };
+                (Ok(local), None)
+            } else {
+                let info = adapter.repo(cx, &t.slug);
+                let branch = info.clone().map(|s| Seen {
+                    value: s.value.default_branch,
+                    observed_at: s.observed_at,
+                });
+                (branch, Some(info))
             };
             let ci = branch.as_ref().ok().map(|b| adapter.ci(cx, &t.slug, &b.value));
             let pulls = (adapter.kind() == ForgeKind::GitHub).then(|| adapter.open_pulls(cx, &t.slug));
-            Out::Repo(*i, branch, ci, pulls)
+            Out::Repo(*i, branch, info, ci, pulls)
         }
     });
 
@@ -575,6 +638,7 @@ fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[T
         .map(|_| Err(ForgeError::NotCached("not read".into())))
         .collect();
     let mut ci: Vec<Option<Read<api::Ci>>> = (0..targets.len()).map(|_| None).collect();
+    let mut info: Vec<Option<Read<api::RepoInfo>>> = (0..targets.len()).map(|_| None).collect();
     let mut pulls: Vec<Option<Read<Vec<Pull>>>> = (0..targets.len()).map(|_| None).collect();
     for out in outs {
         match out {
@@ -584,10 +648,11 @@ fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[T
                 searches.insert(owner, r);
             }
             Out::Search(_, None) => {}
-            Out::Repo(i, b, c, p) => {
-                branch[i] = b;
-                ci[i] = c;
-                pulls[i] = p;
+            Out::Repo(i, read_branch, read_info, read_ci, read_pulls) => {
+                branch[i] = read_branch;
+                info[i] = read_info;
+                ci[i] = read_ci;
+                pulls[i] = read_pulls;
             }
         }
     }
@@ -629,11 +694,14 @@ fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[T
         .into_iter()
         .collect();
     let read_ci = crate::parallel::map(&heads, |(slug, sha)| adapter.ci(cx, slug, sha));
-    let pull_ci = heads
+    let pull_ci: BTreeMap<String, Read<api::Ci>> = heads
         .into_iter()
         .zip(read_ci)
         .map(|((slug, sha), r)| (format!("{slug}@{sha}"), r))
         .collect();
+
+    let (protections, candidates) =
+        merge_reads(adapter, cx, targets, &me, &reviews, &pulls, &pull_ci, &mut info);
     Gathered {
         me,
         reviews,
@@ -641,7 +709,96 @@ fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[T
         ci,
         pulls,
         pull_ci,
+        info,
+        protections,
+        candidates,
     }
+}
+
+type MergeReads = (
+    Vec<Option<Read<Vec<api::Protection>>>>,
+    BTreeMap<String, Candidate>,
+);
+
+/// The merge reads of the merge candidates (reserved-steps note §1.2): an open pull request that is yours, an
+/// agent's or requests your review, no draft, with CI `success` at its head. Only they cost these reads: the
+/// repository (when not read already), its branch protection, and per candidate the pull request itself (GitHub)
+/// or its reviews (Forgejo, when the base's rule requires approvals).
+#[allow(clippy::too_many_arguments)] // what the refresh read so far, by reference
+fn merge_reads(
+    adapter: &dyn api::Forge,
+    cx: &Call,
+    targets: &[Target],
+    me: &Read<String>,
+    reviews: &Read<Vec<PullRef>>,
+    pulls: &[Read<Vec<Pull>>],
+    pull_ci: &BTreeMap<String, Read<api::Ci>>,
+    info: &mut [Option<Read<api::RepoInfo>>],
+) -> MergeReads {
+    let login = me.as_ref().ok().map(|m| m.value.to_ascii_lowercase());
+    let requested: BTreeSet<(String, u64)> = reviews
+        .as_ref()
+        .map(|seen| {
+            seen.value
+                .iter()
+                .map(|p| (p.slug.to_ascii_lowercase(), p.number))
+                .collect()
+        })
+        .unwrap_or_default();
+    let wanted: Vec<(usize, &Pull)> = targets
+        .iter()
+        .enumerate()
+        .zip(pulls)
+        .filter_map(|((i, t), p)| p.as_ref().ok().map(|p| (i, t, p)))
+        .flat_map(|(i, t, p)| p.value.iter().map(move |pull| (i, t, pull)))
+        .filter(|(_, t, pull)| {
+            let ci_green = pull_ci
+                .get(&format!("{}@{}", t.slug, pull.head_sha))
+                .and_then(|r| r.as_ref().ok())
+                .is_some_and(|c| c.value.state() == api::State::Success);
+            let me = |name: &str| login.as_deref() == Some(name.to_ascii_lowercase().as_str());
+            let whose = me(&pull.author)
+                || pull.head.starts_with("agent/")
+                || pull.requested_reviewers.iter().any(|r| me(r))
+                || requested.contains(&(t.slug.to_ascii_lowercase(), pull.number));
+            whose && !pull.draft && !pull.head_sha.is_empty() && ci_green
+        })
+        .map(|(i, _, pull)| (i, pull))
+        .collect();
+    let repos: Vec<usize> = wanted
+        .iter()
+        .map(|(i, _)| *i)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let repo_reads = crate::parallel::map(&repos, |&i| {
+        let t = &targets[i];
+        let info = info[i].is_none().then(|| adapter.repo(cx, &t.slug));
+        (info, adapter.protections(cx, &t.slug))
+    });
+    let mut protections: Vec<Option<Read<Vec<api::Protection>>>> = (0..targets.len()).map(|_| None).collect();
+    for (&i, (read, rules)) in repos.iter().zip(repo_reads) {
+        if read.is_some() {
+            info[i] = read;
+        }
+        protections[i] = rules;
+    }
+    let pull_reads = crate::parallel::map(&wanted, |(i, pull)| {
+        let t = &targets[*i];
+        let now = (adapter.kind() == ForgeKind::GitHub).then(|| adapter.pull(cx, &t.slug, pull.number));
+        let gated = protections[*i]
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .and_then(|rules| rule_for(&rules.value, &pull.base))
+            .is_some_and(|rule| rule.required_approvals > 0);
+        let reviews = if gated {
+            adapter.reviews(cx, &t.slug, pull.number)
+        } else {
+            None
+        };
+        (format!("{}#{}", t.slug, pull.number), Candidate { now, reviews })
+    });
+    (protections, pull_reads.into_iter().collect())
 }
 
 fn fact<T, U>(read: Read<T>, source: &str, now: SystemTime, map: impl FnOnce(T) -> U) -> Fact<U> {
@@ -713,11 +870,14 @@ fn assemble(
 
     let mut repos = Vec::new();
     let pull_ci = gathered.pull_ci;
-    for (((t, branch), ci), pulls) in targets
+    let mut candidates = gathered.candidates;
+    for (((((t, branch), ci), pulls), info), protections) in targets
         .iter()
         .zip(gathered.branch)
         .zip(gathered.ci)
         .zip(gathered.pulls)
+        .zip(gathered.info)
+        .zip(gathered.protections)
     {
         let branch_source = if t.local_branch.is_some() { "git" } else { source };
         let default_branch = fact(branch, branch_source, now, |b| b);
@@ -733,7 +893,10 @@ fn assemble(
         let pulls = fact(pulls, source, now, |pulls| {
             pulls
                 .into_iter()
-                .map(|pull| {
+                .map(|mut pull| {
+                    let merge = candidates
+                        .remove(&format!("{}#{}", t.slug, pull.number))
+                        .map(|c| merge_view(c, &mut pull, info.as_ref(), protections.as_ref(), source, now));
                     let ci = match pull_ci.get(&format!("{}@{}", t.slug, pull.head_sha)) {
                         Some(Ok(seen)) => PullCi {
                             state: seen.value.state().name().into(),
@@ -757,6 +920,7 @@ fn assemble(
                         review_requested: pull.requested_reviewers.iter().any(|r| is_me(r))
                             || review_keys.contains(&(t.slug.to_ascii_lowercase(), pull.number)),
                         ci,
+                        merge,
                         pull,
                     }
                 })
@@ -786,4 +950,144 @@ fn assemble(
         credential: None,
     };
     (view, repos)
+}
+
+/// A candidate's merge facts from what was read. GitHub's `mergeable` comes from the pull request itself, and the
+/// `pull` fact takes it too.
+fn merge_view(
+    candidate: Candidate,
+    pull: &mut Pull,
+    info: Option<&Read<api::RepoInfo>>,
+    protections: Option<&Read<Vec<api::Protection>>>,
+    source: &str,
+    now: SystemTime,
+) -> MergeView {
+    let mut mergeable = pull.mergeable;
+    if let Some(read) = candidate.now {
+        match read {
+            Ok(seen) => {
+                pull.mergeable = seen.value.mergeable;
+                mergeable = seen.value.merges_cleanly();
+            }
+            Err(_) => mergeable = None,
+        }
+    }
+    let protection = protections.map(|read| match read {
+        Ok(seen) => Fact::known(
+            rule_for(&seen.value, &pull.base).cloned(),
+            source,
+            seen.observed_at,
+        ),
+        Err(e) => Fact::unknown(e.to_string(), source, now),
+    });
+    let rules = protections
+        .and_then(|read| read.as_ref().ok())
+        .map(|seen| seen.value.len());
+    let approvals = candidate.reviews.map(|read| {
+        fact(read, source, now, |reviews| {
+            api::approvals_at(&reviews, &pull.head_sha)
+        })
+    });
+    let allow_merge_commits = match info {
+        Some(Ok(seen)) => Fact::known(seen.value.allow_merge_commits, source, seen.observed_at),
+        Some(Err(e)) => Fact::unknown(e.to_string(), source, now),
+        None => Fact::unknown("not read", source, now),
+    };
+    MergeView {
+        protection,
+        rules,
+        approvals,
+        allow_merge_commits,
+        mergeable,
+    }
+}
+
+/// One pull request as the forge has it now, past the cache (`grove forge ADDRESS --pr N --expect-…`, reserved-steps
+/// note §1.3): the pull request, CI at its head when it is open, and its merge commit's parents when it merged.
+#[derive(Debug, Serialize)]
+pub struct PullCheck {
+    /// The repository's identity: `FORGE_HOST/OWNER/NAME`.
+    pub repo: String,
+    /// `OWNER/NAME`.
+    pub slug: String,
+    pub pull: api::PullNow,
+    /// CI's state at the head (`success`, `pending`, `failure`, `none`), when it is open.
+    pub ci: Option<&'static str>,
+    /// The merge commit's parents, when it merged.
+    pub parents: Option<Vec<String>>,
+    pub source: &'static str,
+    pub observed_at: crate::observe::Time,
+}
+
+/// Read pull request `number` of repository `index` now: a narrowed read of that one pull request past the cache.
+/// It writes nothing (the cache is neither read nor changed). An error says why it could not be read.
+pub fn pull_check(ctx: &Context, setup: &Setup, index: usize, number: u64) -> Result<PullCheck, String> {
+    if std::env::var_os("POT_POLICY").is_some() {
+        return Err(INSIDE_POT.into());
+    }
+    let repo = &setup.repos[index];
+    let forge = setup
+        .config
+        .forges
+        .iter()
+        .find(|f| !targets(setup, f, Some(&[index])).is_empty())
+        .ok_or_else(|| {
+            format!(
+                "{} is on no forge grove reads ([forges] in grove.toml)",
+                repo.name
+            )
+        })?;
+    let target = targets(setup, forge, Some(&[index])).remove(0);
+    let secret = secret::obtain(ctx, forge.credential.as_deref()).map_err(|m| m.reason())?;
+    let http = super::http::Ureq::new();
+    let mut cx = Call::new(
+        &http,
+        api_base(forge),
+        Cache::empty(),
+        ctx.now,
+        Instant::now() + REFRESH_DEADLINE,
+    );
+    cx.offline = false;
+    cx.auth = Some(match forge.kind {
+        ForgeKind::Forgejo => ("token", &secret),
+        ForgeKind::GitHub => ("Bearer", &secret),
+    });
+    cx.headers = match forge.kind {
+        ForgeKind::Forgejo => vec![("Accept", "application/json")],
+        ForgeKind::GitHub => vec![
+            ("Accept", "application/vnd.github+json"),
+            ("X-GitHub-Api-Version", "2022-11-28"),
+        ],
+    };
+    let adapter: Box<dyn api::Forge> = match forge.kind {
+        ForgeKind::Forgejo => Box::new(Forgejo),
+        ForgeKind::GitHub => Box::new(GitHub { api: cx.api.clone() }),
+    };
+    let slug = &target.slug;
+    let pull = adapter.pull(&cx, slug, number).map_err(|e| e.to_string())?.value;
+    let ci = if pull.state == "open" && !pull.head_sha.is_empty() {
+        Some(
+            adapter
+                .ci(&cx, slug, &pull.head_sha)
+                .map_err(|e| e.to_string())?
+                .value
+                .state()
+                .name(),
+        )
+    } else {
+        None
+    };
+    let parents = match (&pull.merged, &pull.merge_commit_sha) {
+        (true, Some(sha)) => Some(adapter.parents(&cx, slug, sha).map_err(|e| e.to_string())?.value),
+        _ => None,
+    };
+    Ok(PullCheck {
+        repo: target.id,
+        slug: slug.clone(),
+        pull,
+        ci,
+        parents,
+        source: forge.kind.name(),
+        observed_at: crate::observe::Time(ctx.now),
+    })
 }

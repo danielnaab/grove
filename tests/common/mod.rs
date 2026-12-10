@@ -110,12 +110,13 @@ impl World {
     }
 
     /// The grove binary for trycmd, which runs it with the test's own environment plus `env()`: a wrapper that
-    /// drops the test's `POT_*` variables first, so tests run inside a pot run (`POT_POLICY` set) behave as on the
-    /// host. (Removing them from the test process would need `unsafe`; `grove()` clears the environment instead.)
+    /// drops the test's `POT_*` variables and agent markers (`CLAUDECODE`, `CODEX_SANDBOX`, `POT`) first, so tests
+    /// run by an agent or inside a pot run behave as on the host. (Removing them from the test process would need
+    /// `unsafe`; `grove()` clears the environment instead.)
     pub fn grove_bin(&self) -> PathBuf {
         let pot: Vec<String> = std::env::vars_os()
             .filter_map(|(k, _)| k.into_string().ok())
-            .filter(|k| k.starts_with("POT_"))
+            .filter(|k| k.starts_with("POT_") || ["CLAUDECODE", "CODEX_SANDBOX", "POT"].contains(&k.as_str()))
             .collect();
         if pot.is_empty() {
             return PathBuf::from(env!("CARGO_BIN_EXE_grove"));

@@ -6,8 +6,6 @@
 //! repositories' forge facts past the cache's time), which also updates grove's saved inbox (`act::read_again`). Nothing runs when any named item may not: a person
 //! decides first.
 
-use std::io::IsTerminal;
-
 use serde::Serialize;
 
 use super::Setup;
@@ -61,7 +59,24 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         return Err(Error::new("--rev guards one item; give one ITEM with it").try_("grove do --help"));
     }
     let setup = Setup::load(ctx)?;
-    let inbox = inbox::collect(ctx, &setup)?;
+    let mut inbox = inbox::collect(ctx, &setup)?;
+    // A merge is re-derived past the cache before anything is shown (reserved-steps note §1.3): its head, CI and
+    // `mergeable` as the forge has them now. A `--rev` that no longer matches then runs nothing.
+    let first = resolve(&inbox, args.items)?;
+    let merging: Vec<Item> = first
+        .iter()
+        .filter_map(|i| match args.alt {
+            Some("merge") => i.merge(),
+            Some(_) => None,
+            None => Some((*i).clone()),
+        })
+        .filter(act::merges)
+        .collect();
+    let mut unread = None;
+    if !merging.is_empty() {
+        unread = act::reread_merges(ctx, &setup, &merging.iter().collect::<Vec<_>>()).err();
+        inbox = inbox::collect(ctx, &setup)?;
+    }
     let items = resolve(&inbox, args.items)?;
     let chosen = args.alt.map(|key| alternatives(&items, key)).transpose()?;
     let items: Vec<&Item> = match &chosen {
@@ -73,11 +88,16 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         }
     };
 
-    let tty = std::io::stdin().is_terminal();
+    // A terminal: stdin is one and /dev/tty opens (the answer is read from /dev/tty, never from stdin).
+    let tty = act::can_ask();
     // What each item needs before it may run: nothing (a policy), or a refusal and a command that helps.
     let checks: Vec<std::result::Result<Policy, Refusal>> = items
         .iter()
-        .map(|i| act::may_run(i, args.rev).and_then(|()| confirm(i, args, tty)))
+        .map(|i| match &unread {
+            // Its facts could not be read now: the cache's are not shown as current, and nothing runs.
+            Some(why) if act::merges(i) => Err((why.clone(), Some("grove forge --refresh".to_string()))),
+            _ => act::may_run(i, args.rev).and_then(|()| confirm(ctx, i, args, tty)),
+        })
         .collect();
 
     if !ctx.json {
@@ -107,9 +127,11 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         return Ok(if refused { Exit::NeedsYou } else { Exit::Ok });
     }
 
-    // Every item may run. Confirm: a confirm class (which runs alone, but for several Lands) asks for a fresh y.
+    // Every item may run. Confirm: a confirm class (which runs alone, but for several Lands and Merges) asks for a
+    // fresh y.
     let mut confirmed = Vec::new();
-    if items.len() > 1 && items.iter().all(|i| i.is_land()) {
+    let several = items.len() > 1 && items.iter().all(|i| i.is_land() || i.is_merge());
+    if several {
         if let Some(declined) = ask_many(ctx, &items) {
             return Ok(declined);
         }
@@ -119,18 +141,14 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         match check {
             Ok(Policy::Run(how)) => confirmed.push(*how),
             Ok(Policy::Ask) => {
-                if ask(ctx, item) {
-                    confirmed.push(Confirmed::Answer);
-                } else {
+                if let Some(why) = ask(ctx, item) {
                     if !ctx.json {
-                        crate::outln!("not run: declined");
+                        crate::outln!("not run: {why}");
                     }
-                    print_body(
-                        ctx,
-                        vec![result(item, None, Vec::new(), Some("declined".into()), None)],
-                    );
+                    print_body(ctx, vec![result(item, None, Vec::new(), Some(why), None)]);
                     return Ok(Exit::NeedsYou);
                 }
+                confirmed.push(Confirmed::Answer);
             }
             Ok(Policy::NeedsYou(_)) | Err(_) => unreachable!("refusals returned above"),
         }
@@ -138,16 +156,42 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
 
     let mut counter = act::Counter::default();
     let mut ran = Vec::new();
-    for (item, how) in items.iter().zip(&confirmed) {
+    let mut skipped: Vec<Option<String>> = Vec::new();
+    for (n, (item, how)) in items.iter().zip(&confirmed).enumerate() {
+        // Several under one y: each pull request is re-derived just before its steps (the first was, above), and
+        // one that changed since it was shown is skipped and reported.
+        if several && n > 0 {
+            let now = Context {
+                now: std::time::SystemTime::now(),
+                ..ctx.clone()
+            };
+            if let Err((why, _)) = act::prepare(&now, item) {
+                if !ctx.json {
+                    crate::outln!("skipped {} {}: {why}", item.kind, item.short);
+                }
+                skipped.push(Some(why));
+                ran.push(Vec::new());
+                continue;
+            }
+        }
+        skipped.push(None);
         ran.push(act::run(ctx, item, *how, act::Via::Cli, &mut counter, ctx.json)?);
     }
 
     // Read your writes, and re-derive: did each item end?
     let after = act::read_again(ctx, &setup, &items, inbox::ForgeMode::Auto);
     let ended = |item: &Item| after.as_ref().map(|a| a.items.iter().all(|i| i.id != item.id));
-    let failed = ran.iter().filter(|steps| !steps.iter().all(Ran::ok)).count();
+    let failed = ran
+        .iter()
+        .zip(&skipped)
+        .filter(|(steps, skip)| skip.is_some() || !steps.iter().all(Ran::ok))
+        .count();
     let mut results = Vec::new();
-    for ((item, how), steps) in items.iter().zip(&confirmed).zip(ran) {
+    for (((item, how), steps), skip) in items.iter().zip(&confirmed).zip(ran).zip(skipped) {
+        if let Some(why) = skip {
+            results.push(result(item, None, Vec::new(), Some(why), None));
+            continue;
+        }
         let ended = ended(item);
         if !ctx.json {
             match ended {
@@ -179,18 +223,20 @@ fn resolve<'a>(inbox: &'a inbox::Inbox, handles: &[String]) -> Result<Vec<&'a It
     Ok(items)
 }
 
-/// Several Lands' one question; `Some(exit)` when it was declined (and the JSON printed).
+/// Several Lands' and Merges' one question; `Some(exit)` when it was declined (and the JSON printed).
 fn ask_many(ctx: &Context, items: &[&Item]) -> Option<Exit> {
     let question = act::question_many(ctx, items);
-    if act::ask(&question, &mut std::io::stdin().lock(), &mut std::io::stderr()) {
-        return None;
-    }
+    let why = match act::ask_tty(&question) {
+        Ok(true) => return None,
+        Ok(false) => "declined".to_string(),
+        Err(why) => why,
+    };
     if !ctx.json {
-        crate::outln!("not run: declined");
+        crate::outln!("not run: {why}");
     }
     let results = items
         .iter()
-        .map(|i| result(i, None, Vec::new(), Some("declined".into()), None))
+        .map(|i| result(i, None, Vec::new(), Some(why.clone()), None))
         .collect();
     print_body(ctx, results);
     Some(Exit::NeedsYou)
@@ -201,7 +247,11 @@ fn alternatives(items: &[&Item], key: &str) -> Result<Vec<Item>> {
     items
         .iter()
         .map(|i| {
-            let chosen = if key == "land" { i.land() } else { i.choose(key) };
+            let chosen = match key {
+                "land" => i.land(),
+                "merge" => i.merge(),
+                _ => i.choose(key),
+            };
             chosen.ok_or_else(|| {
                 let offers = if i.alternatives.is_empty() {
                     "it has no alternatives".to_string()
@@ -217,8 +267,8 @@ fn alternatives(items: &[&Item], key: &str) -> Result<Vec<Item>> {
 
 /// A confirm-class item runs alone.
 fn check_alone(items: &[&Item]) -> Result<()> {
-    // Several Lands go together, under one y: each is one push of the SHA it shows.
-    if items.len() > 1 && items.iter().all(|i| i.is_land()) {
+    // Several Lands and Merges go together, under one y: each is one push, or one merge, of the SHA it shows.
+    if items.len() > 1 && items.iter().all(|i| i.is_land() || i.is_merge()) {
         return Ok(());
     }
     if items.len() > 1
@@ -249,11 +299,11 @@ fn print_body(ctx: &Context, results: Vec<Result_>) {
 }
 
 /// How the item is confirmed. `--show` stops before this, so it never refuses.
-fn confirm(item: &Item, args: &Args, tty: bool) -> std::result::Result<Policy, Refusal> {
+fn confirm(ctx: &Context, item: &Item, args: &Args, tty: bool) -> std::result::Result<Policy, Refusal> {
     if args.show {
         return Ok(Policy::Ask);
     }
-    act::confirm(item, tty, args.execute)
+    act::confirm(item, tty, args.execute, ctx.agent)
 }
 
 fn result(
@@ -283,11 +333,12 @@ fn print_header(ctx: &Context, item: &Item) {
     }
 }
 
-/// The prompt for a confirm class: it repeats host, class and the steps, on stderr, and reads stdin.
-fn ask(ctx: &Context, item: &Item) -> bool {
-    act::ask(
-        &act::question(ctx, item),
-        &mut std::io::stdin().lock(),
-        &mut std::io::stderr(),
-    )
+/// The prompt for a confirm class: it repeats host, class and the steps on the terminal, and reads the answer
+/// from `/dev/tty` (never stdin). Why it does not run, when it does not: declined, or no `/dev/tty`.
+fn ask(ctx: &Context, item: &Item) -> Option<String> {
+    match act::ask_tty(&act::question(ctx, item)) {
+        Ok(true) => None,
+        Ok(false) => Some("declined".into()),
+        Err(why) => Some(why),
+    }
 }

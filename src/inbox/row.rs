@@ -158,6 +158,10 @@ pub fn cells(ctx: &Context, item: &Item) -> Cells {
             cells.title = rest.strip_prefix("switch ").unwrap_or(&rest).to_string();
         }
         kind if kind.starts_with("plan.") => cells.title = full,
+        "ask" => {
+            cells.reference = "ask".to_string();
+            cells.title = full;
+        }
         _ if item.repo.is_some() => cells.repo = name,
         _ => cells.reference = subject,
     }

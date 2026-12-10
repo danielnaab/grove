@@ -28,13 +28,14 @@ pub fn verb(kind: &str) -> &'static str {
         "forge.pr" => "Open PR",
         "forge.ci" => "Open CI",
         "forge.credential" => "Add token",
+        "ask" => "Do",
         _ => "Look",
     }
 }
 
 /// Each verb's short form, for the dashboard's verb column (`docs/concepts/inbox.md` §16): one word of at most six
 /// characters, so the column stays narrow. The full verb is in the detail pane, the status line and `grove inbox`.
-pub const WORDS: [(&str, &str); 23] = [
+pub const WORDS: [(&str, &str); 24] = [
     ("Push", "Push"),
     ("Fast-forward", "Sync"),
     ("See changes", "Look"),
@@ -57,6 +58,7 @@ pub const WORDS: [(&str, &str); 23] = [
     ("Land", "Land"),
     ("Land and tag", "Tag"),
     ("Merge", "Merge"),
+    ("Do", "Do"),
     ("Look", "Look"),
 ];
 
@@ -268,6 +270,17 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
                 .unwrap_or("the default branch");
             format!("CI failed on {branch}. Open the CI runs to see why.")
         }
+        "ask" => {
+            let ask = fact(facts, "ask");
+            let who = ask
+                .and_then(|a| a["requested_by"]["agent"].as_str())
+                .unwrap_or("an agent");
+            let why = ask.and_then(|a| a["why"].as_str()).unwrap_or_default();
+            format!(
+                "{who} asks you to run its steps, in its own words: \"{title}\" Why, as it says: \"{why}\" \
+                 Read every argument; run it only if you agree, or decline it (grove ask rm)."
+            )
+        }
         _ => format!("{title}."),
     }
 }
@@ -466,6 +479,7 @@ mod tests {
             "forge.pr",
             "forge.ci",
             "forge.credential",
+            "ask",
             "odd.kind",
         ] {
             let verb = verb(kind);

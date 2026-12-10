@@ -85,7 +85,7 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Hidden) -> bool) -> Result<()
             .try_(format!("ls -ld {}", dir.display()))
     };
     std::fs::create_dir_all(dir).map_err(fail)?;
-    let _lock = Lock::take(dir)?;
+    let _lock = Lock::take(dir.join(format!("{FILE}.lock")))?;
     let mut hidden = load(dir);
     hidden.hidden = VERSION;
     if !change(&mut hidden) {
@@ -97,12 +97,13 @@ pub fn update(dir: &Path, change: impl FnOnce(&mut Hidden) -> bool) -> Result<()
     std::fs::rename(&tmp, path(dir)).map_err(fail)
 }
 
-/// `hidden.json.lock`, created exclusively and removed on drop.
-struct Lock(PathBuf);
+/// A lock file (`hidden.json.lock`, `asks.lock`), created exclusively and removed on drop.
+pub(crate) struct Lock(PathBuf);
 
 impl Lock {
-    fn take(dir: &Path) -> Result<Lock> {
-        let file = dir.join(format!("{FILE}.lock"));
+    /// Take the lock `file`, waiting up to 5 seconds for another grove; one older than 30 seconds is taken over.
+    pub(crate) fn take(file: PathBuf) -> Result<Lock> {
+        let dir = file.parent().unwrap_or(Path::new("/")).to_path_buf();
         let start = Instant::now();
         loop {
             match std::fs::OpenOptions::new()

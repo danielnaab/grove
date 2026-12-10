@@ -27,7 +27,9 @@ of its `short`.
    | `read`, `local` | runs at once | prints the action and exits 10; runs with `--execute` |
    | `push`, `sign`, `merge`, `host` | asks; only a fresh `y` runs it, anything else declines (exit 10) | never runs (exit 10) |
 
-   A stopped run's `pot grant` is class `sign`: it grants in your name, so it never runs on one key.
+   A stopped run's `pot grant` is class `sign`: it grants in your name, so it never runs on one key. An
+   [ask](ask.md)'s steps are at least `push` whatever the ask declares, and `grove do` shows each argument on a line
+   of its own; before each step it checks that the ask is still on file as shown (same rev, not closed or expired).
 
    Under an agent marker (`CLAUDECODE`, `CODEX_SANDBOX`, `POT` or `POT_POLICY` set) a confirm class never runs
    (exit 10), tty or not: a guard against an agent answering, not a boundary.

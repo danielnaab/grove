@@ -55,6 +55,7 @@ each step its action class, so grove never guesses a class from a command line.
 | `forge.pr` | forge facts | open PR requesting Daniel's review, his own, or an agent's `agent/*` PR | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14); Merge (merge) when it is yours and merge-ready ([reserved steps](reserved-steps.md) §1) | closed or merged |
 | `forge.credential` | the forge's credential command | forge whose read credential is missing | how to make and save a read token (manual, §14) | the command prints a token |
 | `forge.ci` | forge facts | red CI on a default branch | `grove open REPO --ci` (read) | green, or a newer commit |
+| `ask` | asks in grove's state (`grove ask add`, [reserved steps](reserved-steps.md) §3) | open ask | its steps as filed, each `max(declared, push)`, `argv[0]` resolved to an absolute path | its `ends_when` holds (a logged run, another item's end, a path), it expires (within 7 days), or `grove ask rm` |
 
 Notes on the choices:
 

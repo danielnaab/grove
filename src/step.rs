@@ -129,8 +129,13 @@ pub fn class_of(steps: &[Step]) -> Class {
     steps.iter().map(Step::class).max().unwrap_or(Class::None)
 }
 
-/// Quote a word for a POSIX shell when it needs it. A leading `~/` is left bare so it still expands.
-fn quote(word: &str) -> String {
+/// Quote a word for a POSIX shell when it needs it. A leading `~/` is left bare so it still expands. A word with a
+/// control character or a bidi control is written in bash's `$'…'` form with those characters escaped, so what is
+/// shown cannot hide or reorder what runs.
+pub fn quote(word: &str) -> String {
+    if word.chars().any(crate::asks::hides_text) {
+        return escaped(word);
+    }
     let safe = |c: char| c.is_ascii_alphanumeric() || "-_./:@%+=,{}~".contains(c);
     if !word.is_empty() && word.chars().all(safe) {
         return word.to_string();
@@ -139,6 +144,27 @@ fn quote(word: &str) -> String {
         return format!("~/{}", quote(rest));
     }
     format!("'{}'", word.replace('\'', r"'\''"))
+}
+
+/// `$'…'`: `\'`, `\\`, `\xNN` for an ASCII control character, `\uNNNN` for any other that hides text.
+fn escaped(word: &str) -> String {
+    use std::fmt::Write;
+    let mut out = String::from("$'");
+    for c in word.chars() {
+        match c {
+            '\'' => out.push_str("\\'"),
+            '\\' => out.push_str("\\\\"),
+            c if c.is_ascii_control() => {
+                let _ = write!(out, "\\x{:02x}", u32::from(c));
+            }
+            c if crate::asks::hides_text(c) => {
+                let _ = write!(out, "\\u{:04x}", u32::from(c));
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('\'');
+    out
 }
 
 #[cfg(test)]
@@ -163,6 +189,7 @@ mod tests {
         );
         assert_eq!(shown(&odd), r"cd ~/'my dir' && sh -c 'echo it'\''s'");
         assert_eq!(shown(&Step::manual("ask the lead")), "ask the lead");
+        assert_eq!(quote("a\u{1b}[2J'\\\u{202e}"), r"$'a\x1b[2J\'\\\u202e'");
         let tilde = |p: &Path| p.display().to_string().replace("/home/u", "~");
         assert_eq!(pot.lines(tilde), ["cd ~/src/beta", "pot review a1b2 --fetch"]);
         assert_eq!(git.lines(tilde), ["git -C ~/src/beta push"]);

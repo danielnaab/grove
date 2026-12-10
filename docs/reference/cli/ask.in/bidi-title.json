@@ -1,0 +1,28 @@
+{
+  "ask": 1,
+  "slug": "pot-v0-11-1-release-files",
+  "title": "Attach release files \u202egz.rat\u202c",
+  "why": "The v0.11.1 release has no tarball; pot-action pins its sha256.",
+  "requested_by": {
+    "agent": "claude",
+    "thread": "notebook/tasks/2026-12/grove-inbox-cleanup.md"
+  },
+  "host": "testhost",
+  "steps": [
+    {
+      "argv": [
+        "gh",
+        "release",
+        "upload",
+        "v0.11.1",
+        "/tmp/pot-0.11.1.tar.gz"
+      ],
+      "cwd": "/",
+      "class": "push"
+    }
+  ],
+  "ends_when": {
+    "ran": true
+  },
+  "expires": "2026-12-12T15:00:00Z"
+}

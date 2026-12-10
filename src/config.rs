@@ -19,7 +19,7 @@
 //!   unknown key, and its value is never printed.
 //! - No committed grove.toml: use the defaults (`scan = ["~/src/*", "~/src/worktrees/*/*"]`) and say so.
 
-mod secrets;
+pub(crate) mod secrets;
 
 use std::path::{Path, PathBuf};
 

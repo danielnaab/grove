@@ -22,11 +22,13 @@
           inherit (pkgs) lib;
           craneLib = crane.mkLib pkgs;
 
-          # Cargo sources plus what the tests read: the transcripts (docs/), fixtures (tests/), deny.toml.
+          # Cargo sources plus what the tests read: the transcripts (docs/), fixtures (tests/), grove's own contracts
+          # (contracts/), deny.toml.
           src = lib.fileset.toSource {
             root = ./.;
             fileset = lib.fileset.unions [
               (craneLib.fileset.commonCargoSources ./.)
+              ./contracts
               ./docs
               ./tests
               ./deny.toml

@@ -131,6 +131,10 @@ pub fn header(ctx: &Context, item: &Item) -> Vec<String> {
     if let Some(key) = item.chosen {
         lines.push(format!("  alternative {key}: {}", item.verb));
     }
+    if item.kind == crate::inbox::asks::KIND {
+        lines.extend(crate::inbox::asks::shown(ctx, item));
+        return lines;
+    }
     for (n, step) in item.next.iter().enumerate() {
         lines.push(format!("  {}  {}", n + 1, crate::inbox::shown_step(ctx, step)));
     }
@@ -498,6 +502,17 @@ pub fn still_shown(signs: &crate::inbox::Signs) -> std::result::Result<(), Strin
     Ok(())
 }
 
+/// An ask changed, withdrawn or expired since it was shown runs nothing more: checked before each of its steps.
+fn ask_still_shown(ctx: &Context, item: &Item) -> Result<()> {
+    if item.kind != crate::inbox::asks::KIND {
+        return Ok(());
+    }
+    crate::asks::still_shown(ctx, &item.id, &item.rev).map_err(|why| {
+        crate::error::Error::new(format!("ran nothing more: {why}"))
+            .try_(format!("grove show {}", item.short))
+    })
+}
+
 /// Numbers actions within one invocation, so `TIME-PID-N` is unique per host.
 #[derive(Default)]
 pub struct Counter(usize);
@@ -520,6 +535,7 @@ pub fn run(
         let Step::Run { argv, cwd, class } = step else {
             break; // a manual step never reaches here: runs_here is false
         };
+        ask_still_shown(ctx, item)?;
         let signs = item.signs.as_ref().filter(|_| *class == Class::Sign);
         if let Some(signs) = signs {
             still_shown(signs).map_err(|why| {

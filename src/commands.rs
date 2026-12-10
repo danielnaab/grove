@@ -1,6 +1,7 @@
 //! One module per command. Each prints its own output and returns an exit code; an `Err` is printed by `main`.
 //! Specified by `docs/reference/cli/<command>.md`.
 
+pub mod ask;
 pub mod config_check;
 pub mod do_;
 pub mod forge;

@@ -16,7 +16,7 @@ sources:
 it (`next`). The inbox is derived from facts each time it runs; nothing marks an item done. An item ends when the
 facts that produced it change (the branch is pushed, the run is fetched).
 
-The inbox reads local sources, the host reports grove keeps, and the forges in `[forges]` ([`grove forge`](forge.md), whose transcript shows forge items; none are configured here):
+The inbox reads local sources, the host reports grove keeps, and the forges in `[forges]` ([`grove forge`](forge.md), whose transcript shows forge items; none are configured here). The forges' facts come from their cache while it is fresh (5 minutes), and with forges configured the last line says how old they are (`forge read 2m ago (grove forge --refresh reads it again)`):
 
 | kind | from | one item per | next (class) |
 |---|---|---|---|

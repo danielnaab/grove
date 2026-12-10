@@ -153,6 +153,66 @@ fn an_open_plan_for_it_ends_the_item() {
     assert!(item(&world).is_none());
 }
 
+/// A landing plan for kit v1.2.1 that tags `sha`, committed with an outcome where every entry landed.
+fn landed_plan(world: &World, sha: &str) {
+    let records = world.home.join("records");
+    let dir = records.join("landing/2026-11");
+    let tool = std::fs::read_to_string(dir.join("2026-11-30-tool-0.3.0.md")).unwrap();
+    let text = tool
+        .replace("2026-11-30-tool-0.3.0", "2026-11-30-kit-v1.2.1")
+        .replace("git.example.org/daniel/tool", "git.example.org/daniel/kit")
+        .replace("v9.9.9", "v1.2.1")
+        .replace(&"a".repeat(40), sha);
+    let plan = dir.join("2026-11-30-kit-v1.2.1.md");
+    std::fs::write(&plan, &text).unwrap();
+    let digest = sha256(&text);
+    std::fs::write(
+        dir.join("2026-11-30-kit-v1.2.1.outcome.json"),
+        format!(
+            r#"{{"outcome": 1, "digest": "sha256:{digest}", "reasons": [], "stopped": null,
+               "entries": [{{"action": "merged"}}, {{"action": "tagged"}}]}}"#
+        ),
+    )
+    .unwrap();
+    world.git(&records, &["add", "-A"]);
+    world.git(&records, &["commit", "-q", "-m", "kit v1.2.1 landed"]);
+}
+
+fn sha256(text: &str) -> String {
+    let out = std::process::Command::new(common::which("sha256sum"))
+        .arg("-")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .and_then(|mut child| {
+            use std::io::Write;
+            child.stdin.take().unwrap().write_all(text.as_bytes())?;
+            child.wait_with_output()
+        })
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap()[..64].to_string()
+}
+
+/// The lander landed and tagged kit v1.2.1, but kit's checkout has not fetched since: its newest local release is
+/// still v1.1.0. The plan's outcome says the tag landed, so what grove sees on `origin/main` is released.
+#[test]
+fn a_plan_that_landed_a_newer_tag_ends_the_item_before_a_fetch() {
+    let world = World::estate();
+    let kit = world.src("kit");
+    let main = world.git(&kit, &["rev-parse", "origin/main"]);
+    landed_plan(&world, main.trim());
+    assert_eq!(item(&world), None);
+}
+
+/// The same, but the tagged commit is not in kit's checkout: grove cannot tell what it covers, so the item stays.
+#[test]
+fn a_landed_plan_whose_commit_grove_has_not_fetched_keeps_the_item() {
+    let world = World::estate();
+    landed_plan(&world, &"e".repeat(40));
+    let kit = item(&world).expect("kit still has an unreleased commit");
+    assert_eq!(kit["facts"]["latest"]["value"]["tag"], "v1.1.0");
+}
+
 /// kit's release branch `agent/release-1.2.1`, as Prepare release leaves it (fetched).
 fn prepared(world: &World) {
     let kit = world.src("kit");

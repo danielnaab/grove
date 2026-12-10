@@ -2,6 +2,17 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Fixed
+
+- **A release that landed ends its Prepare release item before the checkout fetches its tag.** grove reads a
+  provider's latest release from the checkout's local tags, so until something fetched, a release the lander had
+  already tagged still counted as unreleased work against the release before it (on 2026-12-09, `grove: 10
+  unreleased commits since v0.10.0` hours after v0.10.1 was tagged, with a stale Commit plan). When a landing plan
+  whose outcome landed every entry tagged the repository at a newer version, at a commit that holds `origin/main` as
+  fetched, the item ends. A tagged commit the checkout does not have changes nothing.
+
 ## 0.10.1
 
 ### Fixed

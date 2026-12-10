@@ -140,6 +140,74 @@ fn a_changelog_section_names_the_version() {
     );
 }
 
+/// Merge commits are not counted (Daniel, 2026-12-10): a pull request merged with `--no-ff` adds its own commits,
+/// not the merge.
+#[test]
+fn merge_commits_are_not_counted() {
+    let world = World::estate();
+    let seed = world.root.join("seed-kit");
+    world.git(&world.root, &["clone", "-q", "remotes/kit.git", "seed-kit"]);
+    world.git(&seed, &["checkout", "-q", "-b", "side"]);
+    std::fs::write(seed.join("SIDE"), "side\n").unwrap();
+    world.git(&seed, &["add", "SIDE"]);
+    world.git(&seed, &["commit", "-q", "-m", "kit: a change on a branch"]);
+    world.git(&seed, &["checkout", "-q", "main"]);
+    world.git(&seed, &["merge", "-q", "--no-ff", "-m", "Merge side", "side"]);
+    world.git(&seed, &["push", "-q", "origin", "main"]);
+    world.git(&world.src("kit"), &["fetch", "-q", "origin"]);
+
+    let kit = item(&world).unwrap();
+    assert_eq!(kit["facts"]["unreleased"]["value"]["commits"], 2);
+    assert!(
+        kit["title"]
+            .as_str()
+            .unwrap()
+            .ends_with("2 unreleased commits since v1.1.0"),
+        "{}",
+        kit["title"]
+    );
+}
+
+/// A release tagged at its pull request's head, then merged with a merge commit: only the merge is on
+/// `origin/main` after the tag, so there is nothing to release.
+#[test]
+fn a_provider_with_only_merges_since_its_release_has_no_item() {
+    let world = World::estate();
+    let seed = world.root.join("seed-kit");
+    world.git(&world.root, &["clone", "-q", "remotes/kit.git", "seed-kit"]);
+    let merge = world.git(
+        &seed,
+        &[
+            "commit-tree",
+            "v1.1.0^{tree}",
+            "-p",
+            "v1.1.0^{commit}",
+            "-p",
+            "v1.0.0^{commit}",
+            "-m",
+            "Merge the release",
+        ],
+    );
+    world.git(
+        &seed,
+        &[
+            "push",
+            "-q",
+            "origin",
+            &format!("+{}:refs/heads/main", merge.trim()),
+        ],
+    );
+    let kit = world.src("kit");
+    world.git(&kit, &["fetch", "-q", "origin"]);
+    assert_eq!(
+        world
+            .git(&kit, &["rev-list", "--count", "v1.1.0..origin/main"])
+            .trim(),
+        "1"
+    );
+    assert_eq!(item(&world), None);
+}
+
 #[test]
 fn an_open_plan_for_it_ends_the_item() {
     let world = World::estate();

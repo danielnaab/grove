@@ -370,6 +370,12 @@ pub fn count(dir: &Path, range: &str) -> Result<Option<u64>> {
     Ok(read(dir, &["rev-list", "--count", range, "--"])?.and_then(|out| out.trim().parse().ok()))
 }
 
+/// The number of non-merge commits in `range`.
+pub fn count_no_merges(dir: &Path, range: &str) -> Result<Option<u64>> {
+    Ok(read(dir, &["rev-list", "--count", "--no-merges", range, "--"])?
+        .and_then(|out| out.trim().parse().ok()))
+}
+
 /// The refs matching `pattern` (`refs/remotes/origin/agent/release-*`), shortened (`origin/agent/release-1.2.0`).
 pub fn refs(dir: &Path, pattern: &str) -> Result<Vec<String>> {
     Ok(

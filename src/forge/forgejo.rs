@@ -6,6 +6,10 @@
 //! - Review requests: `GET /repos/issues/search?type=pulls&state=open&review_requested=true&limit=50`.
 //! - Open PRs: `GET /repos/{o}/{r}/pulls?state=open&limit=50`.
 //! - CI: `GET /repos/{o}/{r}/commits/{ref}/status`, the combined status (Forgejo Actions writes commit statuses).
+//! - For a merge candidate (reserved-steps note §1.1, §1.2): `GET /repos/{o}/{r}` (`allow_merge_commits`, cached a
+//!   day, with the default branch), `GET /repos/{o}/{r}/branch_protections` (cached a day) and, when the base's rule
+//!   requires approvals, `GET /repos/{o}/{r}/pulls/{n}/reviews`. A pull request's `mergeable` comes with the list.
+//! - One pull request: `GET /repos/{o}/{r}/pulls/{n}`; a commit's parents: `GET /repos/{o}/{r}/git/commits/{sha}`.
 //! - Paging: `X-Total-Count`, with `&page=N`. Forgejo sends no `ETag`, so every refresh re-reads.
 //! - States: `success`, `warning` → success; `pending` → pending; `failure`, `error` → failure.
 
@@ -14,7 +18,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::api::{self, Call, Ci, Context, Forge, Page, Pull, PullRef, Read, State, encode, slug_path};
+use super::api::{
+    self, Call, Ci, Context, Forge, Page, Protection, Pull, PullNow, PullRef, Read, RepoInfo, Review, State,
+    encode, slug_path,
+};
 use super::http::Response;
 use crate::config::ForgeKind;
 
@@ -60,6 +67,54 @@ struct PullJson {
     #[serde(default)]
     html_url: String,
     updated_at: Option<String>,
+    #[serde(default)]
+    mergeable: Option<bool>,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    merged: bool,
+    #[serde(default)]
+    merge_commit_sha: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct ProtectionJson {
+    #[serde(default)]
+    rule_name: String,
+    /// Older Forgejo names the rule's branch here.
+    #[serde(default)]
+    branch_name: String,
+    #[serde(default)]
+    required_approvals: u64,
+    #[serde(default)]
+    enable_merge_whitelist: bool,
+    #[serde(default)]
+    merge_whitelist_usernames: Option<Vec<String>>,
+}
+
+#[derive(Deserialize)]
+struct ReviewJson {
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    official: bool,
+    #[serde(default)]
+    stale: bool,
+    #[serde(default)]
+    dismissed: bool,
+    #[serde(default)]
+    commit_id: String,
+}
+
+#[derive(Deserialize)]
+struct CommitJson {
+    #[serde(default)]
+    parents: Vec<Parent>,
+}
+
+#[derive(Deserialize)]
+struct Parent {
+    sha: String,
 }
 
 #[derive(Deserialize)]
@@ -90,6 +145,7 @@ struct Status {
 #[derive(Deserialize)]
 struct Repository {
     default_branch: String,
+    allow_merge_commits: Option<bool>,
 }
 
 fn login(user: Option<User>) -> String {
@@ -182,6 +238,7 @@ impl Forge for Forgejo {
                         .collect(),
                     updated_at: p.updated_at,
                     url: p.html_url,
+                    mergeable: p.mergeable,
                 })
                 .collect();
             Ok(Page {
@@ -216,9 +273,80 @@ impl Forge for Forgejo {
         })
     }
 
-    fn default_branch(&self, cx: &Call, slug: &str) -> Read<String> {
+    fn repo(&self, cx: &Call, slug: &str) -> Read<RepoInfo> {
         cx.one(&format!("/repos/{}", slug_path(slug)), Some(DAY), |r| {
-            api::json::<Repository>(r).map(|r| r.default_branch)
+            api::json::<Repository>(r).map(|r| RepoInfo {
+                default_branch: r.default_branch,
+                allow_merge_commits: r.allow_merge_commits,
+            })
+        })
+    }
+
+    fn pull(&self, cx: &Call, slug: &str, number: u64) -> Read<PullNow> {
+        cx.one(&format!("/repos/{}/pulls/{number}", slug_path(slug)), None, |r| {
+            api::json::<PullJson>(r).map(|p| PullNow {
+                number: p.number,
+                state: p.state,
+                merged: p.merged,
+                merge_commit_sha: p.merge_commit_sha.filter(|s| !s.is_empty()),
+                head: p.head.name,
+                head_sha: p.head.sha,
+                base: p.base.name,
+                draft: p.draft,
+                mergeable: p.mergeable,
+                mergeable_state: None,
+            })
+        })
+    }
+
+    fn protections(&self, cx: &Call, slug: &str) -> Option<Read<Vec<Protection>>> {
+        let key = format!("/repos/{}/branch_protections", slug_path(slug));
+        Some(cx.one(&key, Some(DAY), |r| {
+            api::json::<Vec<ProtectionJson>>(r).map(|rules| {
+                rules
+                    .into_iter()
+                    .map(|p| Protection {
+                        rule: if p.rule_name.is_empty() {
+                            p.branch_name
+                        } else {
+                            p.rule_name
+                        },
+                        required_approvals: p.required_approvals,
+                        merge_whitelist: p
+                            .enable_merge_whitelist
+                            .then(|| p.merge_whitelist_usernames.unwrap_or_default()),
+                    })
+                    .collect()
+            })
+        }))
+    }
+
+    fn reviews(&self, cx: &Call, slug: &str, number: u64) -> Option<Read<Vec<Review>>> {
+        let key = format!("/repos/{}/pulls/{number}/reviews?limit={LIMIT}", slug_path(slug));
+        Some(cx.list(&key, |key, before, response| {
+            let found: Vec<ReviewJson> = api::json(response)?;
+            let len = found.len();
+            let facts = found
+                .into_iter()
+                .map(|r| Review {
+                    state: r.state,
+                    official: r.official,
+                    stale: r.stale,
+                    dismissed: r.dismissed,
+                    commit_id: r.commit_id,
+                })
+                .collect();
+            Ok(Page {
+                facts,
+                next: next(key, before, len, response),
+            })
+        }))
+    }
+
+    fn parents(&self, cx: &Call, slug: &str, sha: &str) -> Read<Vec<String>> {
+        let key = format!("/repos/{}/git/commits/{}", slug_path(slug), encode(sha));
+        cx.one(&key, None, |r| {
+            api::json::<CommitJson>(r).map(|c| c.parents.into_iter().map(|p| p.sha).collect())
         })
     }
 }

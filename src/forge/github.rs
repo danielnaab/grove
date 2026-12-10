@@ -9,6 +9,10 @@
 //!   folded: any failure (`failure`, `timed_out`, `cancelled`, `action_required`, `startup_failure`, `stale`;
 //!   status `failure`, `error`), else anything queued, in progress or pending, else any success (`success`,
 //!   `neutral`, `skipped`), else none.
+//! - For a merge candidate (reserved-steps note §1.2): `GET /repos/{o}/{r}` (`allow_merge_commit`, cached a day,
+//!   with the default branch) and `GET /repos/{o}/{r}/pulls/{n}` for `mergeable` and `mergeable_state`, which the
+//!   list does not carry (revalidated with its `ETag`). No branch protection is read: rules 2 and 3 do not apply.
+//! - A commit's parents: `GET /repos/{o}/{r}/git/commits/{sha}`.
 //! - Paging: the `Link` header's `rel="next"`, followed only on the same API base. Every entry keeps its `ETag`.
 
 use std::collections::BTreeSet;
@@ -16,7 +20,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-use super::api::{self, Call, Ci, Context, Forge, Page, Pull, PullRef, Read, Seen, State, encode, slug_path};
+use super::api::{
+    self, Call, Ci, Context, Forge, Page, Protection, Pull, PullNow, PullRef, Read, RepoInfo, Review, Seen,
+    State, encode, slug_path,
+};
 use super::http::Response;
 use crate::config::ForgeKind;
 
@@ -47,6 +54,27 @@ struct PullJson {
     #[serde(default)]
     html_url: String,
     updated_at: Option<String>,
+    #[serde(default)]
+    state: String,
+    #[serde(default)]
+    merged: bool,
+    #[serde(default)]
+    merge_commit_sha: Option<String>,
+    #[serde(default)]
+    mergeable: Option<bool>,
+    #[serde(default)]
+    mergeable_state: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct CommitJson {
+    #[serde(default)]
+    parents: Vec<Parent>,
+}
+
+#[derive(Deserialize)]
+struct Parent {
+    sha: String,
 }
 
 #[derive(Deserialize)]
@@ -112,6 +140,7 @@ struct Status {
 #[derive(Deserialize)]
 struct Repository {
     default_branch: String,
+    allow_merge_commit: Option<bool>,
 }
 
 fn login(user: Option<User>) -> String {
@@ -190,6 +219,7 @@ impl Forge for GitHub {
                         .collect(),
                     updated_at: p.updated_at,
                     url: p.html_url,
+                    mergeable: None,
                 })
                 .collect();
             Ok(Page {
@@ -289,9 +319,44 @@ impl Forge for GitHub {
         })
     }
 
-    fn default_branch(&self, cx: &Call, slug: &str) -> Read<String> {
+    fn repo(&self, cx: &Call, slug: &str) -> Read<RepoInfo> {
         cx.one(&format!("/repos/{}", slug_path(slug)), Some(DAY), |r| {
-            api::json::<Repository>(r).map(|r| r.default_branch)
+            api::json::<Repository>(r).map(|r| RepoInfo {
+                default_branch: r.default_branch,
+                allow_merge_commits: r.allow_merge_commit,
+            })
+        })
+    }
+
+    fn pull(&self, cx: &Call, slug: &str, number: u64) -> Read<PullNow> {
+        cx.one(&format!("/repos/{}/pulls/{number}", slug_path(slug)), None, |r| {
+            api::json::<PullJson>(r).map(|p| PullNow {
+                number: p.number,
+                state: p.state,
+                merged: p.merged,
+                merge_commit_sha: p.merge_commit_sha.filter(|s| !s.is_empty()),
+                head: p.head.name,
+                head_sha: p.head.sha,
+                base: p.base.name,
+                draft: p.draft,
+                mergeable: p.mergeable,
+                mergeable_state: p.mergeable_state,
+            })
+        })
+    }
+
+    fn protections(&self, _cx: &Call, _slug: &str) -> Option<Read<Vec<Protection>>> {
+        None
+    }
+
+    fn reviews(&self, _cx: &Call, _slug: &str, _number: u64) -> Option<Read<Vec<Review>>> {
+        None
+    }
+
+    fn parents(&self, cx: &Call, slug: &str, sha: &str) -> Read<Vec<String>> {
+        let key = format!("/repos/{}/git/commits/{}", slug_path(slug), encode(sha));
+        cx.one(&key, None, |r| {
+            api::json::<CommitJson>(r).map(|c| c.parents.into_iter().map(|p| p.sha).collect())
         })
     }
 }

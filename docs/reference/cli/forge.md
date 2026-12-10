@@ -161,6 +161,7 @@ $ grove forge wiki --json
             ],
             "updated_at": "2026-11-30T15:40:19Z",
             "url": "https://git.example.org/daniel/wiki/pulls/41",
+            "mergeable": true,
             "mine": false,
             "agent": true,
             "review_requested": true,
@@ -191,7 +192,7 @@ $ grove forge wiki --json
 $ grove forge --refresh
 FORGE    REPOS  OPEN PRS  REVIEW  CI RED  REFRESHED
 forgejo  4      3         2       1       now
-github   2      3         1       1       now (14 of 14 unchanged)
+github   2      3         1       1       now (15 of 15 unchanged)
 
 REPO   PR   HEAD               AUTHOR       CI       NOTE
 alpha  #3   readme             daniel       success  yours

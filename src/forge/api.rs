@@ -40,8 +40,18 @@ pub trait Forge: Send + Sync {
     fn review_requests(&self, cx: &Call, owners: &[String]) -> Read<Vec<PullRef>>;
     /// CI at a branch name or a SHA.
     fn ci(&self, cx: &Call, slug: &str, at: &str) -> Read<Ci>;
-    /// The default branch, when local git does not say (cached a day).
-    fn default_branch(&self, cx: &Call, slug: &str) -> Read<String>;
+    /// The repository's default branch and whether it allows merge commits (cached a day). Its default branch is
+    /// read only when local git does not say.
+    fn repo(&self, cx: &Call, slug: &str) -> Read<RepoInfo>;
+    /// One pull request by number, open or not: its state, head, whether it merged and its merge commit.
+    fn pull(&self, cx: &Call, slug: &str, number: u64) -> Read<PullNow>;
+    /// The repository's branch protection rules (cached a day), when the forge has them in grove's model
+    /// (Forgejo); `None` on a forge where grove reads no merge gate (GitHub, reserved-steps note §1.1).
+    fn protections(&self, cx: &Call, slug: &str) -> Option<Read<Vec<Protection>>>;
+    /// The pull request's reviews (Forgejo), to count the approvals at its head; `None` where grove reads none.
+    fn reviews(&self, cx: &Call, slug: &str, number: u64) -> Option<Read<Vec<Review>>>;
+    /// A commit's parents.
+    fn parents(&self, cx: &Call, slug: &str, sha: &str) -> Read<Vec<String>>;
 }
 
 pub type Read<T> = Result<Seen<T>, ForgeError>;
@@ -123,6 +133,79 @@ pub struct Pull {
     pub requested_reviewers: Vec<String>,
     pub updated_at: Option<String>,
     pub url: String,
+    /// Whether the forge says it merges cleanly: Forgejo's list says; GitHub's only in the pull request itself
+    /// (`PullNow`), so it is null here. An older cache entry has none (null).
+    #[serde(default)]
+    pub mergeable: Option<bool>,
+}
+
+/// One pull request as the forge has it now, open or not (`grove forge --pr N --expect-…`, and GitHub's
+/// `mergeable` for a merge candidate).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullNow {
+    pub number: u64,
+    /// `open` or `closed`.
+    pub state: String,
+    pub merged: bool,
+    pub merge_commit_sha: Option<String>,
+    pub head: String,
+    pub head_sha: String,
+    pub base: String,
+    pub draft: bool,
+    /// The forge's `mergeable`: null while it has not computed it (GitHub computes it lazily).
+    pub mergeable: Option<bool>,
+    /// GitHub's `mergeable_state` (`clean`, `has_hooks`, `blocked`, `behind`, `dirty`, `unstable`, `unknown`).
+    pub mergeable_state: Option<String>,
+}
+
+impl PullNow {
+    /// Merges cleanly, as far as the forge says: `mergeable` true and, on GitHub, `mergeable_state` `clean` or
+    /// `has_hooks`. Null while the forge has not said (GitHub's `null`, or its state `unknown`).
+    pub fn merges_cleanly(&self) -> Option<bool> {
+        match (self.mergeable, self.mergeable_state.as_deref()) {
+            (None, _) | (Some(true), Some("unknown")) => None,
+            (Some(true), None | Some("clean" | "has_hooks")) => Some(true),
+            _ => Some(false),
+        }
+    }
+}
+
+/// A branch protection rule (Forgejo): the merge gate it sets.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Protection {
+    /// The branch (or pattern) it protects.
+    pub rule: String,
+    pub required_approvals: u64,
+    /// Who may merge, when the merge whitelist is on; null when it is off.
+    pub merge_whitelist: Option<Vec<String>>,
+}
+
+/// One review of a pull request (Forgejo).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Review {
+    pub state: String,
+    pub official: bool,
+    pub stale: bool,
+    pub dismissed: bool,
+    pub commit_id: String,
+}
+
+/// Approvals that count at `head`: `APPROVED`, official, neither stale nor dismissed, and at the head commit.
+pub fn approvals_at(reviews: &[Review], head: &str) -> u64 {
+    let n = reviews
+        .iter()
+        .filter(|r| r.state == "APPROVED" && r.official && !r.stale && !r.dismissed && r.commit_id == head)
+        .count();
+    u64::try_from(n).unwrap_or(u64::MAX)
+}
+
+/// What grove reads of a repository itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RepoInfo {
+    pub default_branch: String,
+    /// Forgejo's `allow_merge_commits`, GitHub's `allow_merge_commit`: null when the forge does not say.
+    #[serde(default)]
+    pub allow_merge_commits: Option<bool>,
 }
 
 /// A pull request found by a search: enough to name it and link to it.
@@ -316,12 +399,13 @@ impl<'a> Call<'a> {
             let observed_at = output::parse_timestamp(&entry.checked_at)?;
             Some((Seen { value, observed_at }, entry.next.clone()))
         };
+        // An entry whose facts no longer parse (an older shape) is not fresh: it is read again.
         let fresh = ttl.is_some_and(|ttl| {
             cached
                 .as_ref()
                 .and_then(|e| output::parse_timestamp(&e.checked_at))
                 .is_some_and(|at| self.now.duration_since(at).unwrap_or_default() < ttl)
-        });
+        }) && cached.as_ref().and_then(from_cache).is_some();
         let blocked = *self.blocked.lock().expect("blocked lock");
         let down = self.down.load(Ordering::Relaxed);
         if self.offline || fresh || blocked.is_some() || down {

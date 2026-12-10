@@ -34,7 +34,7 @@ pub fn verb(kind: &str) -> &'static str {
 
 /// Each verb's short form, for the dashboard's verb column (`docs/concepts/inbox.md` §16): one word of at most six
 /// characters, so the column stays narrow. The full verb is in the detail pane, the status line and `grove inbox`.
-pub const WORDS: [(&str, &str); 22] = [
+pub const WORDS: [(&str, &str); 23] = [
     ("Push", "Push"),
     ("Fast-forward", "Sync"),
     ("See changes", "Look"),
@@ -56,6 +56,7 @@ pub const WORDS: [(&str, &str); 22] = [
     ("Add token", "Token"),
     ("Land", "Land"),
     ("Land and tag", "Tag"),
+    ("Merge", "Merge"),
     ("Look", "Look"),
 ];
 
@@ -243,6 +244,8 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
                 format!(
                     "Pull request #{n} {whose}, in a repository with no checkout here. Open it in a browser."
                 )
+            } else if let Some((merge, pull)) = fact(facts, "merge").zip(pull) {
+                merge_sentence(n, whose, pull, merge, fact(facts, "land"))
             } else if let Some(land) = fact(facts, "land") {
                 land_sentence(n, whose, land)
             } else {
@@ -267,6 +270,61 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
         }
         _ => format!("{title}."),
     }
+}
+
+/// A merge candidate (reserved-steps note §1.4): Merge when it is Enter's, else Land's sentence (or the plain one)
+/// and what the merge waits on, or that an agent may merge it.
+fn merge_sentence(n: u64, whose: &str, pull: &Value, merge: &Value, land: Option<&Value>) -> String {
+    use std::fmt::Write;
+    let head = pull["head"].as_str().unwrap_or_default();
+    let sha: String = pull["head_sha"].as_str().unwrap_or("?").chars().take(7).collect();
+    let base = pull["base"].as_str().unwrap_or("main");
+    let ci = merge["ci"].as_str().unwrap_or("unknown");
+    let why: Vec<&str> = merge["why"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let blocked: Vec<&str> = merge["blocked_by"]
+        .as_array()
+        .map(|a| a.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    if super::merge::enter_merges(merge, head) {
+        let mut out = format!(
+            "Pull request #{n} {whose}; CI is {ci} at {sha} and the forge says it merges cleanly. It is yours to \
+             merge ({}). Merge makes a merge commit of {sha} on {base}, refused if the head moved.",
+            why.join(", ")
+        );
+        if land.is_some_and(|l| l["fast_forward"] != Value::Bool(false)) {
+            out.push_str(" Land is in the menu (.).");
+        }
+        return out;
+    }
+    let mut out = match land {
+        Some(land) => land_sentence(n, whose, land),
+        None => format!("Pull request #{n} {whose}; CI is {ci}. Open it to review."),
+    };
+    let approval = blocked.iter().find(|b| b.starts_with("needs approval"));
+    if merge["merger"] == "agent" {
+        out.push_str(" An agent may merge this");
+        out.push_str(if merge["ready"] == true {
+            "; Merge is in the menu (.)."
+        } else {
+            "."
+        });
+    } else if approval.is_some() {
+        let required = merge["approvals"]["required"].as_u64().unwrap_or(1);
+        let _ = write!(
+            out,
+            " It needs your approval in the browser first (requires {required})."
+        );
+    } else if blocked.contains(&super::merge::NO_MERGE_COMMITS) {
+        out.push_str(" This repository allows no merge commits: merge in the browser.");
+    } else if merge["ready"] == true {
+        out.push_str(" Merge is in the menu (.): read it first.");
+    } else if !blocked.is_empty() {
+        let _ = write!(out, " Merge waits: {}.", blocked.join(", "));
+    }
+    out
 }
 
 /// A pull request grove can land: CI at its head, whether it is a fast-forward and touches authority paths, what

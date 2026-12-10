@@ -187,17 +187,19 @@ fn first_refresh_then_cache_then_conditional() {
     let json = out.json();
 
     // The request count of the forge note's formula for this estate (§8).
-    // Forgejo: me + search (2 pages) + reviews + default-branch CI ×4 + epsilon's default branch + pulls ×2 + PR CI ×3.
+    // Forgejo: me + search (2 pages) + reviews + default-branch CI ×4 + epsilon's default branch + pulls ×2 + PR CI ×3,
+    // + the one merge candidate's (alpha #3, green) repository and branch protection (reserved-steps note §1.2).
     assert_eq!(
         forge(&json, "forgejo")["requests"]["total"],
-        14,
+        16,
         "{:#?}",
         paths(&fw.forgejo)
     );
-    // GitHub: me + review search + tool's default branch + default-branch CI ×2×2 + pulls (tool 2 pages, lib) + PR CI ×3×2.
+    // GitHub: me + review search + tool's default branch + default-branch CI ×2×2 + pulls (tool 2 pages, lib) + PR CI ×3×2,
+    // + the one merge candidate's (lib #9, green) repository and pull request.
     assert_eq!(
         forge(&json, "github")["requests"]["total"],
-        16,
+        18,
         "{:#?}",
         paths(&fw.github)
     );
@@ -302,15 +304,19 @@ fn first_refresh_then_cache_then_conditional() {
     assert!(fw.forgejo.log().is_empty() && fw.github.log().is_empty());
     assert_eq!(forge(&out.json(), "github")["requests"]["total"], 0);
 
-    // --refresh: GitHub revalidates with If-None-Match and gets 304s; Forgejo re-reads in full. `me` and the
-    // repository fallback are cached a day.
+    // --refresh: GitHub revalidates with If-None-Match and gets 304s; Forgejo re-reads in full. `me`, the
+    // repositories and the branch protections are cached a day (the merge candidate's pull request is revalidated).
     let out = fw.grove(&["forge", "--refresh", "--json"]);
     assert_eq!(out.code, 0, "{}", out.stdout);
     let json = out.json();
     let gh = fw.github.take_log();
-    assert_eq!(gh.len(), 14, "{gh:#?}");
+    assert_eq!(gh.len(), 15, "{gh:#?}");
     assert!(gh.iter().all(|l| l.if_none_match.is_some()), "{gh:#?}");
-    assert_eq!(forge(&json, "github")["requests"]["not_modified"], 14);
+    assert_eq!(forge(&json, "github")["requests"]["not_modified"], 15);
+    // The merge facts survive a 304: GitHub's `mergeable` comes from the revalidated pull request.
+    let lib9 = &repo(&json, "lib")["pulls"]["value"][0];
+    assert_eq!(lib9["mergeable"], true, "{lib9:#}");
+    assert_eq!(lib9["merge"]["mergeable"], true, "{lib9:#}");
     let fj = fw.forgejo.take_log();
     assert_eq!(fj.len(), 12, "{fj:#?}");
     assert!(fj.iter().all(|l| l.if_none_match.is_none()));
@@ -509,8 +515,8 @@ fn two_refreshes_at_once_make_one_refresh_of_requests() {
     }
     let (a, b) = (a.wait_with_output().unwrap(), b.wait_with_output().unwrap());
     assert!(a.status.success() && b.status.success());
-    assert_eq!(fw.forgejo.log().len(), 14, "{:#?}", paths(&fw.forgejo));
-    assert_eq!(fw.github.log().len(), 16);
+    assert_eq!(fw.forgejo.log().len(), 16, "{:#?}", paths(&fw.forgejo));
+    assert_eq!(fw.github.log().len(), 18);
     let text = std::fs::read_to_string(fw.state().join("forge/github.json")).unwrap();
     assert!(serde_json::from_str::<serde_json::Value>(&text).is_ok());
 }

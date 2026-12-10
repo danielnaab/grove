@@ -9,8 +9,9 @@
 //!   remote's spelling. `rev` covers head SHA, CI state, `review_requested` and `draft` (a PR), SHA and state (CI).
 //! - Unknown forge facts produce no new items and end none: a failed refresh serves the cache with its ages.
 //!
-//! Forge writes (merge, re-run, comment) stay with their owners' tools (`fj`, `gh`, `asst land --plan`); grove
-//! only opens the page.
+//! Forge writes (merge, re-run, comment) stay with their owners' tools (`fj`, `gh`, `asst land --plan`): a
+//! merge-ready pull request offers Merge as `gh pr merge` or `fj pr merge` argv (`merge`, reserved-steps note §1);
+//! grove itself only reads.
 
 use std::collections::BTreeMap;
 use std::time::SystemTime;
@@ -18,6 +19,7 @@ use std::time::SystemTime;
 use serde_json::json;
 
 use super::land::{self, Land};
+use super::merge::{self, Merge};
 use super::{Alt, Draft};
 use crate::commands::Setup;
 use crate::context::Context;
@@ -84,6 +86,7 @@ fn drafts(ctx: &Context, setup: &Setup, report: &Report) -> Vec<Draft> {
             .iter()
             .find(|f| f.name == repo.forge)
             .map_or("forge", |f| f.kind);
+        let config = setup.config.forges.iter().find(|f| f.name == repo.forge);
         if let Some(ci) = repo.ci.get().filter(|c| c.state == CiState::Failure) {
             let failing: Vec<_> = ci
                 .contexts
@@ -161,6 +164,7 @@ fn drafts(ctx: &Context, setup: &Setup, report: &Report) -> Vec<Draft> {
                         "agent": p.agent,
                         "ci": { "state": p.ci.state, "contexts": p.ci.contexts },
                         "url": p.pull.url,
+                        "mergeable": p.pull.mergeable,
                     }),
                     source,
                     repo.pulls.observed_at,
@@ -176,7 +180,17 @@ fn drafts(ctx: &Context, setup: &Setup, report: &Report) -> Vec<Draft> {
             if let Some(land) = &landing {
                 facts.insert("land".to_string(), Fact::known(land.fact.clone(), "git", ctx.now));
             }
-            let (verb, next, also) = choices(landing.as_ref(), open);
+            let merging = config.and_then(|c| {
+                let authority = authority(setup, repo, p, landing.as_ref());
+                merge::plan(ctx, c.kind, &c.host, repo, p, authority.as_deref())
+            });
+            if let Some(m) = &merging {
+                facts.insert(
+                    "merge".to_string(),
+                    Fact::known(m.fact.clone(), source, repo.pulls.observed_at),
+                );
+            }
+            let (verb, next, also) = choices(landing.as_ref(), merging.as_ref(), &p.pull.head, open);
             out.push(Draft {
                 host: None,
                 kind: "forge.pr",
@@ -195,6 +209,9 @@ fn drafts(ctx: &Context, setup: &Setup, report: &Report) -> Vec<Draft> {
                     "review_requested": p.review_requested,
                     "draft": p.pull.draft,
                     "land": landing.as_ref().map(|l| &l.fact),
+                    "mergeable": merging.as_ref().map(|m| &m.fact["mergeable"]),
+                    "merger": merging.as_ref().map(|m| &m.fact["merger"]),
+                    "approvals": merging.as_ref().map(|m| &m.fact["approvals"]["have"]),
                 }),
                 next,
                 verb,
@@ -283,11 +300,61 @@ fn landing(ctx: &Context, setup: &Setup, repo: &RepoView, p: &PullView) -> Optio
     )
 }
 
-/// A pull request's verb, next and alternatives. Land is Enter's action when it is ready (CI green at the head, a
-/// fast-forward, no authority path touched), Land and tag when tuteur's check says ok; otherwise Enter opens the
-/// pull request and Land waits in the menu, a deliberate choice. A head that is not a fast-forward offers no Land:
-/// git would refuse the push.
-fn choices(land: Option<&Land>, open: Vec<Step>) -> (Option<&'static str>, Vec<Step>, Vec<Alt>) {
+/// The authority paths a candidate's head touches: Land's, or read with git in its checkout; `None` when unknown
+/// (no checkout here, or its head not fetched).
+fn authority(setup: &Setup, repo: &RepoView, p: &PullView, land: Option<&Land>) -> Option<Vec<String>> {
+    p.merge.as_ref()?;
+    if let Some(land) = land {
+        return serde_json::from_value(land.fact["authority_paths"].clone()).ok()?;
+    }
+    let checkout = setup.repos.iter().find(|r| r.path == repo.path)?;
+    let remote = checkout.primary_remote()?;
+    land::authority_paths(&repo.path, &remote.name, &p.pull.base, &p.pull.head_sha)
+}
+
+/// A pull request's verb, next and alternatives (reserved-steps note §1.4). Merge is Enter's action when the merge
+/// is yours, ready, and no authority rule makes it a deliberate choice; Land then waits in the menu. Otherwise the
+/// choice is Land's (below), with Merge in the menu when it is ready; a merge waiting on your approval opens the pull
+/// request, with Land in the menu.
+fn choices(
+    land: Option<&Land>,
+    merging: Option<&Merge>,
+    head: &str,
+    open: Vec<Step>,
+) -> (Option<&'static str>, Vec<Step>, Vec<Alt>) {
+    let ready = merging.and_then(|m| m.steps.clone());
+    let (verb, next, mut also) = land_choices(land, open.clone());
+    let Some(m) = merging else {
+        return (verb, next, also);
+    };
+    if let Some(steps) = ready.clone().filter(|_| merge::enter_merges(&m.fact, head)) {
+        let mut menu = vec![Alt::new("open", "Open PR", open)];
+        if let Some(land) = land.filter(|l| l.fact["fast_forward"] != json!(false)) {
+            menu.push(Alt::new("land", "Land", land.steps.clone()));
+        }
+        return (Some("Merge"), steps, menu);
+    }
+    if merge::needs_approval(&m.fact) {
+        // Enter opens it: the approval is given in the browser. Land stays in the menu when it is offered.
+        let mut menu = Vec::new();
+        if let Some(land) = land.filter(|l| l.fact["fast_forward"] != json!(false)) {
+            menu.push(Alt::new("land", "Land", land.steps.clone()));
+            if let Some((_, steps)) = &land.tag {
+                menu.push(Alt::new("tag", "Land and tag", steps.clone()));
+            }
+        }
+        return (None, open, menu);
+    }
+    if let Some(steps) = ready {
+        also.push(Alt::new("merge", "Merge", steps));
+    }
+    (verb, next, also)
+}
+
+/// Land's choice: Land is Enter's action when it is ready (CI green at the head, a fast-forward, no authority path
+/// touched), Land and tag when tuteur's check says ok; otherwise Enter opens the pull request and Land waits in the
+/// menu, a deliberate choice. A head that is not a fast-forward offers no Land: git would refuse the push.
+fn land_choices(land: Option<&Land>, open: Vec<Step>) -> (Option<&'static str>, Vec<Step>, Vec<Alt>) {
     let Some(land) = land.filter(|l| l.fact["fast_forward"] != json!(false)) else {
         return (None, open, Vec::new());
     };

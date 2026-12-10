@@ -7,7 +7,7 @@
 //! | Enter | run: `read`/`local` at once; a confirm class opens a dialog where only `y` runs; on a housekeeping line, open or close it |
 //! | `.` | the item's menu: Enter's action and its alternatives (`grove do ITEM --alt KEY`); Enter or 1-9 chooses |
 //! | `i` | the details in the detail pane: ids, revs, digests and facts |
-//! | `m` | mark a pull request to land; Enter with marks lands them all after one `y` (one push each) |
+//! | `m` | mark a pull request to land or merge; Enter with marks runs them all after one `y` (one push or merge each) |
 //! | space, → / ← | open / close a repository's housekeeping line |
 //! | `c` | copy the steps as a shell line (OSC 52); the only action on another host's or a manual item |
 //! | `s`, `S` | snooze 1d; snooze for a duration you type |
@@ -62,7 +62,12 @@ pub fn handle(app: &mut App, key: KeyEvent) -> Option<Intent> {
                 app.marked.clear();
                 Some(Intent::RunMany { items })
             } else {
-                app.message = Some(format!("not run: declined ({} to land)", items.len()));
+                let what = if items.iter().any(|i| i.merges.is_some()) {
+                    "to land or merge"
+                } else {
+                    "to land"
+                };
+                app.message = Some(format!("not run: declined ({} {what})", items.len()));
                 None
             }
         }
@@ -268,14 +273,14 @@ fn menu(app: &mut App, item: crate::inbox::Item, cursor: usize, key: KeyEvent) -
     act_on(app, item)
 }
 
-/// `m`: mark (or unmark) the selected pull request to land; anything else says it is none.
+/// `m`: mark (or unmark) the selected pull request to land or merge; anything else says it is none.
 fn mark(app: &mut App) {
     let Some(item) = app.current() else {
         return;
     };
-    if item.land().is_none() {
+    if item.land_or_merge().is_none() {
         app.message = Some(format!(
-            "{} {}: m marks pull requests to land; this is none",
+            "{} {}: m marks pull requests to land or merge; this is none",
             item.kind, item.short
         ));
         return;
@@ -286,8 +291,9 @@ fn mark(app: &mut App) {
     }
 }
 
-/// Enter with marks: land every marked pull request, after one `y` (as `grove do A B --alt land`). Each must still
-/// be one grove can land, and may run here.
+/// Enter with marks: land or merge every marked pull request, after one `y` (as `grove do A B`): Enter's Merge or
+/// Land, else its Land. Each must still be one grove can land or merge, and may run here; each is re-derived just
+/// before its steps, and one that changed is skipped and reported (reserved-steps note §1.4).
 fn land_marked(app: &mut App) -> Option<Intent> {
     let marked: Vec<crate::inbox::Item> = app.marked_items().into_iter().cloned().collect();
     if marked.is_empty() {
@@ -297,9 +303,9 @@ fn land_marked(app: &mut App) -> Option<Intent> {
     }
     let mut lands = Vec::new();
     for item in &marked {
-        let Some(land) = item.land() else {
+        let Some(land) = item.land_or_merge() else {
             app.message = Some(format!(
-                "{} {}: no longer one grove can land",
+                "{} {}: no longer one grove can land or merge",
                 item.kind, item.short
             ));
             return None;

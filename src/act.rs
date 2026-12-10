@@ -107,7 +107,11 @@ pub fn header(ctx: &Context, item: &Item) -> Vec<String> {
     if let Some(signer) = signer(item) {
         lines.push(format!("  signed with {signer}"));
     }
-    if item.kind == "forge.pr" && item.class >= Class::Push {
+    if let Some(merges) = &item.merges {
+        for (n, line) in crate::inbox::merge::lines(merges).iter().enumerate() {
+            lines.push(format!("  {}  {line}", if n == 0 { "merges" } else { "      " }));
+        }
+    } else if item.kind == "forge.pr" && item.class >= Class::Push {
         lines
             .push("  the forge marks the pull request merged when its commit reaches the base branch".into());
     }
@@ -142,22 +146,84 @@ pub fn question(ctx: &Context, item: &Item) -> String {
         question.push_str(", signed with ");
         question.push_str(signer);
     }
+    if let Some(merges) = &item.merges {
+        question.push_str(", merging ");
+        question.push_str(&merged(merges));
+    }
     question.push('?');
     question
 }
 
-/// What several Lands ask before their one fresh `y`: each push, as shown.
-pub fn question_many(ctx: &Context, items: &[&Item]) -> String {
-    let steps: Vec<String> = items
-        .iter()
-        .flat_map(|i| i.next.iter().map(|s| crate::inbox::shown_step(ctx, s)))
-        .collect();
-    let host = items.first().map_or("", |i| i.where_.as_str());
+/// `HOST/OWNER/NAME #N into BASE at SHA, a merge commit`.
+fn merged(m: &crate::inbox::merge::Merges) -> String {
     format!(
-        "land {} pull requests on {host} (push): {}?",
-        items.len(),
-        steps.join("; ")
+        "{} #{} into {} at {}, a {}",
+        m.repo, m.number, m.base, m.head_sha, m.style
     )
+}
+
+/// What several Lands and Merges ask before their one fresh `y`: every pull request and its steps, as shown.
+pub fn question_many(ctx: &Context, items: &[&Item]) -> String {
+    let host = items.first().map_or("", |i| i.where_.as_str());
+    if items.iter().all(|i| i.merges.is_none()) {
+        let steps: Vec<String> = items
+            .iter()
+            .flat_map(|i| i.next.iter().map(|s| crate::inbox::shown_step(ctx, s)))
+            .collect();
+        return format!(
+            "land {} pull requests on {host} (push): {}?",
+            items.len(),
+            steps.join("; ")
+        );
+    }
+    let each: Vec<String> = items
+        .iter()
+        .map(|i| {
+            let steps: Vec<String> = i.next.iter().map(|s| crate::inbox::shown_step(ctx, s)).collect();
+            let what = match &i.merges {
+                Some(m) => format!("merge {}", merged(m)),
+                None => format!("land {}", i.title),
+            };
+            format!("{what}: {}", steps.join("; "))
+        })
+        .collect();
+    let verb = if items.iter().all(|i| i.merges.is_some()) {
+        "merge"
+    } else {
+        "land and merge"
+    };
+    let class = items.iter().map(|i| i.class).max().unwrap_or(Class::Push).name();
+    format!(
+        "{verb} {} pull requests on {host} ({class}): {}?",
+        items.len(),
+        each.join(" | ")
+    )
+}
+
+/// Whether a step of the item merges a pull request: then `grove do` reads its forge facts past the cache before it
+/// shows anything (reserved-steps note §1.3).
+pub fn merges(item: &Item) -> bool {
+    item.merges.is_some()
+}
+
+/// Read the forge facts of these items' repositories again past the cache (a narrowed refresh), so the inbox
+/// derived next shows the head, CI and `mergeable` as they are now. Nothing when none merges.
+pub fn reread_merges(ctx: &Context, setup: &crate::commands::Setup, items: &[&Item]) {
+    let merging: Vec<&Item> = items.iter().copied().filter(|i| merges(i)).collect();
+    if merging.is_empty() || setup.config.forges.is_empty() {
+        return;
+    }
+    let repos: Vec<String> = merging.iter().flat_map(|i| i.touches()).collect();
+    let which: Vec<usize> = setup
+        .repos
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| repos.contains(&crate::inbox::repo_identity(ctx, r)))
+        .map(|(i, _)| i)
+        .collect();
+    if !which.is_empty() {
+        crate::forge::read::read(ctx, setup, Some(&which), crate::forge::read::Mode::Refresh);
+    }
 }
 
 /// Re-derive the inbox and check that `shown` may run as the person saw it: still in the inbox, with the same rev,
@@ -171,6 +237,11 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
             Some("run grove on the host, outside pot".into()),
         ));
     }
+    // A merge is re-derived past the cache: its head, CI and `mergeable` as the forge has them now.
+    if merges(shown) {
+        let setup = crate::commands::Setup::load(ctx).map_err(|e| (e.message, e.try_.or(e.fix)))?;
+        reread_merges(ctx, &setup, &[shown]);
+    }
     let inbox = crate::inbox::derive(ctx, crate::inbox::ForgeMode::Cached)
         .map_err(|e| (e.message, e.try_.or(e.fix)))?;
     let Some(mut item) = inbox.items.into_iter().find(|i| i.id == shown.id) else {
@@ -180,7 +251,12 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
         ));
     };
     if let Some(key) = shown.chosen {
-        item = item.choose(key).ok_or_else(|| {
+        let chosen = if key == "merge" {
+            item.merge()
+        } else {
+            item.choose(key)
+        };
+        item = chosen.ok_or_else(|| {
             (
                 format!("{} no longer offers {key}", shown.short),
                 Some(format!("grove show {}", shown.short)),
@@ -188,7 +264,7 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
         })?;
     }
     may_run(&item, Some(&shown.rev))?;
-    if item.next != shown.next || item.signs != shown.signs {
+    if item.next != shown.next || item.signs != shown.signs || item.merges != shown.merges {
         return Err((
             "its steps changed since they were shown".into(),
             Some(format!("grove show {}", item.short)),

@@ -68,6 +68,7 @@ fn item(id: &str, kind: &'static str, group: &'static str, title: &str, next: Ve
         alternatives: Vec::new(),
         signs: None,
         signer: None,
+        merges: None,
         hidden: None,
         ends_when: "the fixture changes",
         folded_into: None,
@@ -714,7 +715,7 @@ fn marked_pull_requests_land_together() {
         app.message
             .as_deref()
             .unwrap()
-            .ends_with("m marks pull requests to land; this is none")
+            .ends_with("m marks pull requests to land or merge; this is none")
     );
     select(&mut app, "forge.pr");
     press(&mut app, KeyCode::Char('m'));

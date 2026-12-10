@@ -48,13 +48,16 @@ pub struct Head<'a> {
     pub ci: &'a str,
 }
 
-/// Paths an agent's change to which needs a person's eyes: the agents' instructions and the forges' workflows.
+/// Paths an agent's change to which needs a person's eyes: the agents' instructions, the forges' workflows, and
+/// grants and signers in any directory (`grants.json`, `allowed_signers`; reserved-steps note §1.1).
 pub fn authority(path: &str) -> bool {
     let name = path.rsplit('/').next().unwrap_or(path);
-    matches!(name, "AGENTS.md" | "CLAUDE.md")
-        || [".claude/", ".pi/", ".github/", ".forgejo/"]
-            .iter()
-            .any(|dir| path.starts_with(dir))
+    matches!(
+        name,
+        "AGENTS.md" | "CLAUDE.md" | "grants.json" | "allowed_signers"
+    ) || [".claude/", ".pi/", ".github/", ".forgejo/"]
+        .iter()
+        .any(|dir| path.starts_with(dir))
 }
 
 /// The version an `agent/release-X.Y.Z` branch names.
@@ -62,6 +65,22 @@ pub fn release_version(branch: &str) -> Option<String> {
     let version = branch.strip_prefix("agent/release-")?.trim_start_matches('v');
     crate::pins::version(&format!("v{version}"))?;
     Some(version.to_string())
+}
+
+/// The authority paths a head touches against its base (`git diff --name-only BASE...SHA`, as of the last fetch),
+/// or `None` when it is unknown: the head or the base is not here yet.
+pub fn authority_paths(path: &Path, remote: &str, base: &str, sha: &str) -> Option<Vec<String>> {
+    if sha.is_empty() || base.is_empty() {
+        return None;
+    }
+    let base_ref = format!("refs/remotes/{remote}/{base}");
+    let have = crate::git::has_commit(path, sha).unwrap_or(false);
+    let have_base = crate::git::has_commit(path, &base_ref).unwrap_or(false);
+    if !(have && have_base) {
+        return None;
+    }
+    let paths = crate::git::changed_paths(path, &base_ref, sha).ok().flatten()?;
+    Some(paths.into_iter().filter(|p| authority(p)).collect())
 }
 
 /// Land (and Land and tag) for a pull request whose repository is checked out at `path` with `remote`; `None` when
@@ -77,14 +96,7 @@ pub fn plan(ctx: &Context, path: &Path, remote: &str, head: &Head) -> Option<Lan
     let fast_forward = (have && have_base)
         .then(|| crate::git::is_ancestor(path, &base_ref, head.sha).ok())
         .flatten();
-    let authority_paths: Option<Vec<String>> = (have && have_base)
-        .then(|| {
-            crate::git::changed_paths(path, &base_ref, head.sha)
-                .ok()
-                .flatten()
-        })
-        .flatten()
-        .map(|paths| paths.into_iter().filter(|p| authority(p)).collect());
+    let authority_paths = authority_paths(path, remote, head.base, head.sha);
     let land = vec![
         Step::run(["git", "-C", &dir, "fetch", remote], path, Class::Local),
         Step::run(
@@ -243,6 +255,10 @@ mod tests {
             ".pi/settings.json",
             ".github/workflows/ci.yml",
             ".forgejo/workflows/ci.yml",
+            "grants.json",
+            "kits/pot/grants.json",
+            "allowed_signers",
+            ".config/git/allowed_signers",
         ] {
             assert!(authority(path), "{path}");
         }
@@ -251,6 +267,8 @@ mod tests {
             "src/github.rs",
             "docs/.github-notes.md",
             "AGENTS.md.bak",
+            "grants.json.example",
+            "docs/allowed_signers.md",
         ] {
             assert!(!authority(path), "{path}");
         }

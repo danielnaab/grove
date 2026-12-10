@@ -104,8 +104,22 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
         ),
         Command::Forge {
             address,
+            pr: Some(number),
+            expect_head,
+            expect_merged,
+            ..
+        } => commands::forge::check(
+            ctx,
+            address.as_deref().unwrap_or("."),
+            number,
+            expect_head,
+            expect_merged,
+        ),
+        Command::Forge {
+            address,
             refresh,
             cached,
+            ..
         } => {
             let mode = if refresh {
                 forge::read::Mode::Refresh

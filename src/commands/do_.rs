@@ -61,7 +61,23 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         return Err(Error::new("--rev guards one item; give one ITEM with it").try_("grove do --help"));
     }
     let setup = Setup::load(ctx)?;
-    let inbox = inbox::collect(ctx, &setup)?;
+    let mut inbox = inbox::collect(ctx, &setup)?;
+    // A merge is re-derived past the cache before anything is shown (reserved-steps note §1.3): its head, CI and
+    // `mergeable` as the forge has them now. A `--rev` that no longer matches then runs nothing.
+    let first = resolve(&inbox, args.items)?;
+    let merging: Vec<Item> = first
+        .iter()
+        .filter_map(|i| match args.alt {
+            Some("merge") => i.merge(),
+            Some(_) => None,
+            None => Some((*i).clone()),
+        })
+        .filter(act::merges)
+        .collect();
+    if !merging.is_empty() {
+        act::reread_merges(ctx, &setup, &merging.iter().collect::<Vec<_>>());
+        inbox = inbox::collect(ctx, &setup)?;
+    }
     let items = resolve(&inbox, args.items)?;
     let chosen = args.alt.map(|key| alternatives(&items, key)).transpose()?;
     let items: Vec<&Item> = match &chosen {
@@ -107,9 +123,11 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         return Ok(if refused { Exit::NeedsYou } else { Exit::Ok });
     }
 
-    // Every item may run. Confirm: a confirm class (which runs alone, but for several Lands) asks for a fresh y.
+    // Every item may run. Confirm: a confirm class (which runs alone, but for several Lands and Merges) asks for a
+    // fresh y.
     let mut confirmed = Vec::new();
-    if items.len() > 1 && items.iter().all(|i| i.is_land()) {
+    let several = items.len() > 1 && items.iter().all(|i| i.is_land() || i.is_merge());
+    if several {
         if let Some(declined) = ask_many(ctx, &items) {
             return Ok(declined);
         }
@@ -138,16 +156,42 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
 
     let mut counter = act::Counter::default();
     let mut ran = Vec::new();
-    for (item, how) in items.iter().zip(&confirmed) {
+    let mut skipped: Vec<Option<String>> = Vec::new();
+    for (n, (item, how)) in items.iter().zip(&confirmed).enumerate() {
+        // Several under one y: each pull request is re-derived just before its steps (the first was, above), and
+        // one that changed since it was shown is skipped and reported.
+        if several && n > 0 {
+            let now = Context {
+                now: std::time::SystemTime::now(),
+                ..ctx.clone()
+            };
+            if let Err((why, _)) = act::prepare(&now, item) {
+                if !ctx.json {
+                    crate::outln!("skipped {} {}: {why}", item.kind, item.short);
+                }
+                skipped.push(Some(why));
+                ran.push(Vec::new());
+                continue;
+            }
+        }
+        skipped.push(None);
         ran.push(act::run(ctx, item, *how, act::Via::Cli, &mut counter, ctx.json)?);
     }
 
     // Read your writes, and re-derive: did each item end?
     let after = act::read_again(ctx, &setup, &items, inbox::ForgeMode::Auto);
     let ended = |item: &Item| after.as_ref().map(|a| a.items.iter().all(|i| i.id != item.id));
-    let failed = ran.iter().filter(|steps| !steps.iter().all(Ran::ok)).count();
+    let failed = ran
+        .iter()
+        .zip(&skipped)
+        .filter(|(steps, skip)| skip.is_some() || !steps.iter().all(Ran::ok))
+        .count();
     let mut results = Vec::new();
-    for ((item, how), steps) in items.iter().zip(&confirmed).zip(ran) {
+    for (((item, how), steps), skip) in items.iter().zip(&confirmed).zip(ran).zip(skipped) {
+        if let Some(why) = skip {
+            results.push(result(item, None, Vec::new(), Some(why), None));
+            continue;
+        }
         let ended = ended(item);
         if !ctx.json {
             match ended {
@@ -179,7 +223,7 @@ fn resolve<'a>(inbox: &'a inbox::Inbox, handles: &[String]) -> Result<Vec<&'a It
     Ok(items)
 }
 
-/// Several Lands' one question; `Some(exit)` when it was declined (and the JSON printed).
+/// Several Lands' and Merges' one question; `Some(exit)` when it was declined (and the JSON printed).
 fn ask_many(ctx: &Context, items: &[&Item]) -> Option<Exit> {
     let question = act::question_many(ctx, items);
     if act::ask(&question, &mut std::io::stdin().lock(), &mut std::io::stderr()) {
@@ -201,7 +245,11 @@ fn alternatives(items: &[&Item], key: &str) -> Result<Vec<Item>> {
     items
         .iter()
         .map(|i| {
-            let chosen = if key == "land" { i.land() } else { i.choose(key) };
+            let chosen = match key {
+                "land" => i.land(),
+                "merge" => i.merge(),
+                _ => i.choose(key),
+            };
             chosen.ok_or_else(|| {
                 let offers = if i.alternatives.is_empty() {
                     "it has no alternatives".to_string()
@@ -217,8 +265,8 @@ fn alternatives(items: &[&Item], key: &str) -> Result<Vec<Item>> {
 
 /// A confirm-class item runs alone.
 fn check_alone(items: &[&Item]) -> Result<()> {
-    // Several Lands go together, under one y: each is one push of the SHA it shows.
-    if items.len() > 1 && items.iter().all(|i| i.is_land()) {
+    // Several Lands and Merges go together, under one y: each is one push, or one merge, of the SHA it shows.
+    if items.len() > 1 && items.iter().all(|i| i.is_land() || i.is_merge()) {
         return Ok(());
     }
     if items.len() > 1

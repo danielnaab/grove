@@ -4,6 +4,13 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 ## Unreleased
 
+### Changed
+
+- **`grove inbox` says how old the forges' facts are**: `forge read 2m ago (grove forge --refresh reads it again)`
+  under the summary, as the dashboard's title does. They come from the cache while it is fresh (5 minutes), so a
+  pull request merged outside grove in that time is still listed (homelab #118 on 2026-12-09); the line says so and
+  what reads them again.
+
 ### Fixed
 
 - **A stopped run whose checkout was removed ends.** pot keeps listing a run after its worktree is gone (`wt rm`), and

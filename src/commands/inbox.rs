@@ -160,7 +160,19 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
     for note in inbox.source_notes() {
         crate::outln!("{note}");
     }
+    print_forge_age(ctx, inbox);
     print_cached(ctx, inbox);
+}
+
+/// How old the forges' facts are: they come from the cache while it is fresh (5 minutes), so a pull request merged
+/// outside grove since stays listed until they are read again.
+fn print_forge_age(ctx: &Context, inbox: &Inbox) {
+    if let (Some(at), inbox::State::Ok | inbox::State::Failed(_)) = (inbox.forge_at, &inbox.sources.forge) {
+        crate::outln!(
+            "forge read {} (grove forge --refresh reads it again)",
+            output::age(ctx.now, at)
+        );
+    }
 }
 
 /// Under a saved inbox (`--cached`), how old it is and what reads it again.

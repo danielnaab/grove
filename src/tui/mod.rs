@@ -14,6 +14,11 @@
 //! - **Running:** the dashboard leaves the alternate screen, re-derives the item and runs it only if it is still
 //!   what was shown (`act::prepare`), prints what `grove do` prints, runs the steps with the terminal attached,
 //!   waits for a key and comes back to a fresh refresh. Inside a pot run nothing runs.
+//! - **Status:** after each refresh the dashboard reports the inbox as the terminal's program status (OSC 7501,
+//!   `id=grove-dashboard`; `status`): `blocked` while an item of the needs-you tier is visible, `idle` when none is,
+//!   `error` when the inbox could not be read, or was partial for longer than `KEEP_FOR` with nothing visible that
+//!   needs you. So a dashboard left open in a Rex tab marks that tab and its session when something needs you. The
+//!   record is cleared when the dashboard ends, however it ends.
 
 pub mod app;
 pub mod keys;
@@ -31,6 +36,7 @@ use crate::error::{Error, Result};
 use crate::exit::Exit;
 use crate::inbox::{self, ForgeMode};
 use crate::log::Confirmed;
+use crate::status::{self, State};
 use app::{App, Intent, Snapshot};
 
 /// How often local facts are re-read while the screen is open.
@@ -39,6 +45,39 @@ pub const LOCAL_EVERY: Duration = Duration::from_secs(10);
 pub const FORGE_EVERY: Duration = Duration::from_secs(300);
 /// How long quitting waits for a forge refresh in flight, so its cache lock is released.
 const QUIT_WAIT: Duration = Duration::from_secs(3);
+/// How long a partial inbox with nothing visible that needs you keeps the last complete read's state: two forge
+/// refreshes, as `grove watch` keeps it for two intervals.
+pub const KEEP_FOR: Duration = Duration::from_secs(600);
+
+/// Clears the dashboard's status record when dropped: on `q`, an error, or a panic's unwinding.
+struct ClearStatus;
+
+impl Drop for ClearStatus {
+    fn drop(&mut self) {
+        status::clear();
+    }
+}
+
+/// The status a refresh gives: its state, title and message.
+pub fn status_of(
+    judge: &mut status::Judge,
+    result: &std::result::Result<Snapshot, String>,
+    now: SystemTime,
+) -> (State, String, String) {
+    match result {
+        Ok(snapshot) => {
+            let mut inbox = snapshot.inbox.clone();
+            inbox.drop_hidden();
+            let v = judge.judge(&inbox, now);
+            (v.state, v.title, v.summary)
+        }
+        Err(why) => (
+            State::Error,
+            "grove: the inbox could not be read".to_string(),
+            format!("the inbox could not be read: {why}"),
+        ),
+    }
+}
 
 /// What the background threads report.
 enum Done {
@@ -56,6 +95,11 @@ pub fn run(ctx: &Context) -> Result<Exit> {
         .map_err(|e| Error::new(format!("cannot open the dashboard: {e}")).try_("grove inbox"))?;
     let mut app = App::new(&ctx.host);
     app.color = crate::theme::color_from_env();
+    let mut writer = status::Writer::from_env(status::DASHBOARD_ID);
+    crate::children::at_signal(status::clear);
+    let _clear = ClearStatus;
+    let mut judge = status::Judge::new(KEEP_FOR);
+    writer.report(State::Working, Some("grove: reading the inbox"), None);
     let _ = local.send(());
     let _ = forge.send(ForgeMode::Auto); // refresh on start when stale
     app.forge_refreshing = true;
@@ -73,6 +117,8 @@ pub fn run(ctx: &Context) -> Result<Exit> {
         loop {
             match done.try_recv() {
                 Ok(Done::Local(result)) => {
+                    let (state, title, msg) = status_of(&mut judge, &result, SystemTime::now());
+                    writer.report(state, Some(&title), Some(&msg));
                     app.apply(*result);
                     last_local = Instant::now();
                 }

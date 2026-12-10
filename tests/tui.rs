@@ -879,12 +879,13 @@ fn inside_a_pot_run_enter_refuses() {
 /// types, never git, the sources, the forges or the config directly.
 #[test]
 fn the_dashboard_uses_only_front_end_modules() {
-    const ALLOWED: [&str; 11] = [
+    const ALLOWED: [&str; 12] = [
         "inbox", "act", "hide", "log", "output", // inbox note §9 ("releases" does not exist yet)
         "context", "error", "exit",
         "step",     // types: where it runs, errors, the exit code, a step's class
         "theme",    // plain types: the roles' paints (§15)
         "children", // no facts: restore the terminal on the signal that kills grove's tools
+        "status",   // no facts: the inbox's verdict, as the terminal's program status (OSC 7501)
     ];
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/tui");
     let mut checked = 0;
@@ -1993,4 +1994,71 @@ fn a_forge_item_acted_on_since_the_cache_is_confirming() {
         |_| read,
     );
     assert!(items[0].acted.is_none());
+}
+
+/// The dashboard's program status (OSC 7501, `id=grove-dashboard`): `blocked` while a needs-you item is visible,
+/// `idle` when none is (hidden ones do not count), a partial inbox keeps the last complete read's state while it is
+/// young and is `error` otherwise, and a refresh that failed is `error`.
+#[test]
+fn the_status_follows_the_inbox() {
+    use grove::status::{Judge, State as Status};
+    use grove::tui::{KEEP_FOR, status_of};
+    let snap = |items: Vec<Item>, sources: Sources, at: SystemTime| {
+        let mut ctx = ctx();
+        ctx.now = at;
+        Ok(Snapshot {
+            inbox: Inbox::new(&ctx, items, sources, None),
+            ctx,
+            actions: Vec::new(),
+        })
+    };
+    let needing = items()
+        .into_iter()
+        .filter(|i| i.tier == "needs_you" && i.hidden.is_none())
+        .count();
+    assert!(needing > 1, "the fixture has needs-you items");
+    let mut judge = Judge::new(KEEP_FOR);
+
+    let (state, title, msg) = status_of(&mut judge, &snap(items(), sources(), now()), now());
+    assert_eq!(state, Status::Blocked);
+    assert_eq!(title, format!("grove: {needing} need you"));
+    assert!(msg.starts_with(&format!("{needing} need you")), "{msg}");
+
+    let all_hidden: Vec<Item> = items()
+        .into_iter()
+        .map(|mut i| {
+            i.hidden = Some(grove::hide::dismiss("0123456789ab", now()));
+            i
+        })
+        .collect();
+    let (state, title, _) = status_of(&mut judge, &snap(all_hidden.clone(), sources(), now()), now());
+    assert_eq!(
+        (state, title.as_str()),
+        (Status::Idle, "grove: nothing needs you")
+    );
+
+    let mut partial = sources();
+    partial.pot = State::Failed("pot runs --json exited 2".into());
+    let later = now() + Duration::from_secs(60);
+    let (state, _, msg) = status_of(
+        &mut judge,
+        &snap(all_hidden.clone(), partial.clone(), later),
+        later,
+    );
+    assert_eq!(state, Status::Idle, "kept from the complete read a minute ago");
+    assert!(msg.contains("unread: runs") && msg.contains("kept idle"), "{msg}");
+
+    let much_later = now() + KEEP_FOR + Duration::from_secs(1);
+    let (state, title, _) = status_of(&mut judge, &snap(all_hidden, partial, much_later), much_later);
+    assert_eq!(
+        (state, title.as_str()),
+        (Status::Error, "grove: the inbox is partial")
+    );
+
+    let (state, title, msg) = status_of(&mut judge, &Err("no config".into()), now());
+    assert_eq!(
+        (state, title.as_str()),
+        (Status::Error, "grove: the inbox could not be read")
+    );
+    assert_eq!(msg, "the inbox could not be read: no config");
 }

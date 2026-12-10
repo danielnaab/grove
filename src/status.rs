@@ -1,19 +1,33 @@
-//! Terminal status: OSC 7501 program-status records (Rex's Program Status Protocol), written by `grove watch` so that
-//! every Rex app shows that something needs you (`docs/reference/cli/watch.md`).
+//! Terminal status: OSC 7501 program-status records (Rex's Program Status Protocol), written by the dashboard and by
+//! `grove watch` so that every Rex app shows that something needs you (`docs/reference/cli/watch.md`,
+//! `docs/reference/cli/dashboard.md`).
 //!
 //! The record is pot's (`core/status.py` in pot, its "Terminal status" section): `ESC ] 7501 ; KEY=VALUE:… ESC \`
 //! with `state`, `id` and `app`, then `title` and `msg` base64-encoded, each one line without control characters and
-//! at most 192 and 2,048 bytes. grove's record is `id=grove-watch`, `app=grove`, so it never replaces pot's (`pot`),
-//! and each report replaces grove's last one in the pane. `clear` removes it.
+//! at most 192 and 2,048 bytes. grove's records are `app=grove` with `id=grove-watch` (`WATCH_ID`) or
+//! `id=grove-dashboard` (`DASHBOARD_ID`), so they never replace pot's (`pot`), and each report replaces that
+//! writer's last one in the pane. `clear` removes it.
+//!
+//! What to report is `Judge`'s: `blocked` while an item of the needs-you tier is visible, `idle` when none is, and for
+//! a partial inbox the last complete read's state while that read is young enough, `error` after.
 //!
 //! Where: `GROVE_STATUS=auto` (the default) writes it on stdout when stdout is a terminal inside Rex (`REX_BLOCK`
 //! set) and outside tmux, which drops an OSC it does not know. `GROVE_STATUS=on` writes it on stdout always (a
 //! terminal that does not know it ignores it), `off` never.
 
+use std::fmt::Write as _;
 use std::io::Write;
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, SystemTime};
 
-pub const ID: &str = "grove-watch";
+use crate::exit::Exit;
+use crate::inbox::Inbox;
+
+/// `grove watch`'s record.
+pub const WATCH_ID: &str = "grove-watch";
+/// The dashboard's record.
+pub const DASHBOARD_ID: &str = "grove-dashboard";
 pub const APP: &str = "grove";
 const TITLE_MAX: usize = 192;
 const MSG_MAX: usize = 2048;
@@ -29,7 +43,7 @@ pub enum State {
     Blocked,
     /// grove could not tell (`commands::watch` says when).
     Error,
-    /// No record: grove watch has ended.
+    /// No record: the writer has ended.
     Clear,
 }
 
@@ -46,10 +60,10 @@ impl State {
 }
 
 /// One record, the bytes written to the terminal.
-pub fn sequence(state: State, title: Option<&str>, msg: Option<&str>) -> String {
+pub fn sequence(id: &str, state: State, title: Option<&str>, msg: Option<&str>) -> String {
     let mut pairs = vec![
         format!("state={}", state.name()),
-        format!("id={ID}"),
+        format!("id={id}"),
         format!("app={APP}"),
     ];
     if let Some(title) = title.filter(|t| !t.is_empty()) {
@@ -116,6 +130,8 @@ pub fn enabled(var: impl Fn(&str) -> Option<String>, stdout_is_terminal: bool) -
 
 /// Whether this process writes records (set once by `Writer::from_env`), for the signal hook's `clear`.
 static ON: AtomicBool = AtomicBool::new(false);
+/// The id of this process's records (its one writer's, set by `Writer::from_env`), for `clear`.
+static ID: OnceLock<&'static str> = OnceLock::new();
 
 /// Writes records on stdout when they are enabled, and only when one differs from the last.
 #[derive(Debug, Default)]
@@ -124,9 +140,11 @@ pub struct Writer {
 }
 
 impl Writer {
-    pub fn from_env() -> Writer {
+    /// The writer of this process's records, `id` (`WATCH_ID` or `DASHBOARD_ID`).
+    pub fn from_env(id: &'static str) -> Writer {
         use std::io::IsTerminal;
         let on = enabled(|k| std::env::var(k).ok(), std::io::stdout().is_terminal());
+        let _ = ID.set(id);
         ON.store(on, Ordering::SeqCst);
         Writer::default()
     }
@@ -137,7 +155,7 @@ impl Writer {
 
     /// Report `state`; nothing when it is the record last written, or records are off.
     pub fn report(&mut self, state: State, title: Option<&str>, msg: Option<&str>) {
-        let record = sequence(state, title, msg);
+        let record = sequence(id(), state, title, msg);
         if !Writer::on() || self.last.as_deref() == Some(record.as_str()) {
             return;
         }
@@ -146,11 +164,114 @@ impl Writer {
     }
 }
 
-/// Remove grove's record (`state=clear`), when records are on: when `grove watch` ends, and from the signal hook.
+fn id() -> &'static str {
+    ID.get().copied().unwrap_or(WATCH_ID)
+}
+
+/// Remove grove's record (`state=clear`), when records are on: when the writer ends, and from the signal hook.
 pub fn clear() {
     if Writer::on() {
-        write_record(&sequence(State::Clear, None, None));
+        write_record(&sequence(id(), State::Clear, None, None));
     }
+}
+
+/// What a judged inbox says.
+#[derive(Debug, Clone)]
+pub struct Verdict {
+    pub state: State,
+    /// `needs_you`, `clear` or `partial`.
+    pub inbox: &'static str,
+    /// Whether `state` was kept from an earlier complete read (a partial inbox with nothing visible that needs you).
+    pub kept: bool,
+    pub needs_you: usize,
+    pub unread: Vec<&'static str>,
+    pub title: String,
+    pub summary: String,
+    pub exit: Exit,
+}
+
+/// Turns inboxes into states, one after another: only a complete read settles a state, and a partial inbox with
+/// nothing visible that needs you keeps it while that read is younger than `keep_for`.
+#[derive(Debug, Default)]
+pub struct Judge {
+    keep_for: Duration,
+    /// The state the last complete (not partial) inbox gave, blocked or idle, and when that inbox was read.
+    settled: Option<(State, SystemTime)>,
+}
+
+impl Judge {
+    pub fn new(keep_for: Duration) -> Judge {
+        Judge {
+            keep_for,
+            settled: None,
+        }
+    }
+
+    /// The verdict on `inbox`, with its hidden items left out (`Inbox::drop_hidden`): `grove inbox`'s exit says which
+    /// tier holds what.
+    pub fn judge(&mut self, inbox: &Inbox, now: SystemTime) -> Verdict {
+        use crate::commands::inbox as cli;
+        let exit = cli::exit(inbox);
+        let needs_you = inbox.visible_needs_you();
+        let unread = inbox.sources.failed();
+        let (state, what, kept) = match exit {
+            Exit::NeedsYou => (State::Blocked, "needs_you", false),
+            Exit::Partial if needs_you > 0 => (State::Blocked, "partial", false),
+            Exit::Partial => match self.settled {
+                Some((last, at)) if age_at(now, at) < self.keep_for => (last, "partial", true),
+                _ => (State::Error, "partial", false),
+            },
+            _ => (State::Idle, "clear", false),
+        };
+        if matches!(exit, Exit::NeedsYou | Exit::Ok) {
+            self.settled = Some((state, inbox.observed_at.0));
+        }
+        let mut summary = cli::summary(inbox);
+        if !unread.is_empty() {
+            summary = format!("{summary} · unread: {}", unread.join(", "));
+            match (kept, self.settled) {
+                (true, Some((_, at))) => {
+                    let _ = write!(
+                        summary,
+                        " (kept {} from the complete read {})",
+                        state.name(),
+                        crate::output::age(now, at)
+                    );
+                }
+                (false, Some((_, at))) if state == State::Error => {
+                    let _ = write!(
+                        summary,
+                        " (the last complete read, {}, is too old to keep)",
+                        crate::output::age(now, at)
+                    );
+                }
+                _ if state == State::Error => summary.push_str(" (no complete read yet)"),
+                _ => {}
+            }
+        }
+        let title = match (state, needs_you) {
+            (State::Blocked, 1) => "grove: 1 needs you".to_string(),
+            (State::Blocked, 0) => "grove: something needs you".to_string(),
+            (State::Blocked, n) => format!("grove: {n} need you"),
+            (State::Error, _) => "grove: the inbox is partial".to_string(),
+            _ => "grove: nothing needs you".to_string(),
+        };
+        Verdict {
+            state,
+            inbox: what,
+            kept,
+            needs_you,
+            unread,
+            title,
+            summary,
+            exit,
+        }
+    }
+}
+
+/// How long ago `at` was, zero when it is in the future.
+pub fn age_at(now: SystemTime, at: SystemTime) -> Duration {
+    now.duration_since(at).unwrap_or(Duration::ZERO)
 }
 
 fn write_record(record: &str) {
@@ -181,12 +302,16 @@ mod tests {
     #[test]
     fn a_record_is_pots_format_with_groves_id() {
         assert_eq!(
-            sequence(State::Blocked, Some("grove: 2 need you"), Some("a\nb")),
+            sequence(WATCH_ID, State::Blocked, Some("grove: 2 need you"), Some("a\nb")),
             "\x1b]7501;state=blocked:id=grove-watch:app=grove:title=Z3JvdmU6IDIgbmVlZCB5b3U=:msg=YSBi\x1b\\"
         );
         assert_eq!(
-            sequence(State::Clear, None, None),
+            sequence(WATCH_ID, State::Clear, None, None),
             "\x1b]7501;state=clear:id=grove-watch:app=grove\x1b\\"
+        );
+        assert_eq!(
+            sequence(DASHBOARD_ID, State::Idle, None, None),
+            "\x1b]7501;state=idle:id=grove-dashboard:app=grove\x1b\\"
         );
     }
 

@@ -1,6 +1,7 @@
 ---
 status: draft
 sources:
+  - "A dashboard tab instead of a watcher per session (Daniel, 2026-12-10, potting-shed session record)"
   - "Read your writes and marked acted items (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
   - "Rex modules from the tools: a roadmap addition (2026-12-06), potting-shed notebook,
     records/sessions/2026-12/2026-12-06-axel-and-rex-agents/rex-modules.md: grove's module is the hub (Dashboard,
@@ -109,6 +110,22 @@ home directory.
   for Enter, so the result stays until you have read it.
 - The dashboard pane closes when you quit the dashboard, and waits for Enter only when grove failed.
 - Where grove is not installed, the pane says so and waits for Enter.
+
+## A dashboard tab
+
+The [dashboard](../reference/cli/dashboard.md) writes the inbox as its pane's **program status** (OSC 7501,
+`id=grove-dashboard`): `blocked` while something in the needs-you tier is visible, `idle` when nothing is. Rex shows
+a pane's status in the session picker and on the headers of tabs that are not focused, so a dashboard left open in a
+tab of its own marks that tab, and its session in the picker, when something needs you; the actions are one key
+away in the same tab. It is the simplest way to be told: one tab, no service. Open it once in the session you work
+from (the floating **grove: Dashboard** pane closes when you leave it, and its status with it):
+
+```sh
+rex window new grove -- grove
+```
+
+Daniel uses this rather than the watchers below (2026-12-10): with one host's inbox, a watcher in every session
+showed the same thing in each, and the dashboard shows it with the actions.
 
 ## A watcher per session
 

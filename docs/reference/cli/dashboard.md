@@ -9,6 +9,9 @@ sources:
   - "G2.1 UX pass, slice 2: verbs, the detail pane's lead, item menus (Daniel, 2026-12-01/02; docs/concepts/inbox.md §13)"
   - "G2.1 UX pass, slice 3: color by role, [theme], NO_COLOR, the mouse (Daniel, 2026-12-01; docs/concepts/inbox.md §15)"
   - "G2.1 UX pass, slice 4: rows as columns, z layouts, the status line, narrow terminals (Daniel, 2026-12-02; docs/concepts/inbox.md §16)"
+  - "The dashboard writes the program status, and replaces the per-session watcher in practice (Daniel, 2026-12-10:
+    one dashboard covers what the watchers showed, and has the actions)"
+  - "grove watch's record and its rules (docs/reference/cli/watch.md, \"What it reports\")"
 ---
 
 # grove (the dashboard)
@@ -135,6 +138,16 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
 - **Refresh:** local facts are read again on a background thread every 10 seconds, after every action and on
   `r`; the forges' cache is refreshed on another when the dashboard opens (if stale), every 5 minutes while it is
   open, and on `r`. Keys never wait for either. The title shows how old the snapshot and the forge facts are.
+- **Program status:** after each refresh the dashboard writes the inbox as the terminal's program status, one
+  OSC 7501 record (Rex's Program Status Protocol, as [`grove watch`](watch.md#what-it-reports) writes it), with
+  `id=grove-dashboard` and `app=grove`: `blocked` (`grove: 3 need you`) while an item of the needs-you tier is
+  visible, `idle` (`grove: nothing needs you`) when none is, hidden items not counted; `working` until the first
+  refresh; `error` when a refresh failed (`grove: the inbox could not be read`), or when a source could not be read,
+  nothing visible needs you, and the last complete read is 10 minutes old or more (`grove: the inbox is partial`;
+  younger, its state is kept). The message is `grove inbox`'s summary line, and the sources it could not read. So a
+  dashboard left open in a Rex tab marks that tab's header (while another tab is focused) and its session in the
+  picker when something needs you. Where it is written follows `GROVE_STATUS` as for `grove watch` (by default: in
+  Rex, outside tmux); it is cleared on every way out listed below.
 - **Inside a pot run** (`POT_POLICY` set) the dashboard shows the inbox and runs nothing, as `grove do`.
 - The terminal is restored on every way out (raw mode, the alternate screen, mouse capture): `q`, an error, a panic, and SIGTERM, SIGHUP or SIGINT (which arrives
   only while a step runs; in the dashboard Ctrl-C is a key). After a signal, grove dies of it, so its shell sees

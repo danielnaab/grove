@@ -4,6 +4,15 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 ## Unreleased
 
+### Added
+
+- **The dashboard writes the inbox as the terminal's program status** (OSC 7501, `id=grove-dashboard`), as `grove
+  watch` does: `blocked` while something in the needs-you tier is visible, `idle` when nothing is, `error` when the
+  inbox could not be read or stayed partial. A dashboard left open in a Rex tab marks the tab and its session when
+  something needs you, so one dashboard does what a watcher in each session did, with the actions beside it. The
+  record is cleared when the dashboard ends. `grove watch` judges the inbox the same way (shared code, no change in
+  what it reports).
+
 ### Changed
 
 - **`grove inbox` says how old the forges' facts are**: `forge read 2m ago (grove forge --refresh reads it again)`

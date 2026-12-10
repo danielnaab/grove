@@ -395,6 +395,32 @@ impl Via {
     }
 }
 
+/// Ask `question` on the controlling terminal and read the answer from it (`/dev/tty`), never from stdin: a `y`
+/// piped into grove does not answer. `Err` when `/dev/tty` cannot be opened (no controlling terminal): then nothing
+/// runs. A guard, not a boundary: whatever feeds the terminal itself (a pty, `script(1)`'s input) still answers.
+pub fn ask_tty(question: &str) -> std::result::Result<bool, String> {
+    let tty = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/tty")
+        .map_err(|e| format!("cannot open /dev/tty to ask ({e})"))?;
+    let mut out = tty
+        .try_clone()
+        .map_err(|e| format!("cannot use /dev/tty ({e})"))?;
+    Ok(ask(question, &mut std::io::BufReader::new(tty), &mut out))
+}
+
+/// Whether a confirm class can be asked here: stdin is a terminal and `/dev/tty` opens.
+pub fn can_ask() -> bool {
+    use std::io::IsTerminal;
+    std::io::stdin().is_terminal()
+        && std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open("/dev/tty")
+            .is_ok()
+}
+
 /// Ask `question` on `out` and read one line from `input`: only `y` runs; anything else, or end of input,
 /// declines.
 pub fn ask(question: &str, input: &mut impl BufRead, out: &mut impl Write) -> bool {

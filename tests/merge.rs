@@ -845,3 +845,37 @@ fn an_agent_marker_refuses_every_confirm_class() {
     assert_eq!(run(cmd).code, 0);
     assert_eq!(mw.ran(), "");
 }
+
+#[test]
+fn a_y_on_stdin_does_not_answer_only_the_terminal_does() {
+    let mw = merge_world("notes.md");
+    mw.protect(0, Some(&["daniel"]));
+    let item = mw.item(&mw.alpha_id());
+    assert_eq!(item["verb"], "Merge");
+    let short = item["short"].as_str().unwrap().to_string();
+    let Some(script) = script() else {
+        eprintln!("skipped: no working script(1)");
+        return;
+    };
+    // grove's stdin is a file holding y, inside a terminal (script's pty) that also gets a y: neither runs it. The
+    // answer is read from /dev/tty, and a confirm class needs stdin to be that terminal.
+    let yes = mw.world.root.join("yes");
+    std::fs::write(&yes, "y\n").unwrap();
+    let out = std::process::Command::new(script)
+        .args([
+            "-qec",
+            &format!("{} do {short} < {}", env!("CARGO_BIN_EXE_grove"), yes.display()),
+            "/dev/null",
+        ])
+        .env_clear()
+        .envs(mw.world.env())
+        .env("SHELL", common::which("sh"))
+        .current_dir(&mw.world.home)
+        .stdin(std::fs::File::open(&yes).unwrap())
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert_ne!(out.status.code(), Some(0), "{text}");
+    assert!(text.contains("not run"), "{text}");
+    assert_eq!(mw.ran(), "", "{text}");
+}

@@ -148,12 +148,13 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
     }
 }
 
-/// `grove` alone, with a terminal on stdin and stdout: the dashboard. Anything else (an argument, `--json`, no
-/// terminal) is the CLI, where `grove` alone is `grove inbox`.
+/// `grove` alone, with a terminal on stdin and stdout and a controlling terminal (`/dev/tty` opens): the dashboard.
+/// Its keys, the confirm dialog's `y` among them, come from that terminal (stdin is it), never from a pipe. Anything
+/// else (an argument, `--json`, no terminal) is the CLI, where `grove` alone is `grove inbox`.
 #[cfg(feature = "tui")]
 fn dashboard() -> Option<ExitCode> {
     use std::io::IsTerminal;
-    if std::env::args_os().len() != 1 || !std::io::stdin().is_terminal() || !std::io::stdout().is_terminal() {
+    if std::env::args_os().len() != 1 || !grove::act::can_ask() || !std::io::stdout().is_terminal() {
         return None;
     }
     let result = Context::from_env(false).and_then(|ctx| grove::tui::run(&ctx));

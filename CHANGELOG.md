@@ -32,6 +32,9 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - **Agent markers refuse confirm classes.** `grove do` and the dashboard refuse `push`, `sign`, `merge` and `host`
   steps (exit 10) when `CLAUDECODE`, `CODEX_SANDBOX`, `POT` or `POT_POLICY` is set, as homelab's `pot-runner-grant`
   does. A guard against an agent giving the `y`, not a boundary; a Rex pane starts without them.
+- **The `y` is read from `/dev/tty`**, never from stdin: `grove do` asks only when stdin is a terminal and `/dev/tty`
+  opens (else exit 10), and the dashboard starts only with both. A guard, not a boundary: what feeds the terminal
+  itself, such as `script(1)`'s input, still answers.
 
 - **Runner grants: `runner.stopped`** (reserved-steps note §2, Decisions 6 and 7). A pot runner's stops were
   invisible to grove, since the runner's state is in its own `0700` home: on 2026-11-30 flexion-assistant's meeting

@@ -6,8 +6,6 @@
 //! repositories' forge facts past the cache's time), which also updates grove's saved inbox (`act::read_again`). Nothing runs when any named item may not: a person
 //! decides first.
 
-use std::io::IsTerminal;
-
 use serde::Serialize;
 
 use super::Setup;
@@ -90,7 +88,8 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         }
     };
 
-    let tty = std::io::stdin().is_terminal();
+    // A terminal: stdin is one and /dev/tty opens (the answer is read from /dev/tty, never from stdin).
+    let tty = act::can_ask();
     // What each item needs before it may run: nothing (a policy), or a refusal and a command that helps.
     let checks: Vec<std::result::Result<Policy, Refusal>> = items
         .iter()
@@ -142,18 +141,14 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
         match check {
             Ok(Policy::Run(how)) => confirmed.push(*how),
             Ok(Policy::Ask) => {
-                if ask(ctx, item) {
-                    confirmed.push(Confirmed::Answer);
-                } else {
+                if let Some(why) = ask(ctx, item) {
                     if !ctx.json {
-                        crate::outln!("not run: declined");
+                        crate::outln!("not run: {why}");
                     }
-                    print_body(
-                        ctx,
-                        vec![result(item, None, Vec::new(), Some("declined".into()), None)],
-                    );
+                    print_body(ctx, vec![result(item, None, Vec::new(), Some(why), None)]);
                     return Ok(Exit::NeedsYou);
                 }
+                confirmed.push(Confirmed::Answer);
             }
             Ok(Policy::NeedsYou(_)) | Err(_) => unreachable!("refusals returned above"),
         }
@@ -231,15 +226,17 @@ fn resolve<'a>(inbox: &'a inbox::Inbox, handles: &[String]) -> Result<Vec<&'a It
 /// Several Lands' and Merges' one question; `Some(exit)` when it was declined (and the JSON printed).
 fn ask_many(ctx: &Context, items: &[&Item]) -> Option<Exit> {
     let question = act::question_many(ctx, items);
-    if act::ask(&question, &mut std::io::stdin().lock(), &mut std::io::stderr()) {
-        return None;
-    }
+    let why = match act::ask_tty(&question) {
+        Ok(true) => return None,
+        Ok(false) => "declined".to_string(),
+        Err(why) => why,
+    };
     if !ctx.json {
-        crate::outln!("not run: declined");
+        crate::outln!("not run: {why}");
     }
     let results = items
         .iter()
-        .map(|i| result(i, None, Vec::new(), Some("declined".into()), None))
+        .map(|i| result(i, None, Vec::new(), Some(why.clone()), None))
         .collect();
     print_body(ctx, results);
     Some(Exit::NeedsYou)
@@ -336,11 +333,12 @@ fn print_header(ctx: &Context, item: &Item) {
     }
 }
 
-/// The prompt for a confirm class: it repeats host, class and the steps, on stderr, and reads stdin.
-fn ask(ctx: &Context, item: &Item) -> bool {
-    act::ask(
-        &act::question(ctx, item),
-        &mut std::io::stdin().lock(),
-        &mut std::io::stderr(),
-    )
+/// The prompt for a confirm class: it repeats host, class and the steps on the terminal, and reads the answer
+/// from `/dev/tty` (never stdin). Why it does not run, when it does not: declined, or no `/dev/tty`.
+fn ask(ctx: &Context, item: &Item) -> Option<String> {
+    match act::ask_tty(&act::question(ctx, item)) {
+        Ok(true) => None,
+        Ok(false) => Some("declined".into()),
+        Err(why) => Some(why),
+    }
 }

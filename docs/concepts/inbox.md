@@ -239,6 +239,12 @@ key touch, a passphrase or `gh`'s prompts work). It is the only command that cha
    refuses. It is a guard against an agent answering a `y` by mistake, not a boundary: an agent running as the
    person can unset a variable. The lead runs `grove do` in a Rex pane, which starts without them, so that path
    works. (`POT_POLICY` still makes `grove do` refuse outright, exit 1, before this.)
+
+   **The answer comes from the terminal** (grove#51's review, 2026-12-10): `grove do` asks only when stdin is a
+   terminal and `/dev/tty` opens, and reads the `y` from `/dev/tty`, never from stdin; without one it refuses (exit
+   10). The dashboard starts only with both, and reads its keys from that terminal. A `y` piped into grove does not
+   answer. A guard, not a boundary: whatever writes to the terminal itself still answers, such as `script(1)`'s
+   input, which it copies into the pty (`(sleep 3; echo y) | script -qec "grove do X" /dev/null` still runs X).
 5. **Sign what was shown.** Immediately before a signing step, grove recomputes the file's SHA-256 and requires
    it to equal the one shown and the `HEAD` blob; otherwise it stops (exit 1) and signs nothing. After
    `ssh-keygen` writes `ID.md.sig`, the next step is the lander's dry run, which verifies the signature against the

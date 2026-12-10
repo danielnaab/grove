@@ -62,7 +62,8 @@ at a terminal; the `tui` feature, on by default: `--no-default-features` builds 
 - Concepts (why): [read only](docs/concepts/read-only.md), [facts and sources](docs/concepts/facts.md),
   [repositories, worktrees and addresses](docs/concepts/repositories.md),
   [the inbox: items, identity and actions](docs/concepts/inbox.md) (G2 design),
-  [forge reads: the read-only adapters](docs/concepts/forge.md) (G2 design)
+  [forge reads: the read-only adapters](docs/concepts/forge.md) (G2 design),
+  [Daniel's steps: Merge, runner grants and asks](docs/concepts/reserved-steps.md) (v0.11 design, draft)
 - Guides (how): [set up grove](docs/guides/setup.md), [use grove from Rex](docs/guides/rex.md) (the inbox picker;
   the dashboard, `grove here` and `grove rollout` in floating panes; a watcher per session), [develop and test grove](docs/guides/develop.md)
 - Reference (exact): [CLI transcripts](docs/reference/cli/), [the dashboard](docs/reference/cli/dashboard.md), [grove.toml](docs/reference/config.md),

@@ -1,5 +1,6 @@
 //! Items from releases: `release.unreleased` per provider (a repository with a signed `vX.Y.Z` tag) whose
-//! `origin/main` has commits after its latest release, and that no open landing plan names. A plan that landed in
+//! `origin/main` has commits after its latest release, and that no open landing plan names (a plan whose every
+//! entry is settled is not open: tiers note §4). A plan that landed in
 //! full and tagged a newer release at a commit holding `origin/main` ends it too: the tag landed, and the checkout has
 //! not fetched it yet.
 //!
@@ -45,10 +46,26 @@ use crate::step::{Class, Step};
 
 type Version = (u64, u64, u64);
 
-pub fn items(ctx: &Context, setup: &Setup, sources: &Sources, plans: &[Plan]) -> Result<Vec<Draft>> {
+/// A release item, and the open landing plans that name its repository: while one of them stays, the plan's items
+/// carry the release from here and this item is not shown (`unheld`).
+pub struct Held {
+    pub draft: Draft,
+    pub plans: Vec<String>,
+}
+
+pub fn items(ctx: &Context, setup: &Setup, sources: &Sources, plans: &[Plan]) -> Result<Vec<Held>> {
     let estate = Estate::load(&setup.config, &setup.repos)?;
     let found = crate::parallel::map(&estate.providers, |p| unreleased(ctx, setup, sources, plans, p));
     found.into_iter().filter_map(Result::transpose).collect()
+}
+
+/// The release items no open plan holds: a plan that ended because every entry is settled (tiers note §4), by git
+/// or by the forge's pull requests, no longer holds its repository's release.
+pub fn unheld(held: Vec<Held>, ended: &std::collections::BTreeSet<String>) -> Vec<Draft> {
+    held.into_iter()
+        .filter(|h| h.plans.iter().all(|p| ended.contains(p)))
+        .map(|h| h.draft)
+        .collect()
 }
 
 /// `origin/main`, else `origin/HEAD`: the branch a release is cut from, as of the last fetch.
@@ -61,13 +78,14 @@ fn main_ref(dir: &std::path::Path) -> Result<Option<(String, String)>> {
     Ok(None)
 }
 
+#[allow(clippy::too_many_lines)] // the item's facts, side by side
 fn unreleased(
     ctx: &Context,
     setup: &Setup,
     sources: &Sources,
     plans: &[Plan],
     provider: &Provider,
-) -> Result<Option<Draft>> {
+) -> Result<Option<Held>> {
     let repo = &setup.repos[provider.repo];
     let path = &provider.path;
     let latest = &provider.latest;
@@ -80,13 +98,12 @@ fn unreleased(
         return Ok(None);
     };
     let identity = repo_identity(ctx, repo);
-    // A plan for it exists: the plan's items carry it from here.
-    if plans
+    // The plans for it: while one stays, the plan's items carry it from here (`unheld`).
+    let holding: Vec<String> = plans
         .iter()
-        .any(|p| !p.complete() && !p.expired(ctx.now) && p.entries.iter().any(|e| e.repo == identity))
-    {
-        return Ok(None);
-    }
+        .filter(|p| !p.complete() && !p.expired(ctx.now) && p.entries.iter().any(|e| e.repo == identity))
+        .map(|p| p.id.clone())
+        .collect();
 
     // A plan that landed in full tagged a release newer than this checkout's tags: the lander's outcome says the tag
     // landed, and the checkout has not fetched since. When everything on `origin/main` here is in the tagged commit,
@@ -151,7 +168,7 @@ fn unreleased(
     );
 
     let next = prepare(setup, &repo.name, &identity, path, &version, &prepared);
-    Ok(Some(Draft {
+    let draft = Draft {
         host: None,
         kind: "release.unreleased",
         group: "release",
@@ -176,6 +193,10 @@ fn unreleased(
         signs: None,
         signer: None,
         ends_when: "a landing plan for it exists, or its release tag lands",
+    };
+    Ok(Some(Held {
+        draft,
+        plans: holding,
     }))
 }
 
@@ -401,7 +422,7 @@ pub fn hand_off(ctx: &Context, setup: &Setup, drafts: &mut [Draft], open: &OpenP
         // None: the forge's pull requests for it are unknown; Some(None): known, none from the branch.
         let pull: Option<Option<u64>> = open
             .get(&identity)
-            .map(|pulls| pulls.iter().find(|(h, _)| *h == head).map(|(_, n)| *n));
+            .map(|pulls| pulls.pulls.iter().find(|(h, _)| *h == head).map(|(_, n)| *n));
         let written = plans.as_deref().and_then(|p| written_plan(p, &name, &version));
         let command =
             |pr: &str| format!("asst land plan {slug}#{pr} {slug}@v{version} --id {plan} --out {shown_out}");

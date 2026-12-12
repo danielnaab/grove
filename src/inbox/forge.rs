@@ -29,9 +29,17 @@ use crate::forge::read::{self, Mode, PullView, RepoView, Report};
 use crate::sources::State;
 use crate::step::{Class, Step};
 
-/// Each repository's open pull requests as the forge facts have them, by the repository's identity: its head
-/// branch and number. A repository whose pull requests are unknown is not in it.
-pub type OpenPulls = BTreeMap<String, Vec<(String, u64)>>;
+/// Each repository's open pull requests as the forge facts have them, by the repository's identity. A repository
+/// whose pull requests are unknown is not in it.
+pub type OpenPulls = BTreeMap<String, Pulls>;
+
+/// One repository's open pull requests (head branch and number), and when the forge listed them: a list from the
+/// cache can be older than a plan, so a pull request missing from it may have been opened since.
+#[derive(Debug, Clone)]
+pub struct Pulls {
+    pub observed_at: SystemTime,
+    pub pulls: Vec<(String, u64)>,
+}
 
 /// The forge items, the forge source's state, when the forges' facts were last refreshed (the oldest of them; none
 /// when a forge has no successful refresh), and the open pull requests (for a prepared release's Write plan).
@@ -58,11 +66,14 @@ pub fn items(ctx: &Context, setup: &Setup, mode: Mode) -> (Vec<Draft>, State, Op
             let pulls = r.pulls.get()?;
             Some((
                 r.id.clone(),
-                pulls
-                    .iter()
-                    .filter(|p| !r.closed.contains(&p.pull.number))
-                    .map(|p| (p.pull.head.clone(), p.pull.number))
-                    .collect(),
+                Pulls {
+                    observed_at: r.pulls.observed_at,
+                    pulls: pulls
+                        .iter()
+                        .filter(|p| !r.closed.contains(&p.pull.number))
+                        .map(|p| (p.pull.head.clone(), p.pull.number))
+                        .collect(),
+                },
             ))
         })
         .collect();

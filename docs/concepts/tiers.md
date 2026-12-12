@@ -146,7 +146,7 @@ facts' open pull requests:
 | entry | state | when |
 |---|---|---|
 | `merge REPO#N BASE -> SHA` | `done` | SHA is an ancestor of `REMOTE/BASE` in a checkout of REPO here (`git merge-base --is-ancestor`) |
-| | `closed` | not done, and the forge's open pull requests of REPO are known and do not include #N: it was merged at another head, or closed. The lander would refuse it |
+| | `closed` | not done (a head missing here is not done), and the forge's open pull requests of REPO, read after the plan was written, do not include #N: it was merged at another head, or closed. The lander would refuse it |
 | | `open` | #N is open and its head is not on BASE: landable |
 | | `unknown` | no checkout of REPO here, git cannot read it, or the forge's pull requests of REPO are unknown |
 | `tag REPO TAG at SHA` | `done` | a signed `TAG` exists locally and names SHA |
@@ -166,8 +166,14 @@ keeps it (unknown is not ended, inbox note §2). An entry kind grove does not kn
   stays says which entries are still open. `rev` does not change: a state change of an entry is not new to Daniel
   until it ends the item.
 - **`release.unreleased`** reads plans to decide "a plan for it exists". An ended (settled) plan no longer counts
-  there either (`plans::settled` is computed in the pot thread for the git half, so `release::items` can skip
-  it; the forge half only ever ends more plans).
+  there either, whether git or the forge's pull requests settled it: `release::items` notes which open plans hold
+  each release, and `release::unheld` drops a release item only while one of them stays after `settle` (lead's
+  decision in the review of #60, 2026-12-12: it only shows more work, never less).
+- **A stale list.** A pull request missing from its repository's list is `closed` only when the list was read after
+  the plan was written (its `created`, else when its file was committed). A list from the cache, or one served
+  after a failed refresh, may predate a pull request the plan names: then the entry is `unknown` (review of #60).
+- **Badly formed entries** are `unknown`: a merge entry with no `pr` (or 0) or a head that is not 40 hex digits (it
+  never reaches git as a revision), a tag entry with no tag or a commit shorter than 7 hex digits.
 
 **D14.** `closed` and `taken` count as settled, not only `done`. Alternative: the strict rule (merged heads, tags at
 the plan's SHA). Not recommended: it does not end the evidence plan, nor any plan replaced after a rebase, which is

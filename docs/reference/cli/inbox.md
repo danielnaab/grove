@@ -50,8 +50,8 @@ branches above the latest release: one at or below it is a left-over, and `agent
 patch after the latest release; a version already tagged is passed over (tags never move). It counts from the latest **signed**
 release, the one the title names ("since v1.1.0"), never from the highest version tag: tuteur's history holds
 graft's `v2.x` tags and changelog sections below its own `v0.4`, and an unsigned `v1.2.0` is no release. An open landing plan
-that names the repository ends the item: the plan's items carry it from there. A plan git alone shows settled (below)
-is not open: the release does not wait on it.
+that names the repository ends the item: the plan's items carry it from there. A plan whose every entry is settled
+(below) has ended: the release does not wait on it.
 
 **A superseded plan ends** (the [tiers note](../../concepts/tiers.md) §4). A plan item, `plan.sign` or `plan.land`,
 signed or not, expired or not, ends when every entry it would land is **settled**, whoever settled it. Each entry is
@@ -59,8 +59,8 @@ read from git (the repository's checkout here, as of the last fetch) and the for
 
 | entry | `done` | `closed` | `taken` | `open` | `unknown` |
 |---|---|---|---|---|---|
-| `merge REPO#N BASE -> SHA` | SHA is an ancestor of `REMOTE/BASE` | not done, and the forge's open pull requests of REPO do not include #N (merged at another head, or closed) | | #N is open | no checkout of REPO here, git cannot read `REMOTE/BASE`, or the forge's pull requests of REPO are unknown |
-| `tag REPO TAG at SHA` | a signed `TAG` names SHA | | `TAG` names another commit, or is not signed (tags never move) | no `TAG` here | no checkout of REPO here |
+| `merge REPO#N BASE -> SHA` | SHA is an ancestor of `REMOTE/BASE` | not done (a SHA this checkout does not have counts as not done), and the forge's open pull requests of REPO, read after the plan was written, do not include #N (merged at another head, or closed) | | #N is open | no checkout of REPO here, git cannot read `REMOTE/BASE`, the forge's pull requests of REPO are unknown or were read before the plan was written (`created`, else its commit), or the entry is badly formed (no `pr`, a head that is not 40 hex digits) |
+| `tag REPO TAG at SHA` | a signed `TAG` names SHA | | `TAG` names another commit, or is not signed (tags never move) | no `TAG` here | no checkout of REPO here, or the entry is badly formed (no tag, a commit shorter than 7 hex digits) |
 
 Settled is `done`, `closed` or `taken`. One `open` or `unknown` entry keeps the plan, and so does an entry of a kind
 grove does not know (`unknown`). A plan that stays has the fact **`settled`**: each entry, as the lander renders it,

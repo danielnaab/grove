@@ -7,7 +7,7 @@ mod common;
 mod fake_forge;
 
 use common::{World, run};
-use fake_forge::FakeForge;
+use fake_forge::{FakeForge, Override};
 use serde_json::Value;
 
 const TOOL: &str = "plan:2026-11-30-tool-0.3.0";
@@ -180,10 +180,14 @@ fn reading_plans_changes_nothing() {
 /// A plan for `repo`'s release, committed in the records: `entries` are its `[[entry]]` tables. Its expiry is
 /// `expires` (a TOML date-time).
 fn write_plan(world: &World, id: &str, expires: &str, entries: &str) {
+    write_plan_created(world, id, "2026-12-10T09:00:00Z", expires, entries);
+}
+
+fn write_plan_created(world: &World, id: &str, created: &str, expires: &str, entries: &str) {
     let records = world.home.join("records");
     let text = format!(
         "---\ntype: Landing plan\ntitle: \"{id}\"\n---\n\n```toml\nplan = 1\nid = \"{id}\"\n\
-         created = 2026-12-10T09:00:00Z\nexpires = {expires}\nprepared_by = {{ principal = \"agent@platform-vm\" }}\n\
+         created = {created}\nexpires = {expires}\nprepared_by = {{ principal = \"agent@platform-vm\" }}\n\
          {entries}```\n"
     );
     std::fs::write(landing(world).join(format!("{id}.md")), text).unwrap();
@@ -236,6 +240,7 @@ fn commit_of(world: &World, rev: &str) -> String {
 /// branch, number). The other repositories are not on the fake forge (404): unknown.
 fn kit_on_a_forge(world: &World, pulls: &[(&str, u64)]) -> FakeForge {
     let forge = FakeForge::start("github", "Bearer", "fixture-credential", true);
+    put_kit_pulls(&forge, pulls);
     world.stub("cred", "#!/bin/sh\necho fixture-credential\n");
     let ws = world.home.join(".workstation");
     let toml = ws.join("grove/grove.toml");
@@ -250,6 +255,11 @@ fn kit_on_a_forge(world: &World, pulls: &[(&str, u64)]) -> FakeForge {
     );
     std::fs::write(&toml, text).unwrap();
     world.git(&ws, &["commit", "-q", "-am", "grove: a forge"]);
+    forge
+}
+
+/// The fake forge's open pull requests of kit: `pulls` (head branch, number).
+fn put_kit_pulls(forge: &FakeForge, pulls: &[(&str, u64)]) {
     let body: Vec<Value> = pulls
         .iter()
         .map(|(head, number)| {
@@ -272,7 +282,6 @@ fn kit_on_a_forge(world: &World, pulls: &[(&str, u64)]) -> FakeForge {
         "/api/v3/repos/daniel/kit/pulls?state=open&per_page=100",
         &Value::Array(body),
     );
-    forge
 }
 
 fn states(plan: &Value) -> Vec<(String, String)> {
@@ -382,11 +391,15 @@ fn a_plan_with_an_open_entry_stays_with_its_settled_fact() {
     assert_eq!(plan["rev"], rev);
 }
 
-/// An unsigned plan (and an expired one) whose entries all landed ends without an outcome (D15), and kit's
+/// An unsigned plan (and an expired one, and a signed one) whose entries all landed ends without an outcome (D15), and kit's
 /// unreleased commit no longer waits on it: `release.unreleased` comes back.
 #[test]
 fn a_plan_whose_entries_all_landed_ends_signed_or_not_and_the_release_does_not_wait_on_it() {
-    for expires in ["2099-01-01T00:00:00Z", "2026-12-11T09:00:00Z"] {
+    for (expires, signed) in [
+        ("2099-01-01T00:00:00Z", false),
+        ("2026-12-11T09:00:00Z", false),
+        ("2099-01-01T00:00:00Z", true),
+    ] {
         let world = World::estate();
         let kit = "git.example.org/daniel/kit";
         let v1_1 = commit_of(&world, "v1.1.0");
@@ -396,6 +409,13 @@ fn a_plan_whose_entries_all_landed_ends_signed_or_not_and_the_release_does_not_w
             expires,
             &(merge_entry(kit, 4, &v1_1) + &tag_entry(kit, "v1.1.0", &v1_1)),
         );
+        if signed {
+            std::fs::write(
+                landing(&world).join("2026-12-10-kit-v1.1.0.md.sig"),
+                "a signature\n",
+            )
+            .unwrap();
+        }
         let json = run(world.grove(&["inbox", "--json"])).json();
         assert!(item(&json, EVIDENCE).is_none(), "{expires}: {json:#}");
         assert!(
@@ -403,4 +423,100 @@ fn a_plan_whose_entries_all_landed_ends_signed_or_not_and_the_release_does_not_w
             "{expires}: {json:#}"
         );
     }
+}
+
+/// Now, plus `minutes`, as a TOML date-time.
+fn now_plus(minutes: i64) -> String {
+    let out = std::process::Command::new(common::which("date"))
+        .args(["-u", "-d", &format!("{minutes} min"), "+%Y-%m-%dT%H:%M:%SZ"])
+        .output()
+        .unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().to_string()
+}
+
+/// A pull list read before the plan was written (the cache, within its 5 minutes) cannot say that a pull request
+/// opened since is closed: the entry is `unknown`, and the plan stays (review of #60).
+#[test]
+fn a_pull_list_older_than_the_plan_does_not_close_its_pull_request() {
+    let world = World::estate();
+    let forge = kit_on_a_forge(&world, &[]);
+    let kit = format!("{}/daniel/kit", forge.host());
+    // A refresh before the pull request exists; the next inbox reads the cache.
+    run(world.grove(&["inbox", "--json"]));
+    // The agent opens #9, and writes a plan for it a minute later.
+    put_kit_pulls(&forge, &[("agent/release-1.3.0", 9)]);
+    let old = rebased_away_head(&world);
+    write_plan_created(
+        &world,
+        "2026-12-10-kit-merge",
+        &now_plus(1),
+        "2099-01-01T00:00:00Z",
+        &merge_entry(&kit, 9, &old),
+    );
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let plan = item(&json, "plan:2026-12-10-kit-merge").expect("the plan stays");
+    assert_eq!(states(plan)[0].1, "unknown");
+}
+
+/// A forge that is configured but fails (no list) keeps a plan whose only entry it would have closed.
+#[test]
+fn a_failing_forge_keeps_a_plan_whose_pull_request_it_cannot_list() {
+    let world = World::estate();
+    let forge = kit_on_a_forge(&world, &[]);
+    forge.set("*", Override::Status(500));
+    let kit = format!("{}/daniel/kit", forge.host());
+    let old = rebased_away_head(&world);
+    write_plan(
+        &world,
+        "2026-12-10-kit-merge",
+        "2099-01-01T00:00:00Z",
+        &merge_entry(&kit, 3, &old),
+    );
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let plan = item(&json, "plan:2026-12-10-kit-merge").expect("the plan stays");
+    assert_eq!(states(plan)[0].1, "unknown");
+}
+
+/// A plan the forge's half ends (its pull request closed, its tag taken) no longer holds kit's release back.
+#[test]
+fn a_plan_the_forge_ends_no_longer_holds_the_release() {
+    let world = World::estate();
+    let forge = kit_on_a_forge(&world, &[]);
+    let kit = format!("{}/daniel/kit", forge.host());
+    let old = rebased_away_head(&world);
+    write_plan(
+        &world,
+        "2026-12-10-kit-v1.1.0",
+        "2099-01-01T00:00:00Z",
+        &(merge_entry(&kit, 3, &old) + &tag_entry(&kit, "v1.1.0", &old)),
+    );
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    assert!(item(&json, EVIDENCE).is_none(), "{json:#}");
+    assert!(item(&json, &format!("release:{kit}")).is_some(), "{json:#}");
+
+    // While a plan stays (its pull request open), it holds the release.
+    put_kit_pulls(&forge, &[("agent/release-1.1.0", 3)]);
+    run(world.grove(&["forge", "--refresh", "--json"]));
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    assert!(item(&json, EVIDENCE).is_some(), "{json:#}");
+    assert!(item(&json, &format!("release:{kit}")).is_none(), "{json:#}");
+}
+
+/// Badly formed entries are `unknown`, never settled: a merge with no pull request number or a head that is no full
+/// SHA (it never reaches git as a revision), a tag with a commit shorter than 7 hex digits.
+#[test]
+fn badly_formed_entries_are_unknown() {
+    let world = World::estate();
+    let kit = "git.example.org/daniel/kit";
+    let v1_1 = commit_of(&world, "v1.1.0");
+    let entries = merge_entry(kit, 0, &v1_1)
+        + &merge_entry(kit, 4, "main")
+        + &merge_entry(kit, 4, "--output=/tmp/x")
+        + &tag_entry(kit, "v1.1.0", &v1_1[..6])
+        + &tag_entry(kit, "v1.1.0", "zzzzzzzz");
+    write_plan(&world, "2026-12-10-kit-bad", "2099-01-01T00:00:00Z", &entries);
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let plan = item(&json, "plan:2026-12-10-kit-bad").expect("the plan stays");
+    let got: Vec<String> = states(plan).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(got, ["unknown"; 5]);
 }

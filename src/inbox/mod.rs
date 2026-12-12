@@ -868,7 +868,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
             let (plans, landing) = plans::load(ctx, setup);
             let plan_drafts = plans::items(ctx, &plans);
             let settling = plans::read_entries(ctx, setup, &plans);
-            let release_drafts = release::items(ctx, setup, &sources, &plans::waiting(&plans, &settling));
+            let release_drafts = release::items(ctx, setup, &sources, &plans);
             (run_drafts, pot, plan_drafts, settling, landing, release_drafts)
         });
         let hosts = scope.spawn(|| {
@@ -897,9 +897,9 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     drafts.extend(pin_drafts);
     drafts.extend(host_drafts);
     drafts.extend(doctor_drafts);
-    plans::settle(ctx, &mut plan_drafts, &settling, &open_pulls);
+    let ended = plans::settle(ctx, &mut plan_drafts, &settling, &open_pulls);
     drafts.extend(plan_drafts);
-    let mut release_drafts = release_drafts?;
+    let mut release_drafts = release::unheld(release_drafts?, &ended);
     release::hand_off(ctx, setup, &mut release_drafts, &open_pulls);
     drafts.extend(release_drafts);
     drafts.extend(forge_drafts);
@@ -1206,6 +1206,24 @@ pub fn shown_value(ctx: &Context, value: &Value) -> String {
         Value::Null => "-".into(),
         Value::String(s) => tilde_text(ctx, s),
         Value::Array(items) if items.is_empty() => "none".into(),
+        // A plan's `settled` fact (tiers note §4): `ENTRY: STATE; …`.
+        Value::Array(items)
+            if items
+                .iter()
+                .all(|i| i.get("entry").is_some() && i.get("state").is_some()) =>
+        {
+            items
+                .iter()
+                .map(|i| {
+                    format!(
+                        "{}: {}",
+                        shown_value(ctx, &i["entry"]),
+                        shown_value(ctx, &i["state"])
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("; ")
+        }
         Value::Array(items) => items
             .iter()
             .map(|v| shown_value(ctx, v))

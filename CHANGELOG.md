@@ -25,12 +25,14 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   commit (`done`) or that names another commit or is unsigned (`taken`: tags never move). An `open` or `unknown`
   entry keeps the plan, so without the forge's pull requests a plan whose pull request was closed stays. The evidence
   plan, 2026-12-10-grove-v0.11.0, whose head was rebased and whose tag a second plan landed at another commit, ends.
-- `release.unreleased` no longer waits on a plan git alone shows settled.
+  A pull request missing from a list read before the plan was written (the cache, a failed refresh) is `unknown`,
+  not `closed`; badly formed entries are `unknown`.
+- `release.unreleased` no longer waits on a plan that ended because every entry is settled.
 
 ### Added
 
 - Plan items have a `settled` fact, `[{ entry, state }]`, each entry and its state (`done`, `closed`, `taken`,
-  `open`, `unknown`), so a plan that stays says which entries keep it.
+  `open`, `unknown`), so a plan that stays says which entries keep it. `grove show` prints it as `ENTRY: STATE; …`.
 
 ## 0.11.0
 

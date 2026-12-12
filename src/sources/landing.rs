@@ -21,6 +21,8 @@ pub struct Plan {
     /// The plan file in the working tree.
     pub path: PathBuf,
     pub created: Option<SystemTime>,
+    /// When the plan was written: `created`, else when its file was last committed. `None`: neither is known.
+    pub written: Option<SystemTime>,
     pub expires: SystemTime,
     /// SHA-256 of the plan at `HEAD`, as lowercase hex.
     pub sha256: String,
@@ -58,7 +60,7 @@ pub struct Entry {
 }
 
 /// What a merge entry lands: pull request `pr` of the entry's repository, its `head` commit (in full, as the plan
-/// names it) onto the branch `base`.
+/// names it) onto the branch `base`. Only a well-formed entry has one: `pr` above 0, `head` 40 hex digits.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MergeEntry {
     pub pr: u64,
@@ -111,7 +113,12 @@ pub fn plans(dir: &Path) -> Result<(Vec<Plan>, Vec<String>), String> {
         };
         let path = toplevel.join(file);
         match read(&path, &bytes) {
-            Ok(Some(plan)) => plans.push(plan),
+            Ok(Some(mut plan)) => {
+                if plan.written.is_none() {
+                    plan.written = crate::git::path_committed(&toplevel, "HEAD", file).ok().flatten();
+                }
+                plans.push(plan);
+            }
             Ok(None) => {}
             Err(e) => problems.push(format!("{file}: {e}")),
         }
@@ -149,6 +156,7 @@ fn read(path: &Path, head: &[u8]) -> Result<Option<Plan>, String> {
         id: parsed.id.unwrap_or(stem),
         path: path.to_path_buf(),
         created: parsed.created,
+        written: parsed.created,
         expires: parsed.expires,
         sha256,
         matches_head,
@@ -241,7 +249,10 @@ fn entry(value: &toml::Value) -> Entry {
                 .get("head")
                 .and_then(|h| h.get("sha"))
                 .and_then(toml::Value::as_str);
-            if let (Ok(pr), Some(base), Some(head)) = (u64::try_from(pr), base, head) {
+            if let (Ok(pr @ 1..), Some(base), Some(head)) = (u64::try_from(pr), base, head)
+                && is_sha(head)
+                && !base.is_empty()
+            {
                 merge = Some(MergeEntry {
                     pr,
                     base: base.to_string(),
@@ -271,6 +282,11 @@ fn entry(value: &toml::Value) -> Entry {
         tags,
         merge,
     }
+}
+
+/// A full commit id: 40 hex digits.
+pub fn is_sha(text: &str) -> bool {
+    text.len() == 40 && text.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// A TOML offset date-time in UTC. A local time (no offset) is not a time grove can compare.

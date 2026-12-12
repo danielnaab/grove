@@ -69,7 +69,8 @@ Notes on the choices:
   or expired, ends when every entry is settled: a merge entry whose head is on its base (`done`) or whose pull
   request is no longer open (`closed`), a tag entry whose signed tag names its commit (`done`) or whose tag names
   another commit or is unsigned (`taken`). An `open` or `unknown` entry keeps it; the `settled` fact lists each
-  entry's state. `release.unreleased` does not wait on a plan git alone settles.
+  entry's state. A pull request missing from a list read before the plan was written is `unknown`, not `closed`.
+  `release.unreleased` does not wait on a plan that ended.
 - **Forge facts** arrive as the forge note's library structs (its §12), never by parsing `grove forge` output.
   `forge.pr`: `forge`, `repo` (the canonical id), `number`, `title`, `author`, `head`, `head_sha`, `base`,
   `draft`, `review_requested`, `mine`, `agent`, `ci.state`, `url`, `mergeable`, `source`, `observed_at`; a merge

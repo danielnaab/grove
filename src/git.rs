@@ -242,6 +242,14 @@ pub fn commit(dir: &Path, rev: &str) -> Result<Option<Commit>> {
     }))
 }
 
+/// When the newest commit of `rev` that touches `path` was made (`git log -1 --format=%ct REV -- PATH`).
+pub fn path_committed(dir: &Path, rev: &str, path: &str) -> Result<Option<SystemTime>> {
+    let out = read(dir, &["log", "-1", "--format=%ct", rev, "--", path])?;
+    Ok(out
+        .and_then(|o| o.trim().parse().ok())
+        .map(|secs| SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs)))
+}
+
 /// What one `git fetch REMOTE` did.
 pub struct Fetch {
     /// The refs it moved, shortened (`origin/main`).

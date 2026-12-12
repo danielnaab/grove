@@ -336,13 +336,20 @@ pub struct Tag {
 
 /// The repository's local `v*` tags (`git for-each-ref refs/tags/v*`): no network.
 pub fn tags(dir: &Path) -> Result<Vec<Tag>> {
+    tags_at(dir, "refs/tags/v*")
+}
+
+/// The local tag `name`, when there is one: no network.
+pub fn tag(dir: &Path, name: &str) -> Result<Option<Tag>> {
+    Ok(tags_at(dir, &format!("refs/tags/{name}"))?
+        .into_iter()
+        .find(|t| t.name == name))
+}
+
+fn tags_at(dir: &Path, pattern: &str) -> Result<Vec<Tag>> {
     let format = "%(refname:strip=2)%09%(objecttype)%09%(objectname)%09%(*objectname)%09\
                   %(if)%(contents:signature)%(then)signed%(end)";
-    let Some(out) = read(
-        dir,
-        &["for-each-ref", &format!("--format={format}"), "refs/tags/v*"],
-    )?
-    else {
+    let Some(out) = read(dir, &["for-each-ref", &format!("--format={format}"), pattern])? else {
         return Ok(Vec::new());
     };
     Ok(out

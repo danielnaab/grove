@@ -50,8 +50,8 @@ each step its action class, so grove never guesses a class from a command line.
 | `host.report` | host reports | report unverified, or older than 2 days | manual: `grove here --report` on that host | a fresh verified report |
 | `pot.doctor` | `doctor/1` (this host, and each report) | host, marked check | pot's `fix` text (manual) | the check is unmarked |
 | `release.unreleased` | git: latest signed `vX.Y.Z`, `origin/main`, remote `agent/release-*` | provider with non-merge commits on `origin/main` after its latest release and no open plan (merge commits are not counted, so only merges since the tag is no item; Daniel, 2026-12-10) | `release-prepare` on Daniel's key (push; Decision 3) | a plan for it exists, or the tag lands (a plan's outcome says so before a fetch brings the tag, 2026-12-09) |
-| `plan.sign` | landing records (`landing-plan/1`) | plan with no `.sig`, not expired | `ssh-keygen -Y sign …` then `asst land --plan … --dry-run --sign-tags --json` (sign) | a valid `.sig` exists |
-| `plan.land` | landing records, `.sig`, `.outcome.json` | signed plan with no outcome, or a stopped one, not expired | `asst land --plan ID.md --sign-tags` in the plan's folder (merge) | outcome: every entry done |
+| `plan.sign` | landing records (`landing-plan/1`) | plan with no `.sig`, not expired | `ssh-keygen -Y sign …` then `asst land --plan … --dry-run --sign-tags --json` (sign) | a valid `.sig` exists, or every entry is settled ([tiers](tiers.md) §4) |
+| `plan.land` | landing records, `.sig`, `.outcome.json` | signed plan with no outcome, or a stopped one, not expired | `asst land --plan ID.md --sign-tags` in the plan's folder (merge) | outcome: every entry done; or every entry is settled, whoever settled it ([tiers](tiers.md) §4, v0.12) |
 | `forge.pr` | forge facts | open PR requesting Daniel's review, his own, or an agent's `agent/*` PR | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14); Merge (merge) when it is yours and merge-ready ([reserved steps](reserved-steps.md) §1) | closed or merged |
 | `forge.credential` | the forge's credential command | forge whose read credential is missing | how to make and save a read token (manual, §14) | the command prints a token |
 | `forge.ci` | forge facts | red CI on a default branch | `grove open REPO --ci` (read) | green, or a newer commit |
@@ -65,6 +65,11 @@ Notes on the choices:
   It is an item so it is seen, and it can be dismissed.
 - **Expired plans** become `plan.land` with a manual next ("ask the lead for a new plan from the remaining
   entries"), because only an agent rewrites a plan.
+- **Superseded plans end** (v0.12, [tiers](tiers.md) §4, D14-D15, Daniel 2026-12-12). A plan item, signed, unsigned
+  or expired, ends when every entry is settled: a merge entry whose head is on its base (`done`) or whose pull
+  request is no longer open (`closed`), a tag entry whose signed tag names its commit (`done`) or whose tag names
+  another commit or is unsigned (`taken`). An `open` or `unknown` entry keeps it; the `settled` fact lists each
+  entry's state. `release.unreleased` does not wait on a plan git alone settles.
 - **Forge facts** arrive as the forge note's library structs (its §12), never by parsing `grove forge` output.
   `forge.pr`: `forge`, `repo` (the canonical id), `number`, `title`, `author`, `head`, `head_sha`, `base`,
   `draft`, `review_requested`, `mine`, `agent`, `ci.state`, `url`, `mergeable`, `source`, `observed_at`; a merge

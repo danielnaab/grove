@@ -53,6 +53,17 @@ pub struct Entry {
     pub tag: Option<String>,
     /// A tag entry's tag and the full commit it names.
     pub tags: Option<(String, String)>,
+    /// A merge entry's pull request, base branch and head commit.
+    pub merge: Option<MergeEntry>,
+}
+
+/// What a merge entry lands: pull request `pr` of the entry's repository, its `head` commit (in full, as the plan
+/// names it) onto the branch `base`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MergeEntry {
+    pub pr: u64,
+    pub base: String,
+    pub head: String,
 }
 
 /// The lander's outcome file (`outcome: 1`, asst's `PlanReport`).
@@ -218,6 +229,7 @@ fn entry(value: &toml::Value) -> Entry {
     let kind = s("kind");
     let repo = s("repo");
     let tags = (kind == "tag").then(|| (s("tag"), s("sha")));
+    let mut merge = None;
     let (text, tag) = match kind.as_str() {
         "merge" => {
             let pr = value.get("pr").and_then(toml::Value::as_integer).unwrap_or(0);
@@ -229,6 +241,13 @@ fn entry(value: &toml::Value) -> Entry {
                 .get("head")
                 .and_then(|h| h.get("sha"))
                 .and_then(toml::Value::as_str);
+            if let (Ok(pr), Some(base), Some(head)) = (u64::try_from(pr), base, head) {
+                merge = Some(MergeEntry {
+                    pr,
+                    base: base.to_string(),
+                    head: head.to_string(),
+                });
+            }
             (
                 format!(
                     "merge {repo}#{pr} {} -> {}",
@@ -250,6 +269,7 @@ fn entry(value: &toml::Value) -> Entry {
         text,
         tag,
         tags,
+        merge,
     }
 }
 
@@ -354,6 +374,10 @@ mod tests {
             ]
         );
         assert_eq!(plan.entries[1].tag.as_deref(), Some("v0.7.0 at aaaaaaaaaaaa"));
+        let merge = plan.entries[0].merge.as_ref().unwrap();
+        assert_eq!((merge.pr, merge.base.as_str()), (5, "main"));
+        assert_eq!(merge.head.len(), 40);
+        assert_eq!(plan.entries[1].merge, None);
     }
 
     #[test]

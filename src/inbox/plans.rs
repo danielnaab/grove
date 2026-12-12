@@ -11,6 +11,19 @@
 //! - `plan.land`: `asst land --plan ID.md --sign-tags` (merge): the lander verifies, preflights every entry, and
 //!   lands them, signing tags with the same key.
 //! - An expired plan only an agent can replace: manual.
+//!
+//! A plan ends when every entry it would land is settled, whoever settled it, signed, unsigned or expired (tiers
+//! note §4, D14, D15). An entry is read from git (the checkout of its repository here, as of the last fetch) and the
+//! forge facts' open pull requests:
+//!
+//! - `merge REPO#N BASE -> SHA`: `done` when SHA is an ancestor of `REMOTE/BASE`; `closed` when not, and the forge's
+//!   open pull requests of REPO are known and do not include #N; `open` when #N is open; `unknown` otherwise.
+//! - `tag REPO TAG at SHA`: `done` when a signed `TAG` names SHA; `taken` when `TAG` names another commit or is not
+//!   signed (tags never move); `open` when there is no `TAG`; `unknown` without a checkout.
+//!
+//! `done`, `closed` and `taken` are settled. Git's half is read with the plans (`read_entries`), so
+//! `release.unreleased` does not wait on a plan git alone settles; the forge's half (`settle`) runs after the
+//! forges are read, drops the settled plans' items and gives the rest the `settled` fact.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -18,11 +31,12 @@ use std::time::SystemTime;
 
 use serde_json::json;
 
-use super::{Draft, Signs, time};
+use super::forge::OpenPulls;
+use super::{Draft, Signs, repo_identity, time};
 use crate::commands::Setup;
 use crate::context::Context;
 use crate::sources::State;
-use crate::sources::landing::{self, Plan};
+use crate::sources::landing::{self, Entry, Plan};
 use crate::step::{Class, Step};
 
 /// The plans under `release.plans`, and the source's state: absent when grove.toml names no plans directory.
@@ -248,4 +262,174 @@ fn sign_step(key: &Result<PathBuf, String>, file: &str, folder: &Path) -> Step {
         ),
         Err(why) => Step::manual(why.clone()),
     }
+}
+
+/// A plan entry's state (tiers note §4).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryState {
+    Done,
+    Closed,
+    Taken,
+    Open,
+    Unknown,
+}
+
+impl EntryState {
+    fn name(self) -> &'static str {
+        match self {
+            EntryState::Done => "done",
+            EntryState::Closed => "closed",
+            EntryState::Taken => "taken",
+            EntryState::Open => "open",
+            EntryState::Unknown => "unknown",
+        }
+    }
+
+    /// Nothing is left for the plan to land: done here, or done another way (D14).
+    fn settled(self) -> bool {
+        matches!(self, EntryState::Done | EntryState::Closed | EntryState::Taken)
+    }
+}
+
+/// What git says of an entry: its state, or (a merge whose head is not on its base) the pull request whose state
+/// the forge's open pull requests decide.
+#[derive(Debug, Clone)]
+enum Read {
+    State(EntryState),
+    Pull { repo: String, pr: u64 },
+}
+
+/// Git's half of one plan's entries: each entry as the lander renders it, and what git says of it.
+#[derive(Debug, Clone)]
+pub struct Settling {
+    id: String,
+    entries: Vec<(String, Read)>,
+}
+
+impl Settling {
+    /// Every entry is settled by git alone, so no forge fact can keep the plan.
+    fn settled_by_git(&self) -> bool {
+        !self.entries.is_empty()
+            && self
+                .entries
+                .iter()
+                .all(|(_, read)| matches!(read, Read::State(s) if s.settled()))
+    }
+
+    /// Each entry's state, with the forge's open pull requests.
+    fn states(&self, open: &OpenPulls) -> Vec<(String, EntryState)> {
+        self.entries
+            .iter()
+            .map(|(text, read)| {
+                let state = match read {
+                    Read::State(s) => *s,
+                    Read::Pull { repo, pr } => match open.get(repo) {
+                        None => EntryState::Unknown,
+                        Some(pulls) if pulls.iter().any(|(_, n)| n == pr) => EntryState::Open,
+                        Some(_) => EntryState::Closed,
+                    },
+                };
+                (text.clone(), state)
+            })
+            .collect()
+    }
+}
+
+/// Git's half of the entries of every plan not already landed in full (those have no item).
+pub fn read_entries(ctx: &Context, setup: &Setup, plans: &[Plan]) -> Vec<Settling> {
+    let checkouts: BTreeMap<String, &crate::discover::Repo> = setup
+        .repos
+        .iter()
+        .rev()
+        .map(|r| (repo_identity(ctx, r), r))
+        .collect();
+    let open: Vec<&Plan> = plans.iter().filter(|p| !p.complete()).collect();
+    crate::parallel::map(&open, |plan| Settling {
+        id: plan.id.clone(),
+        entries: plan
+            .entries
+            .iter()
+            .map(|e| (e.text.clone(), read_entry(e, checkouts.get(&e.repo).copied())))
+            .collect(),
+    })
+}
+
+/// The plans `release.unreleased` still waits on: all but those git alone settles.
+pub fn waiting(plans: &[Plan], settling: &[Settling]) -> Vec<Plan> {
+    plans
+        .iter()
+        .filter(|p| !settling.iter().any(|s| s.id == p.id && s.settled_by_git()))
+        .cloned()
+        .collect()
+}
+
+fn read_entry(entry: &Entry, repo: Option<&crate::discover::Repo>) -> Read {
+    let Some(repo) = repo else {
+        return Read::State(EntryState::Unknown);
+    };
+    let dir = &repo.path;
+    match entry.kind.as_str() {
+        "merge" => {
+            let Some(merge) = &entry.merge else {
+                return Read::State(EntryState::Unknown);
+            };
+            let Some(remote) = repo.primary_remote() else {
+                return Read::State(EntryState::Unknown);
+            };
+            let base = format!("refs/remotes/{}/{}", remote.name, merge.base);
+            match crate::git::rev_parse(dir, &base) {
+                Ok(Some(_)) => {}
+                _ => return Read::State(EntryState::Unknown),
+            }
+            match crate::git::is_ancestor(dir, &merge.head, &base) {
+                Ok(true) => Read::State(EntryState::Done),
+                Ok(false) => Read::Pull {
+                    repo: entry.repo.clone(),
+                    pr: merge.pr,
+                },
+                Err(_) => Read::State(EntryState::Unknown),
+            }
+        }
+        "tag" => {
+            let Some((tag, sha)) = &entry.tags else {
+                return Read::State(EntryState::Unknown);
+            };
+            Read::State(match crate::git::tag(dir, tag) {
+                Err(_) => EntryState::Unknown,
+                Ok(None) => EntryState::Open,
+                Ok(Some(t)) if t.signed && same_commit(&t.commit, sha) => EntryState::Done,
+                Ok(Some(_)) => EntryState::Taken,
+            })
+        }
+        _ => Read::State(EntryState::Unknown),
+    }
+}
+
+/// `full` is the commit `named` names: the same, or `named` is an abbreviation of it.
+fn same_commit(full: &str, named: &str) -> bool {
+    named.len() >= 7 && full.starts_with(&named.to_ascii_lowercase())
+}
+
+/// The forge's half (§4): drop the items of plans whose every entry is settled, and give the rest the `settled`
+/// fact, each entry and its state in the plan's order. `rev` does not change: a state change is not new until it
+/// ends the item.
+pub fn settle(ctx: &Context, drafts: &mut Vec<Draft>, settling: &[Settling], open: &OpenPulls) {
+    drafts.retain_mut(|draft| {
+        let Some(plan) = settling.iter().find(|s| s.id == draft.id) else {
+            return true;
+        };
+        let states = plan.states(open);
+        if !states.is_empty() && states.iter().all(|(_, s)| s.settled()) {
+            return false;
+        }
+        let value: Vec<serde_json::Value> = states
+            .iter()
+            .map(|(entry, state)| json!({ "entry": entry, "state": state.name() }))
+            .collect();
+        draft.facts.insert(
+            "settled".into(),
+            Draft::fact(value, "git and forge facts", ctx.now),
+        );
+        true
+    });
 }

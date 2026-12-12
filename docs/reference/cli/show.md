@@ -186,13 +186,14 @@ details
   rev    [..]
 
 facts
-  created    2026-11-29T15:00:00Z                                                                                              landing plan, now
-  entries    merge git.example.org/daniel/site#3 main -> aaaaaaaaaaaa, tag git.example.org/daniel/site v9.9.9 at aaaaaaaaaaaa  landing plan, now
-  expires    2099-01-01T00:00:00Z                                                                                              landing plan, now
-  outcome    landed 1, of 2, signer daniel@person, stopped entry 2 is a tag for the person key                                 landing outcome, now
-  path       ~/records/landing/2026-11/2026-11-29-site-1.0.1.md                                                                landing plan, now
-  sha256     matches_head true, sha256 20383bff8df3d00e689deef13958a2dd7260caac253ef955df332a11e11da65d                        landing plan, now
-  signature  present                                                                                                           landing plan, now
+  created    2026-11-29T15:00:00Z                                                                                                                                        landing plan, now
+  entries    merge git.example.org/daniel/site#3 main -> aaaaaaaaaaaa, tag git.example.org/daniel/site v9.9.9 at aaaaaaaaaaaa                                            landing plan, now
+  expires    2099-01-01T00:00:00Z                                                                                                                                        landing plan, now
+  outcome    landed 1, of 2, signer daniel@person, stopped entry 2 is a tag for the person key                                                                           landing outcome, now
+  path       ~/records/landing/2026-11/2026-11-29-site-1.0.1.md                                                                                                          landing plan, now
+  settled    entry merge git.example.org/daniel/site#3 main -> aaaaaaaaaaaa, state unknown, entry tag git.example.org/daniel/site v9.9.9 at aaaaaaaaaaaa, state unknown  git and forge facts, now
+  sha256     matches_head true, sha256 20383bff8df3d00e689deef13958a2dd7260caac253ef955df332a11e11da65d                                                                  landing plan, now
+  signature  present                                                                                                                                                     landing plan, now
 
 ```
 

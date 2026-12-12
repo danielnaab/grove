@@ -8,6 +8,7 @@ sources:
   - "G2.1 UX pass, slice 2: verbs, sentences and alternatives, decided by Daniel 2026-12-01/02 (docs/concepts/inbox.md §13)"
   - "The saved inbox (--cached), for Rex's picker, asked for by Daniel 2026-12-07: a read took 7-8 s on platform-vm"
   - "Read your writes, marked acted items and Write plan (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
+  - "Superseded plans end (docs/concepts/tiers.md §4, D14 and D15), accepted by Daniel 2026-12-12"
 ---
 
 # grove inbox
@@ -31,8 +32,8 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `host.step` | `~/.config/grove/activated/REPO` (this host), host reports (others) | host and config repository whose activated commit is not the repository's `HEAD` here | `hosts.HOST.after` as `sh -c` in the repository (host) |
 | `host.report` | host reports | report not verified, or older than 2 days | on that host, `grove here --report`, signed and copied (manual) |
 | `release.unreleased` | git (local tags, `origin/main` as of the last fetch, remote `agent/release-*`), `tuteur release verify --json` (release/1), the release conventions | repository with a signed `vX.Y.Z` tag and commits on `origin/main` after the latest, that no open landing plan names, and that no landed plan tagged since (a plan whose outcome landed every entry, tagging a newer version at a commit that holds `origin/main`: the tag landed, and the checkout has not fetched it yet) | `release.prepare` from grove.toml with `{repo}`, `{path}`, `{version}` filled in (push); without it, manual. With a release branch already prepared: **Write plan**, `asst land plan OWNER/NAME#PR OWNER/NAME@vX.Y.Z --id DATE-NAME-vX.Y.Z --out PLANS/YYYY-MM` (local); **Commit plan** once written (manual); **Waiting on PR** while it has no pull request (manual, housekeeping) |
-| `plan.sign` | landing plans (`landing-plan/1`) under `release.plans`, at its checkout's `HEAD` | plan with no `ID.md.sig` beside it, not expired | `ssh-keygen -Y sign -f KEY -n landing-plan ID.md` (sign), then the lander's preflight `asst land --plan ID.md --dry-run --sign-tags --json` (read) |
-| `plan.land` | landing plans, their `.sig` and the lander's `ID.outcome.json` | signed plan the lander has not landed in full; or an expired plan not landed | `asst land --plan ID.md --sign-tags` (merge); expired: ask the lead for a new plan (manual) |
+| `plan.sign` | landing plans (`landing-plan/1`) under `release.plans`, at its checkout's `HEAD` | plan with no `ID.md.sig` beside it, not expired, and an entry not settled (below) | `ssh-keygen -Y sign -f KEY -n landing-plan ID.md` (sign), then the lander's preflight `asst land --plan ID.md --dry-run --sign-tags --json` (read) |
+| `plan.land` | landing plans, their `.sig` and the lander's `ID.outcome.json` | signed plan the lander has not landed in full; or an expired plan not landed; either with an entry not settled (below) | `asst land --plan ID.md --sign-tags` (merge); expired: ask the lead for a new plan (manual) |
 | `pot.doctor` | `pot doctor --json` (doctor/1) here, and each host report | row `pot doctor` marks, on a host | pot's `fix`, or "run `pot doctor`" (manual) |
 | `forge.pr` | forge facts (`grove forge`), from the cache when fresh | open pull request that is yours, an agent's (`agent/*`), or requests your review; a review request in a repository not checked out | `grove open . --pr N` in the checkout (read); not checked out: open its URL (manual) |
 | `forge.ci` | forge facts | default branch whose CI is red | `grove open . --ci` in the checkout (read) |
@@ -49,7 +50,21 @@ branches above the latest release: one at or below it is a left-over, and `agent
 patch after the latest release; a version already tagged is passed over (tags never move). It counts from the latest **signed**
 release, the one the title names ("since v1.1.0"), never from the highest version tag: tuteur's history holds
 graft's `v2.x` tags and changelog sections below its own `v0.4`, and an unsigned `v1.2.0` is no release. An open landing plan
-that names the repository ends the item: the plan's items carry it from there.
+that names the repository ends the item: the plan's items carry it from there. A plan git alone shows settled (below)
+is not open: the release does not wait on it.
+
+**A superseded plan ends** (the [tiers note](../../concepts/tiers.md) §4). A plan item, `plan.sign` or `plan.land`,
+signed or not, expired or not, ends when every entry it would land is **settled**, whoever settled it. Each entry is
+read from git (the repository's checkout here, as of the last fetch) and the forge facts' open pull requests:
+
+| entry | `done` | `closed` | `taken` | `open` | `unknown` |
+|---|---|---|---|---|---|
+| `merge REPO#N BASE -> SHA` | SHA is an ancestor of `REMOTE/BASE` | not done, and the forge's open pull requests of REPO do not include #N (merged at another head, or closed) | | #N is open | no checkout of REPO here, git cannot read `REMOTE/BASE`, or the forge's pull requests of REPO are unknown |
+| `tag REPO TAG at SHA` | a signed `TAG` names SHA | | `TAG` names another commit, or is not signed (tags never move) | no `TAG` here | no checkout of REPO here |
+
+Settled is `done`, `closed` or `taken`. One `open` or `unknown` entry keeps the plan, and so does an entry of a kind
+grove does not know (`unknown`). A plan that stays has the fact **`settled`**: each entry, as the lander renders it,
+with its state, in the plan's order. A state change does not change the item's `rev`.
 
 **A prepared release is handed on** (the [inbox note](../../concepts/inbox.md) §18): Prepare release, Write plan,
 Sign plan, Land plan. With a prepared branch, the forge facts give its open pull request, and the next step writes
@@ -350,6 +365,20 @@ $ grove inbox --json
         "path": {
           "value": "[HOME]/records/landing/2026-11/2026-11-30-tool-0.3.0.md",
           "source": "landing plan",
+          "observed_at": "[..]"
+        },
+        "settled": {
+          "value": [
+            {
+              "entry": "merge git.example.org/daniel/tool#3 main -> aaaaaaaaaaaa",
+              "state": "unknown"
+            },
+            {
+              "entry": "tag git.example.org/daniel/tool v9.9.9 at aaaaaaaaaaaa",
+              "state": "open"
+            }
+          ],
+          "source": "git and forge facts",
           "observed_at": "[..]"
         },
         "sha256": {

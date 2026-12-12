@@ -18,6 +18,19 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - **Read your writes waits for a read that began after the write.** When another grove's refresh holds the forge
   cache's lock while `grove do` reads again, its facts are taken only if it started after the steps ended;
   otherwise `grove do` refreshes the repositories itself, instead of serving a list from before the merge.
+- **A superseded landing plan ends** ([tiers note](docs/concepts/tiers.md) §4, D14-D15, Daniel 2026-12-12). A plan
+  item (`plan.sign` or `plan.land`), signed, unsigned or expired, ends when every entry it would land is settled,
+  whoever settled it: a merge entry whose head is on its base (`done`) or whose pull request the forge no longer
+  lists as open (`closed`: merged at another head after a rebase, or closed), a tag entry whose signed tag names its
+  commit (`done`) or that names another commit or is unsigned (`taken`: tags never move). An `open` or `unknown`
+  entry keeps the plan, so without the forge's pull requests a plan whose pull request was closed stays. The evidence
+  plan, 2026-12-10-grove-v0.11.0, whose head was rebased and whose tag a second plan landed at another commit, ends.
+- `release.unreleased` no longer waits on a plan git alone shows settled.
+
+### Added
+
+- Plan items have a `settled` fact, `[{ entry, state }]`, each entry and its state (`done`, `closed`, `taken`,
+  `open`, `unknown`), so a plan that stays says which entries keep it.
 
 ## 0.11.0
 

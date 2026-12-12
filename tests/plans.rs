@@ -3,8 +3,11 @@
 //! and reading plans changes nothing in their checkout.
 
 mod common;
+#[path = "support/fake_forge.rs"]
+mod fake_forge;
 
 use common::{World, run};
+use fake_forge::FakeForge;
 use serde_json::Value;
 
 const TOOL: &str = "plan:2026-11-30-tool-0.3.0";
@@ -170,4 +173,234 @@ fn reading_plans_changes_nothing() {
     }
     assert_eq!(state(&world), before);
     assert!(!landing(&world).join("2026-11-30-tool-0.3.0.md.sig").exists());
+}
+
+// ---- Superseded plans end (tiers note §4, D14, D15) ----
+
+/// A plan for `repo`'s release, committed in the records: `entries` are its `[[entry]]` tables. Its expiry is
+/// `expires` (a TOML date-time).
+fn write_plan(world: &World, id: &str, expires: &str, entries: &str) {
+    let records = world.home.join("records");
+    let text = format!(
+        "---\ntype: Landing plan\ntitle: \"{id}\"\n---\n\n```toml\nplan = 1\nid = \"{id}\"\n\
+         created = 2026-12-10T09:00:00Z\nexpires = {expires}\nprepared_by = {{ principal = \"agent@platform-vm\" }}\n\
+         {entries}```\n"
+    );
+    std::fs::write(landing(world).join(format!("{id}.md")), text).unwrap();
+    world.git(&records, &["add", "-A"]);
+    world.git(&records, &["commit", "-q", "-m", &format!("plan {id}")]);
+}
+
+fn merge_entry(repo: &str, pr: u64, head: &str) -> String {
+    format!(
+        "\n[[entry]]\nkind = \"merge\"\nrepo = \"{repo}\"\npr = {pr}\nhead = {{ ref = \"agent/release-1.1.0\", sha = \"{head}\" }}\n\
+         base = {{ ref = \"main\", sha = \"{base}\" }}\ncheck = \"release\"\n",
+        base = "b".repeat(40)
+    )
+}
+
+fn tag_entry(repo: &str, tag: &str, sha: &str) -> String {
+    format!(
+        "\n[[entry]]\nkind = \"tag\"\nrepo = \"{repo}\"\ntag = \"{tag}\"\nsha = \"{sha}\"\nmessage = \"{tag}\"\n\
+         changelog = \"sha256:{c}\"\n",
+        c = "c".repeat(64)
+    )
+}
+
+/// The head a release branch had before it was rebased: a commit kit's checkout has, on no branch of `origin`.
+fn rebased_away_head(world: &World) -> String {
+    let kit = world.src("kit");
+    let tree = world.git(&kit, &["rev-parse", "v1.0.0^{tree}"]);
+    let head = world.git(
+        &kit,
+        &[
+            "commit-tree",
+            tree.trim(),
+            "-p",
+            "v1.0.0^{commit}",
+            "-m",
+            "kit: release (before the rebase)",
+        ],
+    );
+    head.trim().to_string()
+}
+
+fn commit_of(world: &World, rev: &str) -> String {
+    world
+        .git(&world.src("kit"), &["rev-parse", &format!("{rev}^{{commit}}")])
+        .trim()
+        .to_string()
+}
+
+/// The estate's `git.example.org/daniel` on a fake GitHub forge, whose kit has the open pull requests `pulls` (head
+/// branch, number). The other repositories are not on the fake forge (404): unknown.
+fn kit_on_a_forge(world: &World, pulls: &[(&str, u64)]) -> FakeForge {
+    let forge = FakeForge::start("github", "Bearer", "fixture-credential", true);
+    world.stub("cred", "#!/bin/sh\necho fixture-credential\n");
+    let ws = world.home.join(".workstation");
+    let toml = ws.join("grove/grove.toml");
+    let mut text = std::fs::read_to_string(&toml).unwrap();
+    let _ = std::fmt::Write::write_fmt(
+        &mut text,
+        format_args!(
+            "\n[forges.github]\nkind = \"github\"\nurl = \"{}\"\nhosts = [\"git.example.org\"]\nowners = [\"daniel\"]\n\
+         credential = [\"cred\"]\n",
+            forge.url()
+        ),
+    );
+    std::fs::write(&toml, text).unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "grove: a forge"]);
+    let body: Vec<Value> = pulls
+        .iter()
+        .map(|(head, number)| {
+            serde_json::json!({
+                "base": {"ref": "main", "sha": "0".repeat(40)},
+                "draft": false,
+                "head": {"label": format!("daniel:{head}"), "ref": head, "sha": "a".repeat(40)},
+                "html_url": format!("https://git.example.org/daniel/kit/pull/{number}"),
+                "id": 700 + number,
+                "number": number,
+                "requested_reviewers": [],
+                "state": "open",
+                "title": format!("kit: {head}"),
+                "updated_at": "2026-12-08T09:00:00Z",
+                "user": {"login": "agent", "type": "User"}
+            })
+        })
+        .collect();
+    forge.put(
+        "/api/v3/repos/daniel/kit/pulls?state=open&per_page=100",
+        &Value::Array(body),
+    );
+    forge
+}
+
+fn states(plan: &Value) -> Vec<(String, String)> {
+    plan["facts"]["settled"]["value"]
+        .as_array()
+        .unwrap_or_else(|| panic!("no settled fact: {plan:#}"))
+        .iter()
+        .map(|e| {
+            (
+                e["entry"].as_str().unwrap().to_string(),
+                e["state"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect()
+}
+
+const EVIDENCE: &str = "plan:2026-12-10-kit-v1.1.0";
+const SECOND: &str = "plan:2026-12-10-kit-v1.1.0-b";
+
+/// The evidence case (2026-12-10, grove v0.11.0): the first plan's head failed its check and the branch was rebased;
+/// a second plan merged the rebased head as another pull request and tagged the release there. The first plan's
+/// pull request is closed and its tag taken at another commit, so it ends, expired or not, whoever landed it.
+#[test]
+fn a_plan_superseded_by_a_second_plan_ends() {
+    let world = World::estate();
+    let forge = kit_on_a_forge(&world, &[("agent/other", 8)]);
+    let kit = format!("{}/daniel/kit", forge.host());
+    let old = rebased_away_head(&world);
+    let landed = commit_of(&world, "v1.1.0");
+    write_plan(
+        &world,
+        "2026-12-10-kit-v1.1.0",
+        "2026-12-11T09:00:00Z",
+        &(merge_entry(&kit, 3, &old) + &tag_entry(&kit, "v1.1.0", &old)),
+    );
+    write_plan(
+        &world,
+        "2026-12-10-kit-v1.1.0-b",
+        "2099-01-01T00:00:00Z",
+        &(merge_entry(&kit, 4, &landed) + &tag_entry(&kit, "v1.1.0", &landed)),
+    );
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    assert!(item(&json, EVIDENCE).is_none(), "{json:#}");
+    assert!(item(&json, SECOND).is_none(), "{json:#}");
+    // The fixture's own plans are not settled: they stay.
+    assert!(item(&json, TOOL).is_some());
+}
+
+/// Without the forge's pull requests, grove cannot tell a closed pull request from an open one: the plan stays,
+/// and says which entry it waits on.
+#[test]
+fn a_plan_whose_pull_request_the_forge_cannot_say_stays() {
+    let world = World::estate();
+    let kit = "git.example.org/daniel/kit";
+    let old = rebased_away_head(&world);
+    write_plan(
+        &world,
+        "2026-12-10-kit-v1.1.0",
+        "2026-12-11T09:00:00Z",
+        &(merge_entry(kit, 3, &old) + &tag_entry(kit, "v1.1.0", &old)),
+    );
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let plan = item(&json, EVIDENCE).expect("the plan stays");
+    let short = &old[..12];
+    assert_eq!(
+        states(plan),
+        [
+            (format!("merge {kit}#3 main -> {short}"), "unknown".to_string()),
+            (format!("tag {kit} v1.1.0 at {short}"), "taken".to_string()),
+        ]
+    );
+}
+
+/// A plan with one entry still to land stays, and its `settled` fact says which: a merged head is done, a tag that
+/// exists unsigned is taken, a tag that does not exist is open, and a pull request the forge lists is open.
+#[test]
+fn a_plan_with_an_open_entry_stays_with_its_settled_fact() {
+    let world = World::estate();
+    let forge = kit_on_a_forge(&world, &[("agent/release-1.3.0", 8)]);
+    let kit = format!("{}/daniel/kit", forge.host());
+    let v1_1 = commit_of(&world, "v1.1.0");
+    let v1_2 = commit_of(&world, "v1.2.0");
+    let old = rebased_away_head(&world);
+    write_plan(
+        &world,
+        "2026-12-10-kit-v1.3.0",
+        "2099-01-01T00:00:00Z",
+        &(merge_entry(&kit, 4, &v1_1)
+            + &tag_entry(&kit, "v1.2.0", &v1_2)
+            + &merge_entry(&kit, 8, &old)
+            + &tag_entry(&kit, "v1.3.0", &v1_2)),
+    );
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let plan = item(&json, "plan:2026-12-10-kit-v1.3.0").expect("the plan stays");
+    let got: Vec<String> = states(plan).into_iter().map(|(_, s)| s).collect();
+    assert_eq!(got, ["done", "taken", "open", "open"]);
+    assert_eq!(
+        plan["facts"]["settled"]["value"][0]["entry"],
+        format!("merge {kit}#4 main -> {}", &v1_1[..12])
+    );
+    // The settled fact does not change the item's rev: a state change is not new until it ends the item.
+    let rev = plan["rev"].clone();
+    world.git(&world.src("kit"), &["tag", "-d", "v1.2.0"]);
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let plan = item(&json, "plan:2026-12-10-kit-v1.3.0").unwrap();
+    assert_eq!(states(plan)[1].1, "open");
+    assert_eq!(plan["rev"], rev);
+}
+
+/// An unsigned plan (and an expired one) whose entries all landed ends without an outcome (D15), and kit's
+/// unreleased commit no longer waits on it: `release.unreleased` comes back.
+#[test]
+fn a_plan_whose_entries_all_landed_ends_signed_or_not_and_the_release_does_not_wait_on_it() {
+    for expires in ["2099-01-01T00:00:00Z", "2026-12-11T09:00:00Z"] {
+        let world = World::estate();
+        let kit = "git.example.org/daniel/kit";
+        let v1_1 = commit_of(&world, "v1.1.0");
+        write_plan(
+            &world,
+            "2026-12-10-kit-v1.1.0",
+            expires,
+            &(merge_entry(kit, 4, &v1_1) + &tag_entry(kit, "v1.1.0", &v1_1)),
+        );
+        let json = run(world.grove(&["inbox", "--json"])).json();
+        assert!(item(&json, EVIDENCE).is_none(), "{expires}: {json:#}");
+        assert!(
+            item(&json, "release:git.example.org/daniel/kit").is_some(),
+            "{expires}: {json:#}"
+        );
+    }
 }

@@ -867,8 +867,9 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
             let (run_drafts, pot) = runs::items(ctx, setup, &sources);
             let (plans, landing) = plans::load(ctx, setup);
             let plan_drafts = plans::items(ctx, &plans);
-            let release_drafts = release::items(ctx, setup, &sources, &plans);
-            (run_drafts, pot, plan_drafts, landing, release_drafts)
+            let settling = plans::read_entries(ctx, setup, &plans);
+            let release_drafts = release::items(ctx, setup, &sources, &plans::waiting(&plans, &settling));
+            (run_drafts, pot, plan_drafts, settling, landing, release_drafts)
         });
         let hosts = scope.spawn(|| {
             let reports = crate::hosts::reports(ctx);
@@ -886,7 +887,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
         )
     });
     let (mut drafts, git, folds) = git_read;
-    let (run_drafts, pot, plan_drafts, landing, release_drafts) = pot_read;
+    let (run_drafts, pot, mut plan_drafts, settling, landing, release_drafts) = pot_read;
     let ((host_drafts, hosts), (doctor_drafts, doctor)) = hosts_read;
     let (forge_drafts, forge, forge_at, open_pulls) = forge_read;
     drafts.extend(run_drafts);
@@ -896,6 +897,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     drafts.extend(pin_drafts);
     drafts.extend(host_drafts);
     drafts.extend(doctor_drafts);
+    plans::settle(ctx, &mut plan_drafts, &settling, &open_pulls);
     drafts.extend(plan_drafts);
     let mut release_drafts = release_drafts?;
     release::hand_off(ctx, setup, &mut release_drafts, &open_pulls);

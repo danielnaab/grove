@@ -3,9 +3,10 @@
 //! Every call goes through here with `--no-optional-locks`, `GIT_TERMINAL_PROMPT=0` and no pager. Reads:
 //! `status --porcelain=v2 --branch` (branch, upstream, ahead/behind, tree), `config --get-regexp` (raw remote
 //! URLs, before `insteadOf`), `worktree list --porcelain`, and the mtime of `FETCH_HEAD`. For an old worktree's
-//! submodules: `ls-files --stage` (the gitlinks), `config --file .gitmodules` (their names), `rev-parse
-//! --absolute-git-dir`, `status --porcelain=v2 --ignore-submodules=none`, and in a submodule's git dir (`--git-dir`)
-//! `for-each-ref --contains HEAD`, `rev-list --branches --not --remotes --tags` and `refs/stash`.
+//! submodules: `ls-files --stage` (the gitlinks), `rev-parse --absolute-git-dir`, `config --get-regexp
+//! submodule.*.gitdir`, `status --porcelain=v2 --ignore-submodules=none`, and in each submodule git dir
+//! (`--git-dir`) `rev-parse HEAD`, `symbolic-ref HEAD`, `for-each-ref`, `refs/stash` and `rev-list --all --reflog
+//! --not --remotes`.
 //!
 //! The only command that changes anything is `fetch` (for `grove sync`), with
 //! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs (and `FETCH_HEAD`) only.
@@ -30,11 +31,15 @@ fn git(dir: &Path) -> Command {
     cmd
 }
 
-/// git reading the git dir `git_dir` directly (`--git-dir`), as [`git`] does a checkout.
+/// git reading the git dir `git_dir` directly (`--git-dir`), as [`git`] does a checkout. A submodule's git dir names
+/// its checkout in `core.worktree`, and git fails when that is gone (a deinitialized parent): `--work-tree` points
+/// at the git dir itself instead, since only refs and objects are read.
 fn git_at(git_dir: &Path) -> Command {
     let mut cmd = Command::new("git");
     cmd.arg("--no-optional-locks")
         .arg("--git-dir")
+        .arg(git_dir)
+        .arg("--work-tree")
         .arg(git_dir)
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_PAGER", "cat")
@@ -453,49 +458,44 @@ pub fn absolute_git_dir(dir: &Path) -> Result<Option<PathBuf>> {
     Ok(read(dir, &["rev-parse", "--absolute-git-dir"])?.map(|out| PathBuf::from(out.trim())))
 }
 
-/// The submodule names `dir/.gitmodules` gives, by path (`config --file .gitmodules`). Empty when there is no
-/// such file or it names none.
-pub fn submodule_names(dir: &Path) -> Result<std::collections::BTreeMap<String, String>> {
-    let out = read(
-        dir,
-        &[
-            "config",
-            "--file",
-            ".gitmodules",
-            "--get-regexp",
-            r"^submodule\..*\.path$",
-        ],
-    )?
-    .unwrap_or_default();
+/// The git dirs `submodule.<name>.gitdir` names in `dir`'s config, as written (`config --get-regexp`). Empty when
+/// none is set.
+pub fn submodule_git_dirs(dir: &Path) -> Result<Vec<String>> {
+    let out = read(dir, &["config", "--get-regexp", r"^submodule\..*\.gitdir$"])?.unwrap_or_default();
     Ok(out
         .lines()
-        .filter_map(|line| {
-            let (key, path) = line.split_once(' ')?;
-            let name = key.strip_prefix("submodule.")?.strip_suffix(".path")?;
-            Some((path.to_string(), name.to_string()))
-        })
+        .filter_map(|line| line.split_once(' ').map(|(_, v)| v.to_string()))
         .collect())
 }
 
-/// Whether everything a git dir holds is on a remote or a tag, so deleting it loses no commit.
+/// Whether deleting a git dir loses nothing: every commit it can reach is on a remote-tracking branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Published {
     Yes,
-    /// `HEAD` is on no remote-tracking branch or tag.
+    /// It has linked worktrees of its own (`worktrees/` is not empty).
+    Worktrees,
+    /// `HEAD` names no commit, and is not an unborn branch.
+    HeadUnreadable,
+    /// `HEAD` is this commit, on no remote-tracking branch.
     Head(String),
-    /// A local branch has this commit, on no remote-tracking branch or tag.
-    Branch(String),
     /// It has a stash (`refs/stash`).
     Stash,
+    /// A ref or reflog other than a remote-tracking branch reaches this commit, which no remote-tracking branch does.
+    Commit(String),
     /// git could not tell.
     Unreadable,
 }
 
-/// Whether the git dir `git_dir` holds nothing a deletion would lose: its `HEAD` (unless unborn) is contained in a
-/// remote-tracking branch or a tag (`for-each-ref --contains HEAD --count=1 refs/remotes refs/tags` prints a line),
-/// no local branch has a commit that is on neither (`rev-list -n1 --branches --not --remotes --tags` prints
-/// nothing), and there is no `refs/stash`.
+/// Whether the git dir `git_dir` holds nothing a deletion would lose, read with `--git-dir`. It does not when it has
+/// worktrees of its own; when its `HEAD` cannot be read (an unborn branch, `symbolic-ref` naming a ref that is not
+/// there, is fine); when `HEAD` is on no remote-tracking branch (`for-each-ref --contains HEAD --count=1
+/// refs/remotes` prints nothing); when it has a stash; or when any ref or reflog reaches a commit that no
+/// remote-tracking branch does (`rev-list -n1 --all --reflog --not --remotes` prints one). Only `refs/remotes`
+/// counts: a tag in a submodule's git dir is deleted with it.
 pub fn published(git_dir: &Path) -> Result<Published> {
+    if std::fs::read_dir(git_dir.join("worktrees")).is_ok_and(|mut d| d.next().is_some()) {
+        return Ok(Published::Worktrees);
+    }
     let read = |args: &[&str]| -> Result<Option<String>> {
         let mut cmd = git_at(git_dir);
         cmd.args(args);
@@ -505,30 +505,32 @@ pub fn published(git_dir: &Path) -> Result<Published> {
             .success()
             .then(|| String::from_utf8_lossy(&out.stdout).trim().to_string()))
     };
-    if let Some(head) = read(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])? {
-        let refs = [
-            "for-each-ref",
-            "--contains",
-            "HEAD",
-            "--count=1",
-            "refs/remotes",
-            "refs/tags",
-        ];
-        match read(&refs)? {
+    let head = read(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"])?;
+    if head.is_none() {
+        // Unborn: HEAD names a branch that is not there yet. Anything else is unreadable.
+        let Some(branch) = read(&["symbolic-ref", "--quiet", "HEAD"])?.filter(|b| !b.is_empty()) else {
+            return Ok(Published::HeadUnreadable);
+        };
+        let refs = read(&["for-each-ref", "--format=%(refname)", &branch])?;
+        if refs.is_none_or(|r| !r.is_empty()) {
+            return Ok(Published::HeadUnreadable);
+        }
+    }
+    if let Some(head) = head {
+        match read(&["for-each-ref", "--contains", "HEAD", "--count=1", "refs/remotes"])? {
             None => return Ok(Published::Unreadable),
             Some(line) if line.is_empty() => return Ok(Published::Head(head)),
             Some(_) => {}
         }
     }
-    match read(&["rev-list", "-n1", "--branches", "--not", "--remotes", "--tags"])? {
-        None => return Ok(Published::Unreadable),
-        Some(commit) if !commit.is_empty() => return Ok(Published::Branch(commit)),
-        Some(_) => {}
-    }
     if read(&["rev-parse", "--verify", "--quiet", "refs/stash"])?.is_some() {
         return Ok(Published::Stash);
     }
-    Ok(Published::Yes)
+    match read(&["rev-list", "-n1", "--all", "--reflog", "--not", "--remotes"])? {
+        None => Ok(Published::Unreadable),
+        Some(commit) if !commit.is_empty() => Ok(Published::Commit(commit)),
+        Some(_) => Ok(Published::Yes),
+    }
 }
 
 /// The top of the checkout `dir` is in (`None` outside one).

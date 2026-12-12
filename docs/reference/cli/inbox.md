@@ -144,17 +144,21 @@ merged into the repository's default branch (the primary remote's `HEAD`, else i
 last fetch) and behind it; unmerged work never folds. A repository's old worktrees become one
 `git.worktrees` item, whose steps are `git -C MAIN worktree remove PATH`, one per worktree, as text: grove never
 removes a checkout (a dirty one says so: git refuses to remove it until you look). git refuses a worktree with
-submodules too, and `--force` deletes each submodule's whole git dir (every local branch and stash with it), so
-for one grove checks each submodule, recursively, with reads only: it must be **clean** (no staged, modified or
-untracked file; ignored files do not count) and **published** (its `HEAD` on a remote-tracking branch or a tag, no
-local branch with a commit on neither, and no stash). A deinitialized submodule whose git dir is still there is
-checked the same way; one never initialized passes. When at least one submodule has a git dir, every one passes and
-the worktree is clean, the step is `git -C MAIN worktree remove --force PATH (2 submodules: each clean, its HEAD on
-a remote or a tag)`; when none was ever initialized, it is the plain step, which git accepts. Otherwise it is the
-plain step with why not, naming the first submodule that fails: `(submodule patterns/kit has local changes: look
-first)`, `(submodule patterns/kit HEAD 1a2b3c4 is on no remote or tag: push it or look first)`, `(submodule
-patterns/kit has commit 1a2b3c4 on a local branch and on no remote or tag: push it or look first)` or `(submodule
-patterns/kit has a stash: look first)`, with `; the worktree is dirty too` when it has changes of its own. Their own items keep their ids,
+submodules too, and `--force` deletes the worktree's admin dir (`.git/worktrees/NAME`) with every submodule git dir
+under it: every branch, tag, note, stash, other ref and reflog in them, even of a submodule the index no longer
+names. So grove checks, with reads only, every git dir it finds under that admin dir's `modules/` (at any depth,
+by walking the directories): it must have no worktrees of its own, a readable (or unborn) `HEAD`, and no commit
+that a ref or reflog reaches and no remote-tracking branch does (`rev-list --all --reflog --not --remotes`; a local
+tag does not count as published). Each checked-out submodule, recursively, must be **clean** (no staged, modified
+or untracked file; ignored files do not count, since any removal deletes them, an ignored nested clone included).
+When at least one such git dir exists, every check passes and the worktree is clean, the step is `git -C MAIN
+worktree remove --force PATH (2 submodules: each clean, every commit on a remote)`; when there is none (no
+submodule ever initialized), it is the plain step, which git accepts. Otherwise it is the plain step with the first
+reason: `(submodule patterns/kit has local changes: look first)`, `(submodule patterns/kit HEAD 1a2b3c4 is on no
+remote: push it or look first)`, `(submodule patterns/kit has commit 1a2b3c4 on no remote (a branch, tag, other ref
+or reflog): push it or look first)`, `(submodule patterns/kit has a stash: look first)`, `(submodule patterns/kit
+has worktrees of its own: look first)`, `(submodule … HEAD cannot be read: look first)` or `(submodule … cannot be
+read: look first)`, with `; the worktree is dirty too` when it has changes of its own. Their own items keep their ids,
 so `grove show` and `grove do` still find them; in JSON they carry `folded_into`, the cleanup item's id, and they
 are not counted on their own.
 

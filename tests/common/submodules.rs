@@ -33,7 +33,7 @@ impl Worktrees {
 }
 
 /// The worktrees whose submodules [`build`] initializes.
-pub const INITIALIZED: [&str; 10] = [
+pub const INITIALIZED: [&str; 20] = [
     "pub",
     "untracked",
     "unpushed",
@@ -44,7 +44,23 @@ pub const INITIALIZED: [&str; 10] = [
     "modified",
     "staged",
     "nested",
+    "orphan",
+    "nested-orphan",
+    "tag",
+    "reflog",
+    "notes",
+    "keep",
+    "subworktree",
+    "badhead",
+    "relative",
+    "deinit-published",
 ];
+
+/// The worktrees whose `patterns/kit` [`build`] deinitializes after making its case.
+pub const DEINITIALIZED: [&str; 4] = ["deinit", "badhead", "relative", "deinit-published"];
+
+/// The empty tree, which every git knows.
+const EMPTY_TREE: &str = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
 
 /// `git submodule` in the world: as [`World::git`], with the test's own `PATH` after the world's, since the
 /// command's shell part needs more than git (`uname`).
@@ -154,7 +170,113 @@ fn cases(world: &World, dir: &Path) -> BTreeMap<&'static str, String> {
     std::fs::write(kit_of("stash").join("README"), "stashed\n").unwrap();
     world.git(&kit_of("stash"), &["stash", "push", "-q"]);
 
+    lost_cases(world, dir, &mut local);
     local
+}
+
+/// The cases where a commit is kept only by something `--force` would delete besides a branch or `HEAD`.
+fn lost_cases(world: &World, dir: &Path, local: &mut BTreeMap<&'static str, String>) {
+    let kit_of = |name: &str| dir.join(name).join("patterns/kit");
+    let head = |path: &Path| world.git(path, &["rev-parse", "HEAD"]).trim().to_string();
+    let git_dir = |path: &Path| PathBuf::from(world.git(path, &["rev-parse", "--absolute-git-dir"]).trim());
+
+    // A git dir no gitlink names (what `git rm` of a submodule, or a rename, leaves), holding a commit of its own:
+    // under the worktree's admin dir, and under kit's git dir.
+    for (name, modules) in [
+        ("orphan", git_dir(&dir.join("orphan")).join("modules/ghost")),
+        (
+            "nested-orphan",
+            git_dir(&kit_of("nested-orphan")).join("modules/ghost"),
+        ),
+    ] {
+        let ghost = modules.to_str().unwrap();
+        world.git(dir, &["init", "-q", "--bare", ghost]);
+        let commit = world.git(
+            dir,
+            &[
+                "--git-dir",
+                ghost,
+                "commit-tree",
+                EMPTY_TREE,
+                "-m",
+                "ghost: local",
+            ],
+        );
+        let commit = commit.trim().to_string();
+        world.git(
+            dir,
+            &["--git-dir", ghost, "update-ref", "refs/heads/local", &commit],
+        );
+        local.insert(name, commit);
+    }
+
+    // A commit kept only by a tag local to the submodule, by the HEAD reflog, by a note, or by a ref outside
+    // refs/heads; HEAD back at the published commit.
+    let kit = kit_of("tag");
+    let published = head(&kit);
+    world.git(&kit, &["commit", "-q", "--allow-empty", "-m", "kit: tagged"]);
+    local.insert("tag", head(&kit));
+    world.git(&kit, &["tag", "mine"]);
+    world.git(&kit, &["checkout", "-q", "--detach", &published]);
+
+    let kit = kit_of("reflog");
+    world.git(&kit, &["commit", "-q", "--allow-empty", "-m", "kit: detached"]);
+    local.insert("reflog", head(&kit));
+    world.git(&kit, &["checkout", "-q", "--detach", &published]);
+
+    let kit = kit_of("notes");
+    world.git(&kit, &["notes", "add", "-m", "a note", "HEAD"]);
+    local.insert(
+        "notes",
+        world
+            .git(&kit, &["rev-parse", "refs/notes/commits"])
+            .trim()
+            .to_string(),
+    );
+
+    let kit = kit_of("keep");
+    let commit = world.git(
+        &kit,
+        &["commit-tree", EMPTY_TREE, "-p", "HEAD", "-m", "kit: kept"],
+    );
+    world.git(&kit, &["update-ref", "refs/keep/x", commit.trim()]);
+    local.insert("keep", commit.trim().to_string());
+
+    // The submodule's own linked worktree.
+    let other = world.root.join("kit-worktree");
+    world.git(
+        &kit_of("subworktree"),
+        &["worktree", "add", "-q", "--detach", other.to_str().unwrap()],
+    );
+
+    // A HEAD git cannot read, in a deinitialized submodule's git dir.
+    let kit = kit_of("badhead");
+    let kit_git = git_dir(&kit);
+    submodule(
+        world,
+        &dir.join("badhead"),
+        &["submodule", "deinit", "-q", "-f", "patterns/kit"],
+    );
+    std::fs::write(kit_git.join("HEAD"), "ref: refs/heads/\u{7f}bad\n").unwrap();
+
+    // A deinitialized submodule with a local branch, in a worktree that records relative paths.
+    let kit = kit_of("relative");
+    world.git(&kit, &["checkout", "-q", "-b", "local"]);
+    world.git(&kit, &["commit", "-q", "--allow-empty", "-m", "kit: local"]);
+    local.insert("relative", head(&kit));
+    world.git(&kit, &["checkout", "-q", "--detach", &published]);
+    submodule(
+        world,
+        &dir.join("relative"),
+        &["submodule", "deinit", "-q", "-f", "patterns/kit"],
+    );
+
+    // Deinitialized with nothing on it that is not on a remote.
+    submodule(
+        world,
+        &dir.join("deinit-published"),
+        &["submodule", "deinit", "-q", "-f", "patterns/kit"],
+    );
 }
 
 /// Give alpha's remote a submodule (`patterns/kit`, with a `README` and a submodule of its own, `vendor/inner`)
@@ -173,6 +295,9 @@ fn cases(world: &World, dir: &Path) -> BTreeMap<&'static str, String> {
 /// - `dirty`: an untracked file of the worktree's own, its submodules clean;
 /// - `nested`: an untracked file in `patterns/kit/vendor/inner`;
 /// - `uninit`: no submodule initialized;
+/// - `deinit-published`: `patterns/kit` deinitialized, everything on its remote;
+/// - the cases of [`lost_cases`]: `orphan`, `nested-orphan`, `tag`, `reflog`, `notes`, `keep`, `subworktree`,
+///   `badhead`, `relative`;
 ///
 /// and `ROOT/tmp/vault-sync`, a worktree under the world's temporary directory (outside home), dirty.
 pub fn build(world: &World) -> Worktrees {
@@ -182,9 +307,13 @@ pub fn build(world: &World) -> Worktrees {
     let dir = world.home.join("src/worktrees/alpha");
     let temporary = world.root.join("tmp/vault-sync");
     let add = |path: &PathBuf, branch: &str| {
+        // One worktree records relative paths (git 2.48 and later), as some setups do.
+        let relative = if branch == "relative" { "true" } else { "false" };
         world.git(
             &alpha,
             &[
+                "-c",
+                &format!("worktree.useRelativePaths={relative}"),
                 "worktree",
                 "add",
                 "-q",

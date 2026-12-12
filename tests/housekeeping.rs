@@ -54,11 +54,10 @@ fn old_worktrees_with_submodules_are_offered_force_only_when_nothing_would_be_lo
     assert!([0, 3].contains(&out.code), "{}", out.stderr);
     let json = out.json();
     let cleanup = cleanup(&json, &trees);
-    assert_eq!(cleanup["title"], "alpha: 11 old worktrees", "{cleanup:#}");
+    assert_eq!(cleanup["title"], "alpha: 21 old worktrees", "{cleanup:#}");
     assert_eq!(cleanup["class"], "manual");
     let entries = entries(cleanup, &trees);
     let alpha = trees.alpha.display();
-    let short = |name: &str| trees.local[name][..7].to_string();
     let (kit, inner) = (trees.sub, trees.inner);
     let step = |name: &str, why: &str| {
         let path = trees.path(name);
@@ -68,44 +67,60 @@ fn old_worktrees_with_submodules_are_offered_force_only_when_nothing_would_be_lo
             format!("git -C {alpha} worktree remove {} ({why})", path.display())
         }
     };
-    let facts = |count: usize, unclean: &[&str], unpublished: &[&str]| serde_json::json!({ "count": count, "unclean": unclean, "unpublished": unpublished });
+    // A commit some ref or reflog keeps, on no remote.
+    let kept = |name: &str, git_dir: &str| {
+        step(
+            name,
+            &format!(
+                "submodule {git_dir} has commit {} on no remote (a branch, tag, other ref or reflog): push it or \
+                 look first",
+                &trees.local[name][..7]
+            ),
+        )
+    };
+    // `count` gitlinks, `git_dirs` git dirs that --force would delete.
+    let facts = |count: usize, git_dirs: usize, unclean: &[&str], unpublished: &[&str]| {
+        serde_json::json!({
+            "count": count, "git_dirs": git_dirs, "unclean": unclean, "unpublished": unpublished
+        })
+    };
     let changes = format!("submodule {kit} has local changes: look first");
     let expected = [
         (
             "pub",
             format!(
-                "git -C {alpha} worktree remove --force {} (2 submodules: each clean, its HEAD on a remote or a tag)",
+                "git -C {alpha} worktree remove --force {} (2 submodules: each clean, every commit on a remote)",
                 trees.path("pub").display()
             ),
-            facts(2, &[], &[]),
+            facts(2, 2, &[], &[]),
             true,
         ),
-        // Only a submodule that was never initialized: plain `worktree remove` works, so no --force.
-        ("uninit", step("uninit", ""), facts(1, &[], &[]), false),
+        // Only a submodule that was never initialized: no git dir, plain `worktree remove` works, so no --force.
+        ("uninit", step("uninit", ""), facts(1, 0, &[], &[]), false),
         (
             "untracked",
             step("untracked", &changes),
-            facts(2, &[kit], &[]),
+            facts(2, 2, &[kit], &[]),
             false,
         ),
         (
             "modified",
             step("modified", &changes),
-            facts(2, &[kit], &[]),
+            facts(2, 2, &[kit], &[]),
             false,
         ),
         // A staged file in the submodule, and the worktree's own untracked file, named too.
         (
             "staged",
             step("staged", &format!("{changes}; the worktree is dirty too")),
-            facts(2, &[kit], &[]),
+            facts(2, 2, &[kit], &[]),
             false,
         ),
         // A nested submodule's untracked file makes its parent unclean too.
         (
             "nested",
             step("nested", &changes),
-            facts(2, &[kit, inner], &[]),
+            facts(2, 2, &[kit, inner], &[]),
             false,
         ),
         (
@@ -113,50 +128,77 @@ fn old_worktrees_with_submodules_are_offered_force_only_when_nothing_would_be_lo
             step(
                 "unpushed",
                 &format!(
-                    "submodule {kit} HEAD {} is on no remote or tag: push it or look first",
-                    short("unpushed")
+                    "submodule {kit} HEAD {} is on no remote: push it or look first",
+                    &trees.local["unpushed"][..7]
                 ),
             ),
-            facts(2, &[], &[kit]),
+            facts(2, 2, &[], &[kit]),
             false,
         ),
         // HEAD is published, but a local branch is not: --force would delete it with the submodule's git dir.
+        ("branch", kept("branch", kit), facts(2, 2, &[], &[kit]), false),
+        // Deinitialized: no checkout, but the git dir (and its nested one) with the local branch is still there.
+        ("deinit", kept("deinit", kit), facts(1, 2, &[], &[kit]), false),
+        ("relative", kept("relative", kit), facts(1, 2, &[], &[kit]), false),
+        // Deinitialized with nothing to lose: its git dirs (kit's and inner's) are read past the checkout git
+        // records for them, which is gone.
         (
-            "branch",
-            step(
-                "branch",
-                &format!(
-                    "submodule {kit} has commit {} on a local branch and on no remote or tag: push it or look first",
-                    short("branch")
-                ),
+            "deinit-published",
+            format!(
+                "git -C {alpha} worktree remove --force {} (2 submodules: each clean, every commit on a remote)",
+                trees.path("deinit-published").display()
             ),
-            facts(2, &[], &[kit]),
-            false,
-        ),
-        // Deinitialized: no checkout, but the git dir with the local branch is still there.
-        (
-            "deinit",
-            step(
-                "deinit",
-                &format!(
-                    "submodule {kit} has commit {} on a local branch and on no remote or tag: push it or look first",
-                    short("deinit")
-                ),
-            ),
-            facts(1, &[], &[kit]),
-            false,
+            facts(1, 2, &[], &[]),
+            true,
         ),
         (
             "stash",
             step("stash", &format!("submodule {kit} has a stash: look first")),
-            facts(2, &[], &[kit]),
+            facts(2, 2, &[], &[kit]),
             false,
         ),
         // Every submodule passes, but the worktree itself is dirty.
         (
             "dirty",
             step("dirty", "dirty: look first; git refuses to remove it"),
-            facts(2, &[], &[]),
+            facts(2, 2, &[], &[]),
+            false,
+        ),
+        // A git dir no gitlink names: found by walking the admin dir's modules/, and kit's.
+        (
+            "orphan",
+            kept("orphan", "ghost"),
+            facts(2, 3, &[], &["ghost"]),
+            false,
+        ),
+        (
+            "nested-orphan",
+            kept("nested-orphan", "patterns/kit/ghost"),
+            facts(2, 3, &[], &["patterns/kit/ghost"]),
+            false,
+        ),
+        // A tag in the submodule's git dir is deleted with it: only remote-tracking branches count.
+        ("tag", kept("tag", kit), facts(2, 2, &[], &[kit]), false),
+        // Reachable only from the HEAD reflog, from refs/notes, from refs/keep.
+        ("reflog", kept("reflog", kit), facts(2, 2, &[], &[kit]), false),
+        ("notes", kept("notes", kit), facts(2, 2, &[], &[kit]), false),
+        ("keep", kept("keep", kit), facts(2, 2, &[], &[kit]), false),
+        (
+            "subworktree",
+            step(
+                "subworktree",
+                &format!("submodule {kit} has worktrees of its own: look first"),
+            ),
+            facts(2, 2, &[], &[kit]),
+            false,
+        ),
+        (
+            "badhead",
+            step(
+                "badhead",
+                &format!("submodule {kit} HEAD cannot be read: look first"),
+            ),
+            facts(1, 2, &[], &[kit]),
             false,
         ),
     ];
@@ -263,9 +305,9 @@ fn a_worktree_under_a_temporary_directory_is_hidden_as_scratch_and_not_folded() 
         "{json:#}"
     );
     assert_eq!(json["hidden"]["scratch"], 2, "{:#}", json["hidden"]);
-    // Not folded: the cleanup item names the four old worktrees under home, not this one.
+    // Not folded: the cleanup item names the old worktrees under home, not this one.
     let cleanup = cleanup(&json, &trees);
-    assert_eq!(cleanup["title"], "alpha: 11 old worktrees");
+    assert_eq!(cleanup["title"], "alpha: 21 old worktrees");
     assert!(!cleanup.to_string().contains(&temporary));
 
     let all = run(grove(&world, &["inbox", "--all", "--json"])).json();

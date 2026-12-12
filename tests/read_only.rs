@@ -116,18 +116,43 @@ fn sync_runs_remotes_in_parallel_and_records_outcomes() {
     assert_eq!(status["repo"]["last_sync"]["source"], "grove state");
 }
 
-/// The reads of old worktrees' submodules (`ls-files --stage`, `config --file .gitmodules`, `rev-parse
-/// --absolute-git-dir`, `status --ignore-submodules=none`, and with `--git-dir`: `for-each-ref --contains HEAD`,
-/// `rev-list --branches --not --remotes --tags`, `refs/stash`; tiers note §6.1) and of worktrees under a temporary
-/// directory change no worktree, no submodule and no submodule's git dir.
+/// Every file under `dir`, with its bytes, in path order.
+fn files(dir: &Path) -> String {
+    let mut print = String::new();
+    let mut paths = vec![dir.to_path_buf()];
+    while let Some(path) = paths.pop() {
+        if path.is_dir() {
+            let mut entries: Vec<_> = std::fs::read_dir(&path)
+                .unwrap()
+                .map(|e| e.unwrap().path())
+                .collect();
+            entries.sort();
+            paths.extend(entries.into_iter().rev());
+        } else {
+            writeln!(print, "{} {:?}", path.display(), std::fs::read(&path).ok()).unwrap();
+        }
+    }
+    print
+}
+
+/// The reads of old worktrees' submodules (`ls-files --stage`, `rev-parse --absolute-git-dir`, `config
+/// --get-regexp submodule.*.gitdir`, `status --ignore-submodules=none`, and in each submodule git dir with
+/// `--git-dir`: `rev-parse HEAD`, `symbolic-ref HEAD`, `for-each-ref`, `refs/stash`, `rev-list --all --reflog --not
+/// --remotes`; tiers note §6.1) and of worktrees under a temporary directory change no worktree, no submodule and
+/// no file of any git dir under the worktrees' admin dirs (indexes, refs, reflogs, HEADs, configs).
 #[test]
 fn reading_submodules_changes_nothing() {
     let world = World::build();
     let trees = submodules::build(&world);
-    let mut checkouts = vec![trees.alpha.clone(), trees.temporary.clone(), trees.path("uninit")];
+    let mut checkouts = vec![
+        trees.alpha.clone(),
+        trees.temporary.clone(),
+        trees.path("uninit"),
+        world.root.join("kit-worktree"),
+    ];
     for name in submodules::INITIALIZED {
         checkouts.push(trees.path(name));
-        if name != "deinit" {
+        if !submodules::DEINITIALIZED.contains(&name) {
             checkouts.push(trees.path(name).join(trees.sub));
             checkouts.push(trees.path(name).join(trees.inner));
         }
@@ -136,16 +161,12 @@ fn reading_submodules_changes_nothing() {
         let refs = world.git(c, &["for-each-ref"]);
         fingerprint(&world, c) + &refs
     };
-    // The deinitialized submodule's git dir, which grove reads with --git-dir: its refs, HEAD, index and stash.
-    let deinit = trees.alpha.join(".git/worktrees/deinit/modules/patterns/kit");
-    assert!(deinit.join("HEAD").is_file(), "{}", deinit.display());
-    let print_git_dir = || {
-        let mut print = world.git(&deinit, &["for-each-ref"]);
-        print += &world.git(&deinit, &["rev-parse", "HEAD"]);
-        writeln!(print, "{:?}", std::fs::read(deinit.join("index")).ok()).unwrap();
-        print
-    };
-    let deinit_before = print_git_dir();
+    let admin = trees.alpha.join(".git/worktrees");
+    let admin_before = files(&admin);
+    assert!(
+        admin_before.contains("modules/patterns/kit/HEAD"),
+        "{admin_before}"
+    );
     let before: Vec<String> = checkouts.iter().map(|c| print(c)).collect();
     for args in [
         &["inbox"][..],
@@ -160,5 +181,9 @@ fn reading_submodules_changes_nothing() {
     for (checkout, before) in checkouts.iter().zip(before) {
         assert!(print(checkout) == before, "{} changed", checkout.display());
     }
-    assert!(print_git_dir() == deinit_before, "{} changed", deinit.display());
+    assert!(
+        files(&admin) == admin_before,
+        "a file under {} changed",
+        admin.display()
+    );
 }

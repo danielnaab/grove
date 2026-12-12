@@ -434,6 +434,9 @@ release-flow conventions called "release conventions". [read only](read-only.md)
 
 ## 12. Two tiers (G2.1)
 
+v0.12 adds the `agents` and `elsewhere` tiers, and makes the tier a function of the kind and facts grove already
+derives: see [who acts first](tiers.md) (design, 2026-12-12).
+
 On Daniel's machine, 0.5.0's inbox listed 103 items, about 15 of which needed him: 30 `pin.behind`, 28
 `git.behind` (mostly agent worktrees hundreds of commits behind `main`), 14 `git.unpushed`, 12 `git.dirty`, three
 stops in agents' scratch clones under `/tmp`, and a release item naming a release branch long since tagged. Daniel

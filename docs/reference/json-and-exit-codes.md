@@ -7,7 +7,6 @@ sources:
   - "Daniel's steps through grove (docs/concepts/reserved-steps.md, grove#45) §1.3 and §1.6, decided 2026-12-09"
   - "Daniel's steps through grove, §3 Asks (docs/concepts/reserved-steps.md, grove #45), Decisions 8-11 (Daniel, 2026-12-09)"
   - "Who acts first (docs/concepts/tiers.md) §5 and §8, accepted by Daniel 2026-12-12"
-
   - "Who acts first (docs/concepts/tiers.md, v0.12) §4 and §8: the settled fact, accepted by Daniel 2026-12-12"
 ---
 

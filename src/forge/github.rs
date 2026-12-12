@@ -267,6 +267,7 @@ impl Forge for GitHub {
         Ok(Seen {
             value: all,
             observed_at,
+            fetched_at: observed_at,
         })
     }
 
@@ -316,6 +317,7 @@ impl Forge for GitHub {
         Ok(Seen {
             value: Ci { sha, contexts },
             observed_at: checks.observed_at.min(statuses.observed_at),
+            fetched_at: checks.fetched_at.min(statuses.fetched_at),
         })
     }
 

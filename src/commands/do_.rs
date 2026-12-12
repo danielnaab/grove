@@ -3,7 +3,8 @@
 //!
 //! Re-derive the inbox, check every item may run here, show the steps, confirm by class (`act::policy`), run,
 //! and re-derive again to say whether each item ended: after reading again what the steps touched (their
-//! repositories' forge facts past the cache's time), which also updates grove's saved inbox (`act::read_again`). Nothing runs when any named item may not: a person
+//! repositories' forge facts past the cache's time, and each pull request a step merged or landed, by number), which
+//! also updates grove's saved inbox (`act::read_again`). Nothing runs when any named item may not: a person
 //! decides first.
 
 use serde::Serialize;
@@ -39,6 +40,9 @@ struct Result_<'a> {
     why_not: Option<String>,
     /// Whether the item left the inbox after its steps ran (null when nothing ran).
     ended: Option<bool>,
+    /// The pull requests its steps merged or landed, read again past the cache (tiers note §5); absent when none.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    reread: Vec<act::Reread>,
 }
 
 #[derive(Serialize)]
@@ -179,28 +183,38 @@ pub fn run(ctx: &Context, args: &Args) -> Result<Exit> {
     }
 
     // Read your writes, and re-derive: did each item end?
-    let after = act::read_again(ctx, &setup, &items, inbox::ForgeMode::Auto);
-    let ended = |item: &Item| after.as_ref().map(|a| a.items.iter().all(|i| i.id != item.id));
+    let ok: Vec<bool> = ran
+        .iter()
+        .zip(&skipped)
+        .map(|(steps, skip)| skip.is_none() && !steps.is_empty() && steps.iter().all(Ran::ok))
+        .collect();
+    let mut again = act::read_again(ctx, &setup, &items, &ok, inbox::ForgeMode::Auto);
+    let ended = |item: &Item| {
+        again
+            .inbox
+            .as_ref()
+            .map(|a| a.items.iter().all(|i| i.id != item.id))
+    };
     let failed = ran
         .iter()
         .zip(&skipped)
         .filter(|(steps, skip)| skip.is_some() || !steps.iter().all(Ran::ok))
         .count();
     let mut results = Vec::new();
-    for (((item, how), steps), skip) in items.iter().zip(&confirmed).zip(ran).zip(skipped) {
+    for (n, (((item, how), steps), skip)) in items.iter().zip(&confirmed).zip(ran).zip(skipped).enumerate() {
         if let Some(why) = skip {
             results.push(result(item, None, Vec::new(), Some(why), None));
             continue;
         }
         let ended = ended(item);
         if !ctx.json {
-            match ended {
-                Some(true) => crate::outln!("ended: {} {} is no longer in the inbox", item.kind, item.short),
-                Some(false) => crate::outln!("still in the inbox: grove show {}", item.short),
-                None => crate::outln!("? the inbox could not be read again: grove inbox"),
+            for line in again.outcome(n, item) {
+                crate::outln!("{line}");
             }
         }
-        results.push(result(item, Some(*how), steps, None, ended));
+        let mut done = result(item, Some(*how), steps, None, ended);
+        done.reread = again.reread.get_mut(n).map(std::mem::take).unwrap_or_default();
+        results.push(done);
     }
     print_body(ctx, results);
     Ok(match failed {
@@ -323,6 +337,7 @@ fn result(
         steps,
         why_not,
         ended,
+        reread: Vec::new(),
     }
 }
 

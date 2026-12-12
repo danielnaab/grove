@@ -1210,3 +1210,341 @@ fn inbox_says_how_old_the_forge_facts_are_and_a_refresh_ends_a_merged_pull_reque
     assert_eq!(fw.grove(&["forge", "--refresh"]).code, 0);
     assert!(!has(&fw.grove(&["inbox", "--json"]).json()));
 }
+
+/// RFC 3339 (UTC, seconds) of `t`, as grove's state files write it.
+fn rfc3339(t: std::time::SystemTime) -> String {
+    let secs = t.duration_since(std::time::UNIX_EPOCH).unwrap().as_secs();
+    let (days, rest) = (secs / 86_400, secs % 86_400);
+    // Howard Hinnant's civil_from_days.
+    let z = i64::try_from(days).unwrap() + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    )
+}
+
+/// Change forge `name`'s cache file with `f`.
+fn edit_cache(fw: &ForgeWorld, name: &str, f: impl FnOnce(&mut serde_json::Value)) {
+    let path = fw.state().join(format!("forge/{name}.json"));
+    let mut cache: serde_json::Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    f(&mut cache);
+    std::fs::write(&path, serde_json::to_vec_pretty(&cache).unwrap()).unwrap();
+}
+
+fn cache(fw: &ForgeWorld, name: &str) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(fw.state().join(format!("forge/{name}.json"))).unwrap()).unwrap()
+}
+
+fn has_item(fw: &ForgeWorld, id: &str) -> bool {
+    fw.grove(&["inbox", "--json"]).json()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|i| i["id"] == id)
+}
+
+/// A closed record in the forge cache (what `grove do` writes after a merge or a land, tiers note §5, D16) outranks
+/// an open list read before it, and a 304 for that list; a list fetched after it decides again: it drops the record
+/// when the pull request is gone, and shows the pull request again when it was reopened. A record older than a day
+/// is dropped.
+#[test]
+fn a_closed_record_outranks_an_older_open_list_until_a_newer_list() {
+    let fw = forge_world(&["cred"]);
+    let id = format!("pr:{}/danielnaab/lib#9", fw.github.host());
+    assert!(has_item(&fw, &id));
+    let list = "/api/v3/repos/danielnaab/lib/pulls?state=open&per_page=100";
+
+    // Merged through grove a moment ago: the record is newer than the list grove fetched.
+    let now = std::time::SystemTime::now();
+    edit_cache(&fw, "github", |c| {
+        c["closed"] = serde_json::json!({
+            "danielnaab/lib#9": {"merged": true, "head_sha": "f".repeat(40), "observed_at": rfc3339(now)}
+        });
+    });
+    assert!(!has_item(&fw, &id), "the closed record ends it");
+
+    // GitHub still answers the list with a 304 (its ETag has not moved): the record still outranks it.
+    fw.github.take_log();
+    assert_eq!(fw.grove(&["forge", "--refresh"]).code, 0);
+    let log = fw.github.take_log();
+    assert!(
+        log.iter().any(|l| l.path == list && l.if_none_match.is_some()),
+        "{log:#?}"
+    );
+    assert!(!has_item(&fw, &id), "a 304 does not bring it back");
+    assert!(cache(&fw, "github")["closed"]["danielnaab/lib#9"].is_object());
+
+    // Reopened: a list fetched after the record (a 200) lists it, and it shows again.
+    edit_cache(&fw, "github", |c| {
+        c["closed"]["danielnaab/lib#9"]["observed_at"] = rfc3339(now - Duration::from_secs(60)).into();
+    });
+    let mut body: serde_json::Value = {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/forge/github.json");
+        let fixture: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        fixture[list]["body"].clone()
+    };
+    body[0]["title"] = "lib: faster parsing (reopened)".into();
+    fw.github.put(list, &body);
+    assert_eq!(fw.grove(&["forge", "--refresh"]).code, 0);
+    assert!(has_item(&fw, &id), "a newer list shows it again");
+
+    // A list fetched after the record without the pull request drops the record.
+    edit_cache(&fw, "github", |c| {
+        c["closed"] = serde_json::json!({
+            "danielnaab/lib#9": {"merged": true, "head_sha": "f".repeat(40),
+                                 "observed_at": rfc3339(now - Duration::from_secs(60))},
+            "danielnaab/tool#12": {"merged": false, "head_sha": "", "observed_at":
+                                   rfc3339(now - Duration::from_secs(2 * 86_400))}
+        });
+    });
+    fw.github.put(list, &serde_json::json!([]));
+    assert_eq!(fw.grove(&["forge", "--refresh"]).code, 0);
+    assert!(!has_item(&fw, &id));
+    let closed = &cache(&fw, "github")["closed"];
+    assert!(
+        closed.get("danielnaab/lib#9").is_none(),
+        "dropped by a newer list: {closed:#}"
+    );
+    assert!(
+        closed.get("danielnaab/tool#12").is_none(),
+        "dropped after a day: {closed:#}"
+    );
+}
+
+/// Read your writes needs a read that began after the write (tiers note §5): when another grove holds the forge
+/// cache's lock while `grove do` reads again, a refresh that started before the steps is not taken as the read;
+/// `grove do` refreshes after it.
+#[test]
+fn read_again_takes_no_refresh_that_started_before_the_steps() {
+    let fw = forge_world(&["cred"]);
+    let id = format!("pr:{}/daniel/wiki#41", fw.forgejo.host());
+    let item = inbox_item(&fw, &id);
+    let short = item["short"].as_str().unwrap().to_string();
+
+    // Merged on the forge; grove's cache still lists it.
+    fw.forgejo.put(
+        "/api/v1/repos/daniel/wiki/pulls?state=open&limit=50",
+        &serde_json::json!([]),
+    );
+    fw.forgejo.put(
+        "/api/v1/repos/issues/search?type=pulls&state=open&review_requested=true&limit=50",
+        &serde_json::json!([]),
+    );
+    fw.world.stub("grove", "#!/bin/sh\nexit 0\n"); // the step, `grove open . --pr 41`
+
+    // Another grove's refresh holds the lock while the step runs...
+    let lock = fw.state().join("forge/forgejo.lock");
+    std::fs::write(&lock, "1\n").unwrap();
+    let child = fw
+        .world
+        .grove(&["do", &short, "--execute"])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(Duration::from_millis(2500));
+    fw.forgejo.take_log();
+    // ...and finishes: it started before the step (its `refreshed_at` is its start), with the old list.
+    edit_cache(&fw, "forgejo", |c| {
+        c["refreshed_at"] = rfc3339(std::time::SystemTime::now() - Duration::from_secs(90)).into();
+    });
+    std::fs::remove_file(&lock).unwrap();
+    let out = child.wait_with_output().unwrap();
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    let asked = paths(&fw.forgejo);
+    assert!(
+        asked
+            .iter()
+            .any(|p| p.starts_with("/api/v1/repos/daniel/wiki/pulls")),
+        "grove do read wiki again itself: {asked:?}"
+    );
+    assert!(stdout.contains(&format!("ended: forge.pr {short}")), "{stdout}");
+}
+
+/// script(1), when it works here (it gives grove a terminal, for the `y` of a confirm class). None where it is
+/// missing or cannot open a pty (the Nix build's sandbox): those tests are skipped there.
+fn script() -> Option<std::path::PathBuf> {
+    std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|d| d.join("script"))
+        .find(|p| p.is_file())
+        .filter(|script| {
+            std::process::Command::new(script)
+                .args(["-qec", "true", "/dev/null"])
+                .env("SHELL", common::which("sh"))
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+        })
+}
+
+/// `grove ARGS` at a terminal, answering its question with y: what the terminal showed, or None when script(1)
+/// does not work here.
+fn at_a_terminal(fw: &ForgeWorld, args: &str) -> Option<String> {
+    let Some(script) = script() else {
+        eprintln!("skipped: no working script(1), so the step itself is not run");
+        return None;
+    };
+    let mut child = std::process::Command::new(script)
+        .args([
+            "-qec",
+            &format!("{} {args}", env!("CARGO_BIN_EXE_grove")),
+            "/dev/null",
+        ])
+        // A clean environment: no agent marker, as in a Rex pane, so the y is taken.
+        .env_clear()
+        .envs(fw.world.env())
+        .env("SHELL", common::which("sh"))
+        .current_dir(&fw.world.home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().unwrap();
+        std::thread::sleep(Duration::from_millis(2000));
+        if stdin.write_all(b"y\n").is_err() {
+            let _ = child.wait();
+            eprintln!("skipped: script(1) ended early");
+            return None;
+        }
+        // Keep the terminal open until grove is done.
+        let until = Instant::now() + Duration::from_secs(30);
+        while child.try_wait().unwrap().is_none() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let out = child.wait_with_output().unwrap();
+    Some(String::from_utf8_lossy(&out.stdout).replace('\r', ""))
+}
+
+/// The `grove/1` document in what a terminal showed.
+fn json_in(text: &str) -> serde_json::Value {
+    let at = text
+        .find("{\n  \"schema\"")
+        .unwrap_or_else(|| panic!("no JSON in {text}"));
+    serde_json::Deserializer::from_str(&text[at..])
+        .into_iter::<serde_json::Value>()
+        .next()
+        .unwrap()
+        .unwrap()
+}
+
+/// alpha's agent pull request, green, a fast-forward: Land is Enter's action. Its short handle.
+fn landable(fw: &ForgeWorld) -> String {
+    let sha = agent_head(fw, "agent/alpha-build", "notes.md");
+    alpha_ci(fw, &sha, "success");
+    assert_eq!(fw.grove(&["forge", "--refresh"]).code, 0);
+    let item = inbox_item(fw, &alpha_pr(fw));
+    assert_eq!(item["verb"], "Land", "{item:#}");
+    item["short"].as_str().unwrap().to_string()
+}
+
+/// alpha #4 as the forge has it, `open` or merged.
+fn alpha_pull(fw: &ForgeWorld, merged: bool) -> serde_json::Value {
+    let mut pull = fw
+        .forgejo
+        .body("/api/v1/repos/daniel/alpha/pulls/4")
+        .expect("alpha #4");
+    if merged {
+        pull["state"] = "closed".into();
+        pull["merged"] = true.into();
+    }
+    pull
+}
+
+/// After a Land, grove reads the pull request again past the cache; a forge that marks it merged only on the third
+/// read (it had not processed the push) is read at most twice more, 1 s and 2 s later (tiers note §5).
+#[test]
+fn a_land_ends_its_item_when_the_forge_marks_it_merged() {
+    let fw = forge_world(&["cred"]);
+    let short = landable(&fw);
+    fw.forgejo.sequence(
+        "/api/v1/repos/daniel/alpha/pulls/4",
+        &[
+            alpha_pull(&fw, false),
+            alpha_pull(&fw, false),
+            alpha_pull(&fw, true),
+        ],
+    );
+    fw.forgejo.take_log();
+    let started = Instant::now();
+    let Some(text) = at_a_terminal(&fw, &format!("do {short} --json")) else {
+        return;
+    };
+    let json = json_in(&text);
+    let result = &json["results"][0];
+    assert_eq!(result["ended"], true, "{text}");
+    let reread = &result["reread"][0];
+    assert_eq!(
+        reread["pull"],
+        format!("{}/daniel/alpha#4", fw.forgejo.host()),
+        "{json:#}"
+    );
+    assert_eq!(reread["state"], "closed", "{json:#}");
+    assert_eq!(reread["merged"], true, "{json:#}");
+    assert!(reread["observed_at"].is_string(), "{json:#}");
+    let reads = paths(&fw.forgejo)
+        .iter()
+        .filter(|p| *p == "/api/v1/repos/daniel/alpha/pulls/4")
+        .count();
+    assert_eq!(reads, 3);
+    assert!(started.elapsed() >= Duration::from_secs(3));
+    // Every later read of the cache has it ended, though the forge's open list may still name it.
+    assert!(!has_item(&fw, &alpha_pr(&fw)));
+}
+
+/// A Land the forge has still not marked merged after three reads: the item stays, marked done and confirming.
+#[test]
+fn a_land_the_forge_has_not_marked_merged_yet_says_so() {
+    let fw = forge_world(&["cred"]);
+    let short = landable(&fw);
+    let Some(text) = at_a_terminal(&fw, &format!("do {short}")) else {
+        return;
+    };
+    assert!(
+        text.contains(&format!(
+            "landed; the forge has not marked it merged yet: grove show {short}"
+        )),
+        "{text}"
+    );
+    assert!(!text.contains("still in the inbox"), "{text}");
+}
+
+/// The forge failing on the read after a Land: nothing is recorded, the item stays with its `acted` mark, and
+/// `grove do` says why and what helps. The step's own exit decides grove's.
+#[test]
+fn a_land_whose_pull_request_cannot_be_read_again_says_why() {
+    let fw = forge_world(&["cred"]);
+    let short = landable(&fw);
+    fw.forgejo
+        .set("/api/v1/repos/daniel/alpha/pulls/4", Override::Status(500));
+    let Some(text) = at_a_terminal(&fw, &format!("do {short}")) else {
+        return;
+    };
+    assert!(text.contains("could not read daniel/alpha#4 again"), "{text}");
+    assert!(text.contains("  try: grove forge --refresh"), "{text}");
+    assert!(!cache(&fw, "forgejo")["closed"].is_object());
+    let saved = fw.grove(&["inbox", "--cached", "--json"]).json();
+    let item = saved["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|i| i["id"] == alpha_pr(&fw).as_str())
+        .unwrap_or_else(|| panic!("still in the saved inbox: {saved:#}"));
+    assert_eq!(item["acted"]["class"], "push", "{item:#}");
+}

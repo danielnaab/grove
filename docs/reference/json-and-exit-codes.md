@@ -6,6 +6,7 @@ sources:
   - "grove forge adapters note (docs/concepts/forge.md), §11"
   - "Daniel's steps through grove (docs/concepts/reserved-steps.md, grove#45) §1.3 and §1.6, decided 2026-12-09"
   - "Daniel's steps through grove, §3 Asks (docs/concepts/reserved-steps.md, grove #45), Decisions 8-11 (Daniel, 2026-12-09)"
+  - "Who acts first (docs/concepts/tiers.md) §5 and §8, accepted by Daniel 2026-12-12"
 ---
 
 # JSON output and exit codes
@@ -56,6 +57,11 @@ unknown? } }`; an item whose steps merge has `merges` (`repo`, `number`, `base`,
 `mergeable`, `approvals`, `merger`, `why`), as a signing step has `signs`. In `grove forge --json` a candidate's pull
 request has `merge` (`protection`, `approvals`, `allow_merge_commits`, `mergeable`). `grove forge ADDRESS --pr N
 --expect-… --json` prints `{ check: { repo, slug, pull, ci, parents, source, observed_at }, expect, ok, differs }`.
+
+**Re-read after `grove do`** ([tiers](../concepts/tiers.md) §5, an added field): a `grove do --json` result whose
+steps merged or landed pull requests has `reread`, one entry per pull request read again past the cache: `{ pull:
+"HOST/OWNER/NAME#N", state, merged, observed_at }`, or `{ pull, unknown: WHY }` when it could not be read. It is
+absent when the steps merged or landed none. The forge cache's closed records are grove's state, not `grove/1`.
 
 An **ask** (`grove ask add`, [`cli/ask.md`](cli/ask.md)) is an item of kind `ask`, group `asks`, id
 `ask:HOST:DATE-SLUG`, whose `facts.ask` holds the agent's words (`title`, `why`, `requested_by`), what grove observed

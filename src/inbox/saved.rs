@@ -144,10 +144,11 @@ fn read(ctx: &Context) -> Option<In> {
 /// Read your writes: after `grove do` ran `acted`'s steps and read the inbox again (`after`, read once they
 /// ended), put that read's items of the repositories the steps touched (`Item::touches`), and the acted items
 /// themselves, in place of the saved ones: an item that ended leaves, and one that changed is replaced. Every other
-/// item stays as the last full read saved it. Nothing is saved when nothing was (the next full read saves), or while
-/// a full read holds the lock (it saves when it is done, and the action log marks what it may have missed). Returns
-/// whether it saved.
-pub fn update(ctx: &Context, acted: &[&super::Item], after: &Inbox) -> std::io::Result<bool> {
+/// item stays as the last full read saved it, and so does each item in `keep` that `after` still has (a pull request
+/// its step merged or landed that was not read closed: it shows done and confirming, tiers note §5). Nothing is
+/// saved when nothing was (the next full read saves), or while a full read holds the lock (it saves when it is
+/// done, and the action log marks what it may have missed). Returns whether it saved.
+pub fn update(ctx: &Context, acted: &[&super::Item], after: &Inbox, keep: &[&str]) -> std::io::Result<bool> {
     let lock = Lock::try_take(ctx);
     if matches!(lock, Lock::Busy) {
         return Ok(false);
@@ -157,8 +158,16 @@ pub fn update(ctx: &Context, acted: &[&super::Item], after: &Inbox) -> std::io::
     };
     let ids: BTreeSet<&str> = acted.iter().map(|i| i.id.as_str()).collect();
     let repos: BTreeSet<String> = acted.iter().flat_map(|i| i.touches()).collect();
+    let kept: BTreeSet<String> = saved
+        .inbox
+        .items
+        .iter()
+        .filter(|i| keep.contains(&i.id.as_str()) && after.items.iter().any(|a| a.id == i.id))
+        .map(|i| i.id.clone())
+        .collect();
     let touched = |item: &super::Item| {
-        ids.contains(item.id.as_str()) || item.repo.as_ref().is_some_and(|r| repos.contains(r))
+        !kept.contains(item.id.as_str())
+            && (ids.contains(item.id.as_str()) || item.repo.as_ref().is_some_and(|r| repos.contains(r)))
     };
     let mut items: Vec<super::Item> = std::mem::take(&mut saved.inbox.items);
     items.retain(|i| !touched(i));

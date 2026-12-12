@@ -5,6 +5,7 @@ sources:
   - AGENTS.md, Hard rules ("Reads never change a repository; only grove do acts", "A person starts every action")
   - tests/fixtures/README.md, "The estate" (the world these transcripts run in)
   - "Read your writes (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
+  - "Re-read after grove do (docs/concepts/tiers.md §5, D16), accepted by Daniel 2026-12-12"
 ---
 
 # grove do
@@ -46,6 +47,29 @@ of its `short`.
    longer listed as open. Then it derives the inbox again and updates the [saved inbox](inbox.md#the-saved-inbox)
    with what it read of those repositories: an item that ended leaves it, and one that changed is replaced, so Rex's
    picker shows the new state at once. The rest of the saved inbox is left as it was.
+
+   After a step that merges or lands a pull request exits 0 (a pull request's Merge, Land or Land and tag, as
+   `next` or `--alt`; a landing plan's Land, for each of its `merge` entries), grove also reads that pull request
+   by number, past the cache ([tiers](../../concepts/tiers.md) §5). Read closed, it is recorded in the forge cache,
+   and that record outranks an open list the forge sent before it (GitHub's 304 included), so the item ends at once
+   here, in the saved inbox and in every later read of the cache, until a list fetched after it decides again. A
+   landed pull request the forge still has open is read at most twice more, 1 s and then 2 s later; if it is still
+   open, grove says so, and the saved inbox keeps the item, marked **done N ago · confirming**:
+
+   ```text
+   landed; the forge has not marked it merged yet: grove show 3f2a9c
+   ```
+
+   When that read fails, nothing is recorded, the item stays marked the same way, and grove says why:
+
+   ```text
+   could not read daniel/alpha#4 again (status 500): it stays in the inbox, done and confirming
+     try: grove forge --refresh
+   ```
+
+   The steps' own exit still decides `grove do`'s. While another grove's refresh holds the forge cache's lock,
+   grove waits for it, and takes its facts only when that refresh started after the steps ended; otherwise it reads
+   the repositories itself: reading your writes needs a read that began after the write.
 
 Exit codes: **0** every step exited 0 (or `--show`); **1** nothing ran (an unknown or ended item, inside pot), or
 a step failed: grove names it; a step's own exit code is never passed through, so pot's 125 inside a step is 1;
@@ -183,7 +207,9 @@ grove: no item run:testhost:ffff:2026-11-01T00:00:00 in the inbox (it may have e
 ## JSON
 
 `--json` prints the results; the steps' own output goes to stderr (shown first here), so stdout stays one JSON
-document.
+document. A result whose steps merged or landed pull requests adds `reread`, one entry per pull request: `{"pull":
+"HOST/OWNER/NAME#N", "state": "closed", "merged": true, "observed_at": …}`, or `{"pull": …, "unknown": WHY}` when it
+could not be read.
 
 ```console
 $ grove do 40c7 --execute --json

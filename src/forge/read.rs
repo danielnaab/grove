@@ -112,6 +112,10 @@ pub struct RepoView {
     /// The main checkout.
     #[serde(skip)]
     pub path: PathBuf,
+    /// Open pull requests in `pulls` that grove read closed after its list was fetched (the forge cache's closed
+    /// records, tiers note §5): the inbox drops them. grove's state, not `grove/1`.
+    #[serde(skip)]
+    pub closed: BTreeSet<u64>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -318,6 +322,7 @@ fn inert(ctx: &Context, forge: &ForgeConfig, targets: &[Target]) -> (ForgeView, 
             ci: unknown(source, now),
             pulls: unknown(source, now),
             path: t.path.clone(),
+            closed: BTreeSet::new(),
         })
         .collect();
     (view, repos)
@@ -379,10 +384,19 @@ fn one_forge(
         offline = Offline::Blocked(until);
     } else if wanted {
         match cache::lock(&state_dir, &forge.name, deadline) {
-            Locked::Free(l) => lock = Some(l),
+            Locked::Free(l) => {
+                // As it is now that it is ours: a closed record may have been written since it was loaded.
+                cache = Cache::load(&state_dir, &forge.name);
+                lock = Some(l);
+            }
             Locked::Waited(l) => {
                 cache = Cache::load(&state_dir, &forge.name);
-                if cache.refreshed_at == seen_refresh {
+                // Another refresh finished while we waited: its facts serve, unless this is a narrowed refresh (read
+                // your writes) and it started before this read did (its `refreshed_at` is its start): a read of
+                // what a step wrote must begin after the step (tiers note §5).
+                let served = cache.refreshed_at != seen_refresh
+                    && (!narrowed || cache.refreshed_at().is_some_and(|at| at >= now));
+                if !served {
                     lock = Some(l);
                 }
             }
@@ -437,6 +451,26 @@ fn one_forge(
     let failures = cx.failures.lock().expect("failures lock").clone();
     let blocked_now = *cx.blocked.lock().expect("blocked lock");
     let mut cache = cx.cache.into_inner().expect("cache lock");
+    // The closed records that outrank each repository's open list; then those a list fetched after them decides.
+    let closed: Vec<BTreeSet<u64>> = targets
+        .iter()
+        .zip(&gathered.pulls)
+        .map(|(t, pulls)| {
+            pulls
+                .as_ref()
+                .map(|seen| cache.closed_since(&t.slug, seen.fetched_at))
+                .unwrap_or_default()
+        })
+        .collect();
+    if online {
+        for (t, pulls) in targets.iter().zip(&gathered.pulls) {
+            if let Ok(seen) = pulls {
+                let open: Vec<u64> = seen.value.iter().map(|p| p.number).collect();
+                cache.prune_closed(&t.slug, seen.fetched_at, &open);
+            }
+        }
+        cache.expire_closed(now);
+    }
     let credential_missing = (!online
         && matches!(
             cache.refresh.result.as_str(),
@@ -515,7 +549,10 @@ fn one_forge(
         total: cx.requests.load(Ordering::Relaxed),
         not_modified: cx.not_modified.load(Ordering::Relaxed),
     };
-    let (view, repos) = assemble(ctx, setup, forge, targets, gathered, narrowed, refresh, requests);
+    let (view, mut repos) = assemble(ctx, setup, forge, targets, gathered, narrowed, refresh, requests);
+    for (repo, closed) in repos.iter_mut().zip(closed) {
+        repo.closed = closed;
+    }
     let unknown = view.me.get().is_none()
         || view.review_requested.get().is_none()
         || repos
@@ -612,17 +649,11 @@ fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[T
         Task::Repo(i) => {
             let t = &targets[*i];
             let (branch, info) = if let Some(b) = &t.local_branch {
-                let local = Seen {
-                    value: b.clone(),
-                    observed_at: cx.now,
-                };
+                let local = Seen::at(b.clone(), cx.now);
                 (Ok(local), None)
             } else {
                 let info = adapter.repo(cx, &t.slug);
-                let branch = info.clone().map(|s| Seen {
-                    value: s.value.default_branch,
-                    observed_at: s.observed_at,
-                });
+                let branch = info.clone().map(|s| s.map(|v| v.default_branch));
                 (branch, Some(info))
             };
             let ci = branch.as_ref().ok().map(|b| adapter.ci(cx, &t.slug, &b.value));
@@ -663,10 +694,9 @@ fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[T
         let t = &targets[i];
         let owner = t.slug.split('/').next().unwrap_or_default().to_ascii_lowercase();
         match searches.get(&owner) {
-            Some(Ok(found)) if !found.value.iter().any(|s| s.eq_ignore_ascii_case(&t.slug)) => Ok(Seen {
-                value: Vec::new(),
-                observed_at: found.observed_at,
-            }),
+            Some(Ok(found)) if !found.value.iter().any(|s| s.eq_ignore_ascii_case(&t.slug)) => {
+                Ok(found.clone().map(|_| Vec::new()))
+            }
             Some(Err(e)) => Err(e.clone()),
             _ => adapter.open_pulls(cx, &t.slug),
         }
@@ -831,19 +861,18 @@ fn assemble(
         .map(|(i, t)| (t.slug.to_ascii_lowercase(), i))
         .collect();
     // Hits in the owners' repositories, not skipped, and (with an address) only in the named repositories.
-    let reviews: Read<Vec<PullRef>> = gathered.reviews.map(|seen| Seen {
-        value: seen
-            .value
-            .into_iter()
-            .filter(|p| {
-                let owner = p.slug.split('/').next().unwrap_or_default();
-                let target = by_slug.get(&p.slug.to_ascii_lowercase());
-                forge.reads_owner(owner)
-                    && !skipped(setup, forge, target.map(|&i| targets[i].index), &p.slug)
-                    && (!narrowed || target.is_some())
-            })
-            .collect(),
-        observed_at: seen.observed_at,
+    let reviews: Read<Vec<PullRef>> = gathered.reviews.map(|seen| {
+        seen.map(|v| {
+            v.into_iter()
+                .filter(|p| {
+                    let owner = p.slug.split('/').next().unwrap_or_default();
+                    let target = by_slug.get(&p.slug.to_ascii_lowercase());
+                    forge.reads_owner(owner)
+                        && !skipped(setup, forge, target.map(|&i| targets[i].index), &p.slug)
+                        && (!narrowed || target.is_some())
+                })
+                .collect()
+        })
     });
     let review_keys: BTreeSet<(String, u64)> = reviews
         .as_ref()
@@ -936,6 +965,7 @@ fn assemble(
             ci,
             pulls,
             path: t.path.clone(),
+            closed: BTreeSet::new(),
         });
     }
     let view = ForgeView {
@@ -1090,4 +1120,37 @@ pub fn pull_check(ctx: &Context, setup: &Setup, index: usize, number: u64) -> Re
         source: forge.kind.name(),
         observed_at: crate::observe::Time(ctx.now),
     })
+}
+
+/// Record in the forge cache that `check`'s pull request is closed (tiers note §5, D16): a closed record, which
+/// outranks an open list fetched before it, so the item ends at once in every read of the cache. Under the cache's
+/// lock, waiting for a refresh that holds it up to the refresh deadline. An error says why nothing was recorded.
+pub fn record_closed(ctx: &Context, setup: &Setup, index: usize, check: &PullCheck) -> Result<(), String> {
+    if std::env::var_os("POT_POLICY").is_some() {
+        return Err(INSIDE_POT.into());
+    }
+    let forge = setup
+        .config
+        .forges
+        .iter()
+        .find(|f| !targets(setup, f, Some(&[index])).is_empty())
+        .ok_or_else(|| format!("{} is on no forge grove reads", setup.repos[index].name))?;
+    let state_dir = ctx.state_dir();
+    let _lock = match cache::lock(&state_dir, &forge.name, Instant::now() + REFRESH_DEADLINE) {
+        Locked::Free(l) | Locked::Waited(l) => l,
+        Locked::Busy => return Err("another grove holds the forge cache's lock".into()),
+    };
+    let mut cache = Cache::load(&state_dir, &forge.name);
+    cache.closed.insert(
+        cache::closed_key(&check.slug, check.pull.number),
+        cache::Closed {
+            merged: check.pull.merged,
+            head_sha: check.pull.head_sha.clone(),
+            observed_at: output::timestamp(check.observed_at.0),
+        },
+    );
+    cache.expire_closed(ctx.now);
+    cache
+        .save(&state_dir, &forge.name)
+        .map_err(|e| format!("cannot write the forge cache: {e}"))
 }

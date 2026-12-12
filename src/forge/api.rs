@@ -61,6 +61,29 @@ pub type Read<T> = Result<Seen<T>, ForgeError>;
 pub struct Seen<T> {
     pub value: T,
     pub observed_at: SystemTime,
+    /// When the forge last sent this value (its last 200): a 304 confirms an older answer and does not move it. A
+    /// closed record outranks an open list fetched before it (tiers note §5).
+    pub fetched_at: SystemTime,
+}
+
+impl<T> Seen<T> {
+    /// A value read at `at` (sent then, too).
+    pub fn at(value: T, at: SystemTime) -> Seen<T> {
+        Seen {
+            value,
+            observed_at: at,
+            fetched_at: at,
+        }
+    }
+
+    /// Another value from this one, with its times.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Seen<U> {
+        Seen {
+            value: f(self.value),
+            observed_at: self.observed_at,
+            fetched_at: self.fetched_at,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -368,12 +391,14 @@ impl<'a> Call<'a> {
     ) -> Read<Vec<T>> {
         let mut all = Vec::new();
         let mut observed_at = self.now;
+        let mut fetched_at = self.now;
         let mut key = key.to_string();
         for _ in 0..MAX_PAGES {
             let before = all.len();
             let (seen, next) = self.page(&key, None, |r| parse(&key, before, r))?;
             all.extend(seen.value);
             observed_at = observed_at.min(seen.observed_at);
+            fetched_at = fetched_at.min(seen.fetched_at);
             match next {
                 Some(next) if next != key => key = next,
                 _ => break,
@@ -382,6 +407,7 @@ impl<'a> Call<'a> {
         Ok(Seen {
             value: all,
             observed_at,
+            fetched_at,
         })
     }
 
@@ -397,7 +423,19 @@ impl<'a> Call<'a> {
         let from_cache = |entry: &Entry| -> Option<(Seen<T>, Option<String>)> {
             let value = serde_json::from_value(entry.facts.clone()?).ok()?;
             let observed_at = output::parse_timestamp(&entry.checked_at)?;
-            Some((Seen { value, observed_at }, entry.next.clone()))
+            let fetched_at = entry
+                .fetched_at
+                .as_deref()
+                .and_then(output::parse_timestamp)
+                .unwrap_or(observed_at);
+            Some((
+                Seen {
+                    value,
+                    observed_at,
+                    fetched_at,
+                },
+                entry.next.clone(),
+            ))
         };
         // An entry whose facts no longer parse (an older shape) is not fresh: it is read again.
         let fresh = ttl.is_some_and(|ttl| {
@@ -513,13 +551,7 @@ impl<'a> Call<'a> {
                 error: None,
             },
         );
-        Ok((
-            Seen {
-                value: page.facts,
-                observed_at: self.now,
-            },
-            page.next,
-        ))
+        Ok((Seen::at(page.facts, self.now), page.next))
     }
 
     /// 2xx and 304 pass; everything else is a `ForgeError`.

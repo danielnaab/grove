@@ -336,13 +336,13 @@ fn run_one(
         println!("{line}");
     }
     match crate::act::run(&ctx, &item, confirmed, crate::act::Via::Tui, counter, false) {
-        Ok(_) => match crate::act::read_again_loaded(&ctx, &[&item], ForgeMode::Cached) {
-            Some(after) if after.items.iter().all(|i| i.id != item.id) => {
-                println!("ended: {} {} is no longer in the inbox", item.kind, item.short);
+        Ok(ran) => {
+            let ok = !ran.is_empty() && ran.iter().all(crate::act::Ran::ok);
+            let again = crate::act::read_again_loaded(&ctx, &[&item], &[ok], ForgeMode::Cached);
+            for line in again.outcome(0, &item) {
+                println!("{line}");
             }
-            Some(_) => println!("still in the inbox: grove show {}", item.short),
-            None => println!("? the inbox could not be read again: grove inbox"),
-        },
+        }
         Err(e) => eprintln!("{e}"),
     }
     println!();

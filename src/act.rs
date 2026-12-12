@@ -352,15 +352,19 @@ pub fn prepare(ctx: &Context, shown: &Item) -> std::result::Result<Item, Refusal
 
 /// Read your writes: after `acted`'s steps ran, read again what they touched and update grove's saved inbox. The
 /// forges' facts of the repositories the steps touched (`Item::touches`) are refreshed past the cache's time (a
-/// narrowed refresh: only those repositories, and it leaves the rest of the cache as it was); then the inbox is
-/// derived again as of now (`forge` says how the rest of the forges are read), and the saved inbox takes the touched
-/// repositories' items from it (`inbox::saved::update`). The new inbox, or none when it could not be derived.
+/// narrowed refresh: only those repositories, and it leaves the rest of the cache as it was). Then each pull request
+/// a step merged or landed is read by number (`reread_pulls`; only the items whose steps all exited 0, `ok`), and
+/// one read closed is recorded in the forge cache. Then the inbox is derived again as of now (`forge` says how the
+/// rest of the forges are read), and the saved inbox takes the touched repositories' items from it
+/// (`inbox::saved::update`), but for an item whose pull request was not read closed: the saved one stays, marked
+/// done and confirming.
 pub fn read_again(
     ctx: &Context,
     setup: &crate::commands::Setup,
     acted: &[&Item],
+    ok: &[bool],
     forge: crate::inbox::ForgeMode,
-) -> Option<crate::inbox::Inbox> {
+) -> Again {
     let ctx = Context {
         now: std::time::SystemTime::now(),
         ..ctx.clone()
@@ -376,21 +380,218 @@ pub fn read_again(
     if !setup.config.forges.is_empty() && !which.is_empty() {
         crate::forge::read::read(&ctx, setup, Some(&which), crate::forge::read::Mode::Refresh);
     }
-    let after = crate::inbox::collect_with(&ctx, setup, forge).ok()?;
-    if std::env::var_os("POT_POLICY").is_none() {
-        let _ = crate::inbox::saved::update(&ctx, acted, &after);
+    let reread: Vec<Vec<Reread>> = acted
+        .iter()
+        .zip(ok.iter().chain(std::iter::repeat(&false)))
+        .map(|(item, ok)| {
+            if *ok {
+                reread_pulls(&ctx, setup, item)
+            } else {
+                Vec::new()
+            }
+        })
+        .collect();
+    let ctx = Context {
+        now: std::time::SystemTime::now(),
+        ..ctx
+    };
+    let inbox = crate::inbox::collect_with(&ctx, setup, forge).ok();
+    if let Some(after) = &inbox
+        && std::env::var_os("POT_POLICY").is_none()
+    {
+        let keep: Vec<&str> = acted
+            .iter()
+            .zip(&reread)
+            .filter(|(_, r)| r.iter().any(|r| !r.closed()))
+            .map(|(i, _)| i.id.as_str())
+            .collect();
+        let _ = crate::inbox::saved::update(&ctx, acted, after, &keep);
     }
-    Some(after)
+    Again { inbox, reread }
 }
 
 /// `read_again`, loading the setup first (the dashboard's form).
 pub fn read_again_loaded(
     ctx: &Context,
     acted: &[&Item],
+    ok: &[bool],
     forge: crate::inbox::ForgeMode,
-) -> Option<crate::inbox::Inbox> {
-    let setup = crate::commands::Setup::load(ctx).ok()?;
-    read_again(ctx, &setup, acted, forge)
+) -> Again {
+    match crate::commands::Setup::load(ctx) {
+        Ok(setup) => read_again(ctx, &setup, acted, ok, forge),
+        Err(_) => Again {
+            inbox: None,
+            reread: Vec::new(),
+        },
+    }
+}
+
+/// What `read_again` read: the inbox derived again (none when it could not be), and per acted item the pull
+/// requests its steps merged or landed, read again.
+pub struct Again {
+    pub inbox: Option<crate::inbox::Inbox>,
+    pub reread: Vec<Vec<Reread>>,
+}
+
+impl Again {
+    /// How the `n`th acted item ended, in one line for people: `ended: …`, or why it is still listed.
+    pub fn outcome(&self, n: usize, item: &Item) -> Vec<String> {
+        let Some(after) = &self.inbox else {
+            return vec!["? the inbox could not be read again: grove inbox".into()];
+        };
+        if after.items.iter().all(|i| i.id != item.id) {
+            return vec![format!(
+                "ended: {} {} is no longer in the inbox",
+                item.kind, item.short
+            )];
+        }
+        let reread = self.reread.get(n).map_or(&[][..], Vec::as_slice);
+        if let Some(failed) = reread.iter().find(|r| r.unknown.is_some()) {
+            return vec![
+                format!(
+                    "could not read {} again ({}): it stays in the inbox, done and confirming",
+                    failed.slug_number(),
+                    failed.unknown.as_deref().unwrap_or_default()
+                ),
+                "  try: grove forge --refresh".into(),
+            ];
+        }
+        if lands(item) && reread.iter().any(|r| r.state.as_deref() == Some("open")) {
+            return vec![format!(
+                "landed; the forge has not marked it merged yet: grove show {}",
+                item.short
+            )];
+        }
+        vec![format!("still in the inbox: grove show {}", item.short)]
+    }
+}
+
+/// A pull request read again after a step merged or landed it (tiers note §5): its state, or why it could not be
+/// read. `grove do --json`'s `reread`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Reread {
+    /// `HOST/OWNER/NAME#N`.
+    pub pull: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub merged: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub observed_at: Option<crate::observe::Time>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unknown: Option<String>,
+}
+
+impl Reread {
+    fn unknown(pull: String, why: String) -> Reread {
+        Reread {
+            pull,
+            state: None,
+            merged: None,
+            observed_at: None,
+            unknown: Some(why),
+        }
+    }
+
+    /// Read closed, and recorded so.
+    pub fn closed(&self) -> bool {
+        self.state.as_deref() == Some("closed")
+    }
+
+    /// `OWNER/NAME#N`, for people.
+    pub fn slug_number(&self) -> &str {
+        self.pull
+            .split_once('/')
+            .map_or(self.pull.as_str(), |(_, rest)| rest)
+    }
+}
+
+/// Whether the item's steps land a pull request (a push the forge marks merged once it has processed it): a pull
+/// request's Land or Land and tag, or a landing plan.
+fn lands(item: &Item) -> bool {
+    item.kind == "plan.land" || (item.kind == "forge.pr" && matches!(item.verb, "Land" | "Land and tag"))
+}
+
+/// The pull requests the item's steps merge or land, as (`HOST/OWNER/NAME`, number): a `forge.pr` run as Merge,
+/// Land or Land and tag, itself; a `plan.land`, each `merge` entry's `REPO#N` (tiers note §5).
+fn pulls_of(item: &Item) -> Vec<(String, u64)> {
+    let fact = |name: &str| item.facts.get(name).and_then(|f| f.value.as_ref().ok());
+    match item.kind {
+        "forge.pr" if item.verb == "Merge" || lands(item) => fact("pull")
+            .and_then(|p| Some((p.get("repo")?.as_str()?.to_string(), p.get("number")?.as_u64()?)))
+            .into_iter()
+            .collect(),
+        "plan.land" => fact("entries")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .filter_map(|entry| {
+                let mut words = entry.split_whitespace();
+                (words.next()? == "merge").then_some(())?;
+                let (repo, number) = words.next()?.rsplit_once('#')?;
+                Some((repo.to_string(), number.parse().ok()?))
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// How long to wait before reading a landed pull request again while the forge still has it open: at most twice
+/// more, 1 s and then 2 s later.
+const LAND_RETRIES: [std::time::Duration; 2] = [
+    std::time::Duration::from_secs(1),
+    std::time::Duration::from_secs(2),
+];
+
+/// Read each pull request the item's steps merged or landed by number, past the cache
+/// (`forge::read::pull_check`), and record the closed ones in the forge cache (`forge::read::record_closed`). A
+/// landed one the forge still has open is read again (`LAND_RETRIES`). Nothing for an item that merges or lands
+/// none.
+pub fn reread_pulls(ctx: &Context, setup: &crate::commands::Setup, item: &Item) -> Vec<Reread> {
+    let land = lands(item);
+    pulls_of(item)
+        .into_iter()
+        .map(|(repo, number)| {
+            let pull = format!("{repo}#{number}");
+            let Some(index) = setup
+                .repos
+                .iter()
+                .position(|r| crate::inbox::repo_identity(ctx, r) == repo)
+            else {
+                return Reread::unknown(pull, format!("{repo} is not a repository grove reads here"));
+            };
+            let mut waits = LAND_RETRIES.iter().filter(|_| land);
+            loop {
+                let now = Context {
+                    now: std::time::SystemTime::now(),
+                    ..ctx.clone()
+                };
+                let check = match crate::forge::read::pull_check(&now, setup, index, number) {
+                    Ok(check) => check,
+                    Err(why) => return Reread::unknown(pull, why),
+                };
+                if check.pull.state == "open"
+                    && let Some(wait) = waits.next()
+                {
+                    std::thread::sleep(*wait);
+                    continue;
+                }
+                if check.pull.state != "open"
+                    && let Err(why) = crate::forge::read::record_closed(&now, setup, index, &check)
+                {
+                    return Reread::unknown(pull, format!("read closed, but not recorded: {why}"));
+                }
+                return Reread {
+                    pull,
+                    state: Some(check.pull.state.clone()),
+                    merged: Some(check.pull.merged),
+                    observed_at: Some(check.observed_at),
+                    unknown: None,
+                };
+            }
+        })
+        .collect()
 }
 
 /// Which front end started an action, for the log's `via`.

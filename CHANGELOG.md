@@ -2,6 +2,23 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Changed
+
+- **A pull request `grove do` merged or landed ends at once** ([tiers](docs/concepts/tiers.md) §5, D16). After the
+  steps of a Merge, Land or Land and tag (and each `merge` entry of a landing plan's Land) exit 0, grove reads that
+  pull request by number past the cache, and records a closed one in the forge cache. That closed record outranks an
+  open list the forge sent before it, a GitHub 304 included, so the item leaves `grove do`'s answer, the saved
+  inbox, the dashboard and every later read of the cache; a list fetched after it decides again (it drops the record,
+  or shows a reopened pull request), and a record is kept a day at most. A landed pull request the forge still has
+  open is read twice more, 1 s and 2 s later, then `grove do` says `landed; the forge has not marked it merged yet`
+  and the saved inbox keeps it marked done and confirming; a read that fails says why, with `try: grove forge
+  --refresh`. `grove do --json` results gain `reread`.
+- **Read your writes waits for a read that began after the write.** When another grove's refresh holds the forge
+  cache's lock while `grove do` reads again, its facts are taken only if it started after the steps ended;
+  otherwise `grove do` refreshes the repositories itself, instead of serving a list from before the merge.
+
 ## 0.11.0
 
 ### Added

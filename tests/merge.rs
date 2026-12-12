@@ -879,3 +879,85 @@ fn a_y_on_stdin_does_not_answer_only_the_terminal_does() {
     assert!(text.contains("not run"), "{text}");
     assert_eq!(mw.ran(), "", "{text}");
 }
+
+/// After `grove do` merges a pull request, it reads that pull request again past the cache and records it closed
+/// in the forge cache, so the item ends at once: though GitHub still answers the open list with a 304 (tiers note
+/// §5, D16).
+#[test]
+fn a_merge_ends_its_item_at_once_though_the_open_list_is_unchanged() {
+    let mw = merge_world("notes.md");
+    let item = mw.item(&mw.lib_id());
+    assert_eq!(item["verb"], "Merge", "{item:#}");
+    let short = item["short"].as_str().unwrap().to_string();
+
+    // `gh pr merge` merges it in the fake forge: the pull request is closed and merged; the open list is as it was.
+    let mut merged = mw.github.body("/api/v3/repos/danielnaab/lib/pulls/9").unwrap();
+    merged["state"] = "closed".into();
+    merged["merged"] = true.into();
+    mw.github
+        .stage("merge", &[("/api/v3/repos/danielnaab/lib/pulls/9", merged)]);
+    mw.world.stub(
+        "gh",
+        &format!(
+            "#!{}\nprintf '%s\\n' \"gh $*\" >> {}\nexec 3<>/dev/tcp/127.0.0.1/{}\n\
+             printf 'GET /__fake/apply/merge HTTP/1.1\\r\\nHost: fake\\r\\nConnection: close\\r\\n\\r\\n' >&3\n\
+             while IFS= read -r -u 3 _; do :; done\n",
+            common::which("bash").display(),
+            mw.world.root.join("ran").display(),
+            mw.github.port
+        ),
+    );
+    let Some(script) = script() else {
+        eprintln!("skipped: no working script(1), so the merge itself is not run");
+        return;
+    };
+    let mut child = std::process::Command::new(script)
+        .args([
+            "-qec",
+            &format!("{} do {short}", env!("CARGO_BIN_EXE_grove")),
+            "/dev/null",
+        ])
+        .env_clear()
+        .envs(mw.world.env())
+        .env("SHELL", common::which("sh"))
+        .current_dir(&mw.world.home)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        use std::io::Write;
+        let mut stdin = child.stdin.take().unwrap();
+        std::thread::sleep(Duration::from_millis(2000));
+        if stdin.write_all(b"y\n").is_err() {
+            let _ = child.wait();
+            eprintln!("skipped: script(1) ended early");
+            return;
+        }
+        let until = std::time::Instant::now() + Duration::from_secs(30);
+        while child.try_wait().unwrap().is_none() && std::time::Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    let out = child.wait_with_output().unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(mw.ran().starts_with("gh pr merge 9"), "{text}");
+    assert!(
+        text.contains(&format!("ended: forge.pr {short} is no longer in the inbox")),
+        "{text}"
+    );
+    // The open list was revalidated (a 304), and the closed record outranks it in every later read of the cache.
+    assert!(mw.github.log().iter().any(|l| l.path
+        == "/api/v3/repos/danielnaab/lib/pulls?state=open&per_page=100"
+        && l.if_none_match.is_some()));
+    let json = mw.grove(&["inbox", "--json"]).json();
+    assert!(
+        json["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|i| i["id"] != mw.lib_id().as_str()),
+        "{json:#}"
+    );
+}

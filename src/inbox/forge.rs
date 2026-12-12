@@ -60,6 +60,7 @@ pub fn items(ctx: &Context, setup: &Setup, mode: Mode) -> (Vec<Draft>, State, Op
                 r.id.clone(),
                 pulls
                     .iter()
+                    .filter(|p| !r.closed.contains(&p.pull.number))
                     .map(|p| (p.pull.head.clone(), p.pull.number))
                     .collect(),
             ))
@@ -137,7 +138,9 @@ fn drafts(ctx: &Context, setup: &Setup, report: &Report) -> Vec<Draft> {
         let Some(pulls) = repo.pulls.get() else {
             continue;
         };
-        for p in pulls.iter().filter(|p| p.mine || p.agent || p.review_requested) {
+        // A pull request grove read closed after this list was fetched has ended (tiers note §5).
+        let open = pulls.iter().filter(|p| !repo.closed.contains(&p.pull.number));
+        for p in open.filter(|p| p.mine || p.agent || p.review_requested) {
             let why = if p.review_requested {
                 "review requested"
             } else if p.mine {

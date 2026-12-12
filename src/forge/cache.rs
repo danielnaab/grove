@@ -6,6 +6,10 @@
 //! - `{"schema": "grove-forge-cache/1", "refreshed_at", "refresh": {result, error?, blocked_until?}, "entries":
 //!   {KEY: {etag?, fetched_at, checked_at, status, facts?, next?, error?}}}`. `fetched_at` is the last 200;
 //!   `checked_at` the last 200 or 304, and it is the fact's `observed_at`. `next` is the next page's key.
+//! - `closed`: `{"OWNER/NAME#N": {merged, head_sha, observed_at}}`, pull requests `grove do` read closed right after
+//!   a step merged or landed them (tiers note §5). Such a record outranks an open list the forge sent before it (a
+//!   304 sends nothing new), so the item ends at once. It is dropped when a list fetched after it no longer has the
+//!   pull request, or after a day.
 //! - Writes are atomic (a temporary file, then a rename). A refresh holds `forge/NAME.lock` (created exclusively);
 //!   a lock older than two minutes is stale and is taken over. An unreadable cache is an empty one.
 
@@ -29,6 +33,38 @@ pub struct Cache {
     pub refresh: Refresh,
     #[serde(default)]
     pub entries: BTreeMap<String, Entry>,
+    /// Pull requests read closed after a step merged or landed them, by `OWNER/NAME#N`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub closed: BTreeMap<String, Closed>,
+}
+
+/// A pull request `grove do` read closed right after its step (tiers note §5).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Closed {
+    pub merged: bool,
+    pub head_sha: String,
+    pub observed_at: String,
+}
+
+/// How long a closed record is kept when no list read drops it.
+const CLOSED_FOR: Duration = Duration::from_secs(86_400);
+
+impl Closed {
+    pub fn observed_at(&self) -> Option<SystemTime> {
+        crate::output::parse_timestamp(&self.observed_at)
+    }
+}
+
+/// Whole seconds since the epoch: the cache's times are kept to the second, so they compare at that precision.
+fn secs(t: SystemTime) -> u64 {
+    t.duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
+/// The key of pull request `number` of `slug` (`OWNER/NAME`) in `closed`.
+pub fn closed_key(slug: &str, number: u64) -> String {
+    format!("{slug}#{number}")
 }
 
 /// How the last refresh went.
@@ -89,6 +125,44 @@ impl Cache {
         self.refreshed_at
             .as_deref()
             .and_then(crate::output::parse_timestamp)
+    }
+
+    /// The numbers of `slug`'s pull requests whose closed record outranks an open list the forge sent at
+    /// `fetched_at`: the record was observed then or later.
+    pub fn closed_since(&self, slug: &str, fetched_at: SystemTime) -> std::collections::BTreeSet<u64> {
+        let prefix = format!("{slug}#");
+        self.closed
+            .iter()
+            .filter_map(|(key, record)| {
+                let number = key.strip_prefix(&prefix)?.parse().ok()?;
+                (secs(record.observed_at()?) >= secs(fetched_at)).then_some(number)
+            })
+            .collect()
+    }
+
+    /// Drop the closed records of `slug` that a list the forge sent at `fetched_at` decides: it was fetched after the
+    /// record, and the pull request is not in it (`open`).
+    pub fn prune_closed(&mut self, slug: &str, fetched_at: SystemTime, open: &[u64]) {
+        let prefix = format!("{slug}#");
+        self.closed.retain(|key, record| {
+            let Some(number) = key.strip_prefix(&prefix).and_then(|n| n.parse::<u64>().ok()) else {
+                return true;
+            };
+            // Kept while no list fetched after it has spoken, or while the list still has it (reopened).
+            record
+                .observed_at()
+                .is_some_and(|at| secs(fetched_at) <= secs(at))
+                || open.contains(&number)
+        });
+    }
+
+    /// Drop the closed records older than a day.
+    pub fn expire_closed(&mut self, now: SystemTime) {
+        self.closed.retain(|_, record| {
+            record
+                .observed_at()
+                .is_some_and(|at| now.duration_since(at).unwrap_or_default() < CLOSED_FOR)
+        });
     }
 
     pub fn blocked_until(&self) -> Option<SystemTime> {

@@ -7,6 +7,9 @@
 //!   as GitHub does. Forgejo sends none.
 //! - A request without the expected `Authorization` gets a 401.
 //! - `set(KEY, Override)` makes one route (or `*`, every route) answer a status, a rate limit, or stall.
+//! - `sequence(KEY, BODIES)` answers `KEY` with each body in turn, the last for good (a forge that changes between
+//!   reads). `stage(NAME, ROUTES)` holds routes until a request for `/__fake/apply/NAME` (no credential needed: a
+//!   stub tool's way to change the forge, as `gh pr merge` would) puts them.
 //! - Every request is logged: method, path and query, its `If-None-Match`, and whether `Authorization` was present
 //!   and equal to the expected one. Never the header's value.
 #![allow(dead_code)] // each test binary uses a different part of this module
@@ -42,6 +45,8 @@ struct Route {
 
 struct Inner {
     routes: BTreeMap<String, Route>,
+    sequences: BTreeMap<String, std::collections::VecDeque<String>>,
+    staged: BTreeMap<String, Vec<(String, String)>>,
     overrides: BTreeMap<String, Override>,
     log: Vec<Logged>,
 }
@@ -85,6 +90,8 @@ impl FakeForge {
             .collect();
         let inner = Arc::new(Mutex::new(Inner {
             routes,
+            sequences: BTreeMap::new(),
+            staged: BTreeMap::new(),
             overrides: BTreeMap::new(),
             log: Vec::new(),
         }));
@@ -150,6 +157,35 @@ impl FakeForge {
         );
     }
 
+    /// The body `key` answers now, when it has a route.
+    pub fn body(&self, key: &str) -> Option<serde_json::Value> {
+        let inner = self.inner.lock().unwrap();
+        inner
+            .routes
+            .get(key)
+            .map(|r| serde_json::from_str(&r.body).expect("a JSON body"))
+    }
+
+    /// Answer `key` with each body in turn; the last stays.
+    pub fn sequence(&self, key: &str, bodies: &[serde_json::Value]) {
+        self.inner
+            .lock()
+            .unwrap()
+            .sequences
+            .insert(key.to_string(), bodies.iter().map(ToString::to_string).collect());
+    }
+
+    /// Hold these routes until a request for `/__fake/apply/{name}` puts them.
+    pub fn stage(&self, name: &str, routes: &[(&str, serde_json::Value)]) {
+        self.inner.lock().unwrap().staged.insert(
+            name.to_string(),
+            routes
+                .iter()
+                .map(|(k, v)| ((*k).to_string(), v.to_string()))
+                .collect(),
+        );
+    }
+
     pub fn clear(&self) {
         self.inner.lock().unwrap().overrides.clear();
     }
@@ -164,12 +200,37 @@ impl FakeForge {
     }
 }
 
+/// Put the routes staged as `name`.
+fn apply(inner: &mut Inner, name: &str) {
+    for (key, body) in inner.staged.remove(name).unwrap_or_default() {
+        inner.sequences.remove(&key);
+        inner.routes.insert(
+            key,
+            Route {
+                body,
+                headers: Vec::new(),
+            },
+        );
+    }
+}
+
+/// The next body of `path`'s sequence, when it has one: the last stays.
+fn next_in_sequence(inner: &mut Inner, path: &str) -> Option<String> {
+    let queue = inner.sequences.get_mut(path)?;
+    if queue.len() > 1 {
+        queue.pop_front()
+    } else {
+        queue.front().cloned()
+    }
+}
+
 fn etag_of(body: &str) -> String {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     body.hash(&mut h);
     format!("\"{:016x}\"", h.finish())
 }
 
+#[allow(clippy::too_many_lines)] // one request, read, answered and written in order
 fn serve(stream: TcpStream, inner: &Mutex<Inner>, expected: &str, etags: bool) -> std::io::Result<()> {
     let mut reader = BufReader::new(stream.try_clone()?);
     let mut line = String::new();
@@ -230,10 +291,21 @@ fn serve(stream: TcpStream, inner: &Mutex<Inner>, expected: &str, etags: bool) -
                 if let Some(Override::Stall(d)) = other {
                     stall = Some(d);
                 }
-                if method != "GET" {
+                if let Some(name) = path.strip_prefix("/__fake/apply/") {
+                    apply(&mut inner, name);
+                    (200, Vec::new(), "{}".into())
+                } else if method != "GET" {
                     (405, Vec::new(), "{\"message\":\"Method Not Allowed\"}".into())
                 } else if auth != "ok" {
                     (401, Vec::new(), "{\"message\":\"Unauthorized\"}".into())
+                } else if let Some(body) = next_in_sequence(&mut inner, &path) {
+                    let tag = etag_of(&body);
+                    let headers = if etags {
+                        vec![("ETag".into(), tag)]
+                    } else {
+                        Vec::new()
+                    };
+                    (200, headers, body)
                 } else if let Some(route) = inner.routes.get(&path) {
                     let mut headers = route.headers.clone();
                     let tag = etag_of(&route.body);

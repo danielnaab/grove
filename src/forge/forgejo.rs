@@ -209,10 +209,10 @@ impl Forge for Forgejo {
             "/repos/issues/search?type=pulls&state=open&owner={}&limit={LIMIT}",
             encode(owner)
         );
-        Some(cx.list(&key, issues).map(|seen| api::Seen {
-            value: seen.value.into_iter().map(|p| p.slug).collect(),
-            observed_at: seen.observed_at,
-        }))
+        Some(
+            cx.list(&key, issues)
+                .map(|seen| seen.map(|v| v.into_iter().map(|p| p.slug).collect())),
+        )
     }
 
     fn open_pulls(&self, cx: &Call, slug: &str) -> Read<Vec<Pull>> {

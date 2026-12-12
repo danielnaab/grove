@@ -73,6 +73,7 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
    | 1    | error: nothing useful was produced (including bad usage; clap's 2 is mapped to 1) |
    | 3    | partial: the output is valid, but some sources were unreadable or some remotes failed |
    | 10   | needs you: a person has to decide (`grove inbox` with visible items; `grove do` without a tty, declined, cross-host, manual or production) |
+   | 11   | for agents: no person has to decide, and an agent has work (`grove inbox` with visible agents items and no needs-you item) |
    | 125  | pot's. Never used. |
 
 6. Addresses are a short name, `owner/name`, a path, `.`, or `@group`. There is no query language.

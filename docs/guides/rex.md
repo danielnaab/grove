@@ -131,7 +131,7 @@ showed the same thing in each, and the dashboard shows it with the actions.
 
 [`grove watch`](../reference/cli/watch.md) keeps the inbox in the terminal's **program status** (OSC 7501, the
 record pot writes too): `blocked` while something in the needs-you tier is visible, `idle` when nothing is
-(housekeeping alone is `idle`). Rex shows a pane's status today in the session picker and on the headers of tabs
+(housekeeping, another host's items or items for agents alone are `idle`). Rex shows a pane's status today in the session picker and on the headers of tabs
 that are not focused, and gives it to Lua event handlers; so a watcher in a small pane of each session marks the
 sessions where something needs you. (Push notifications to the phone are not part of Rex yet.) It reads in full
 every 5 minutes (`[watch] interval`, counted from the last saved read, whoever made it, so several watchers read
@@ -271,7 +271,7 @@ outside its prompts; the saved inbox prints at once, and a full read, when nothi
 `/dev/null`, so neither `exec` nor ssh waits for it, and the end of the action does not stop it. `exec` returns what
 `rex.exec` returns: a result with
 `ok`, `code`, `stdout`, `stderr` and `timed_out`, or `nil` and a message. The module treats exit 10 (items need
-you), 0 (none do) and 3 (partial) as success. A sketch that reads it over ssh when the session's server is another host:
+you), 11 (only items for agents), 0 (none) and 3 (partial) as success. A sketch that reads it over ssh when the session's server is another host:
 
 ```lua
 -- Sessions on these servers read the inbox over ssh (a key or agent must work without a prompt).

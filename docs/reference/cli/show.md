@@ -4,13 +4,15 @@ sources:
   - grove inbox model (docs/concepts/inbox.md, grove#4), §2 Handles, §3 and §7, decided by Daniel 2026-12-01
   - tests/fixtures/README.md, "The estate" (the world these transcripts run in)
   - "G2.1 UX pass, slice 2: the detail pane leads with a sentence and the command, details behind a toggle (Daniel, 2026-12-01; docs/concepts/inbox.md §13)"
+  - "Who acts first (docs/concepts/tiers.md §7.5): the tier's words on the class line; Daniel accepted 2026-12-12"
 ---
 
 # grove show
 
 `grove show ITEM [--json]` shows one [inbox](inbox.md) item in full. It leads with what a person needs: the verb
 and title, one plain sentence (what happened, what you would do), the command, with `cd DIR` on a line of its own,
-then its class, where it runs and when it ends. Then the alternatives (`also`), each with its key for [`grove do
+then its class, where it runs (with who acts first when it is not you: `for agents`, or `on HOST` for another host's
+item; the JSON's `tier`) and when it ends. Then the alternatives (`also`), each with its key for [`grove do
 ITEM --alt KEY`](do.md), and the details: kind, handle, id, repository, what is signed, `rev`, and the facts with
 their sources and ages. The dashboard's detail pane shows the same lead, with the details behind `i`. ITEM is a
 full id or a unique prefix of 4 or more hex digits of its `short`. The inbox is derived afresh, so an item that
@@ -50,6 +52,18 @@ facts
   started    2026-11-20T09:00:00  pot, now
   state      review               pot, now
   workspace  ~/src/beta           pot, now
+
+```
+
+An item someone else acts on first says so after its class: kit's unreleased commit is for an agent to prepare
+(the [tiers](inbox.md#four-tiers)):
+
+```console
+$ grove show 105d
+Prepare release · kit: 1 unreleased commit since v1.1.0
+...
+push, runs here (testhost) · for agents
+...
 
 ```
 

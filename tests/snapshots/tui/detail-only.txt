@@ -1,4 +1,4 @@
-grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago · detail only (z)
+grove · testhost · 4 need you · 2 for agents · 1 elsewhere · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago · de
 ┌ Sign plan bd0f65 ────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │Sign plan · plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01                                                  │
 │A landing plan is not signed yet. Read its entries, then sign it.                                                     │

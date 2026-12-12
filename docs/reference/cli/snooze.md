@@ -31,7 +31,7 @@ $ grove snooze 40c7
 snoozed run.review 40c7fd until [..], or until it changes
 
 $ grove inbox beta
-housekeeping (grove inbox --housekeeping lists it)
+housekeeping (grove inbox --tier housekeeping lists it)
   beta  1 unpushed · 1 dirty
 
 nothing needs you · housekeeping: 2 in 1 repository · 1 hidden (grove inbox --all)
@@ -42,7 +42,7 @@ runs
     next: cd ~/src/beta && pot review a1b2 --fetch
     hidden: snoozed until [..], or until it changes
 
-housekeeping (grove inbox --housekeeping lists it)
+housekeeping (grove inbox --tier housekeeping lists it)
   beta  1 unpushed · 1 dirty
 
 1 needs you: 1 runs · housekeeping: 2 in 1 repository · 1 hidden
@@ -129,8 +129,8 @@ $ grove inbox beta --all --json
     "runs_here": 2,
     "elsewhere": 0,
     "needs_you": 1,
+    "agents": 0,
     "housekeeping": 2
-  },
 ...
 }
 

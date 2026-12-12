@@ -1,11 +1,11 @@
-grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
+grove · testhost · 2 need you · 1 elsewhere · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
 ┌ inbox ───────────────────────────────────────────────────────────────────────────┐┌ Sign plan bd0f65 ────────────────────────────────────┐
 │release                                                                           ││Sign plan · plan 2026-12-01-tool-0.3.0: unsigned,     │
 │▸ Sign    plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01            sign││expires 2099-01-01                                    │
 │runs                                                                              ││A landing plan is not signed yet. Read its entries,   │
 │  Review  beta  a1b2  in review, 2 commits (1 unsigned)                       read││then sign it.                                         │
-│hosts                                                                             ││                                                      │
-│  Switch        mac   ~/.workstation activated 1a2b3c, HEAD 4d5e6f            host││  1  cd ~/records/landing/2026-12                     │
+│elsewhere                                                                         ││                                                      │
+│  + mac  1 switch                                                                 ││  1  cd ~/records/landing/2026-12                     │
 │housekeeping                                                                      ││     ssh-keygen -Y sign -f ~/keys/person.pub -n \     │
 │  + alpha  1 unpushed                                                             ││       landing-plan 2026-12-01-tool-0.3.0.md          │
 │                                                                                  ││  2  cd ~/records/landing/2026-12                     │

@@ -149,13 +149,14 @@ end
 
 -- The inbox document from an exec result (ok, code, stdout, stderr, timed_out), decoded with `decode` (rex.json.decode:
 -- a value, or nil and a message). Returns the document, or nil and a sentence for the person.
--- Exit 10 (items need you) and 0 (none do) are both success, and so is 3 (partial: a source could not be read, the
--- list may be missing items, but what it lists is valid; pick_title names the sources).
+-- Exit 10 (items need you), 11 (none do, and an agent has work) and 0 (neither) are all success, and so is 3
+-- (partial: a source could not be read, the list may be missing items, but what it lists is valid; pick_title names
+-- the sources).
 function M.parse_inbox(r, decode)
   if r.timed_out then
     return nil, "grove inbox timed out"
   end
-  if r.code ~= 0 and r.code ~= 3 and r.code ~= 10 then
+  if r.code ~= 0 and r.code ~= 3 and r.code ~= 10 and r.code ~= 11 then
     return nil, "grove inbox: " .. (M.last_line(r.stderr) or ("exited with status " .. tostring(r.code)))
   end
   local doc, err = decode(r.stdout or "")

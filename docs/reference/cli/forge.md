@@ -235,7 +235,7 @@ forge
   [..]  Open PR  • wiki #41: forge notes (review requested, CI pending)  read
     next: cd ~/src/wiki && grove open . --pr 41
 
-housekeeping (grove inbox --housekeeping lists it)
+housekeeping (grove inbox --tier housekeeping lists it)
   wiki  1 unpushed
 
 1 needs you: 1 forge · housekeeping: 1 in 1 repository

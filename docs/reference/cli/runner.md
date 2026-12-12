@@ -60,23 +60,23 @@ trusts that user instead (`GROVE_TEST_RUNNER_OWNER`).
 
 Four runners on `testhost` publish a status for `meetings`, a checkout of `git.example.org/daniel/meetings` whose
 runners' jobs check it out as `http://10.0.0.5:9001/daniel/meetings`. `pot-runner` stopped for a grant; `granted`
-stopped too, but was granted since, so it has no item; `remote`'s status says its host is `platform-vm`; `oddname`
+stopped too, but was granted since, so it has no item; `remote`'s status says its host is `platform-vm`, so its stop is folded into that host's `elsewhere` line; `oddname`
 names the repository `Meetings`, which no `pot-runner-grant` takes.
 
 ```console
 $ grove inbox meetings
 ? 10
 runs
-  6ebecc  Grant  meetings: remote's pot run 8b3f stopped for a grant      sign
-    next: cd ~ && pot-runner-grant grant meetings --from ~/src/meetings --commit 421f3f7a2a99136206b2757fa0e57f8d0a415790
-    not here: it runs on platform-vm; grove shows it and never runs it here
   36f408  Grant  Meetings: oddname's pot run 8b3f stopped for a grant     manual
     next: the runner names the repository "Meetings", which is not [a-z0-9][a-z0-9-]*: look with pot-runner-grant status on testhost
     not here: a step is for a person to do
   f24909  Grant  meetings: pot-runner's pot run 8b3f stopped for a grant  sign
     next: cd ~ && pot-runner-grant grant meetings --from ~/src/meetings --commit 421f3f7a2a99136206b2757fa0e57f8d0a415790
 
-3 need you: 3 runs; 2 cannot run here
+elsewhere (grove inbox --tier elsewhere lists them)
+  platform-vm  1 grant
+
+2 need you: 2 runs; 1 cannot run here · elsewhere: 1 on 1 host
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
 ? forge: home: no credential configured

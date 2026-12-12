@@ -79,6 +79,11 @@ test("exit 0 is success", function()
   eq(#doc.items, 0)
 end)
 
+test("exit 11 (only items for agents) is success", function()
+  local doc = grove.parse_inbox({ ok = false, code = 11, stdout = '{"schema":"grove/1","command":"inbox","items":[]}', stderr = "" }, decode)
+  eq(#doc.items, 0)
+end)
+
 test("exit 3 (partial) still shows the items, and says which sources failed", function()
   local doc = fixture_doc()
   doc.sources = { git = { state = "ok" }, pot = { state = "failed", detail = "pot runs: exit 1" },

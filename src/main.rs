@@ -32,6 +32,7 @@ fn main() -> ExitCode {
     let command = cli.command.unwrap_or(Command::Inbox {
         address: None,
         all: false,
+        tier: None,
         housekeeping: false,
         cached: false,
         no_wait: false,
@@ -70,16 +71,14 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
         Command::Inbox {
             address,
             all,
+            tier,
             housekeeping,
             cached,
             no_wait,
         } => {
-            let how = match (cached, no_wait) {
-                (true, _) => commands::inbox::Read::Cached,
-                (false, true) => commands::inbox::Read::NoWait,
-                (false, false) => commands::inbox::Read::Full,
-            };
-            commands::inbox::run(ctx, address.as_deref(), all, housekeeping, how)
+            let tier = tier.as_deref().or(housekeeping.then_some("housekeeping"));
+            let how = commands::inbox::Read::of(cached, no_wait);
+            commands::inbox::run(ctx, address.as_deref(), all, tier, how)
         }
         Command::Snooze { item, duration } => commands::hide::snooze(ctx, &item, &duration),
         Command::Dismiss { item } => commands::hide::dismiss(ctx, &item),

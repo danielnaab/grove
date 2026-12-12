@@ -4,6 +4,41 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 ## Unreleased
 
+### Added
+
+- **Who acts first: the `agents` and `elsewhere` tiers** ([tiers note](docs/concepts/tiers.md) §1-3, §7; Daniel
+  accepted D1-D18, 2026-12-12). An item's `tier` is now one of four, decided by `inbox::tier::of` from its kind,
+  verb, the facts grove already reads and where it runs, the same in every view. **`agents`**: `release.unreleased`
+  (preparing a release is the lead's; Sign plan stays yours), `forge.ci` (red CI is an agent's to fix), and an
+  agent's pull request whose next step is the agent's (a draft, CI pending or red, not mergeable, a release branch
+  that needs a rebase, or one an agent may merge). **`elsewhere`**: every item that runs on another host, decided
+  first; on that host it is listed in full. Both are folded like housekeeping: one line per repository
+  (`kit  1 release`) or per host (`mac  1 switch · 1 report · 1 doctor`), in `grove inbox` and the dashboard.
+- **Exit 11** (for agents): `grove inbox` and `grove watch --once` exit 11 when no item that needs you is visible
+  and an item for agents is. Precedence 3 > 10 > 11 > 0. `grove do` never exits 11.
+- `grove inbox --tier TIER` lists one tier in full (`needs_you`, `agents`, `elsewhere`, `housekeeping`);
+  `--housekeeping` stays, as `--tier housekeeping`.
+- `grove/1` (added fields): `tier` values `agents` and `elsewhere`; `summary.agents`; top-level `agents` and
+  `elsewhere` lines (`elsewhere`'s have `host` instead of `repo`); `grove watch --json` lines gain `agents` and
+  `elsewhere`, and `inbox` the value `agents`.
+- Plan items have a `settled` fact, `[{ entry, state }]`, each entry and its state (`done`, `closed`, `taken`,
+  `open`, `unknown`), so a plan that stays says which entries keep it. `grove show` prints it as `ENTRY: STATE; …`.
+- **Old worktrees with submodules** ([tiers note](docs/concepts/tiers.md) §6.1, D17). git refuses `git worktree
+  remove` for a worktree with submodules, and `--force` deletes the worktree's admin dir with every submodule git
+  dir under it. A `git.worktrees` item now checks, with reads only, every git dir under that admin dir's `modules/`
+  (found by walking it, not from the index): no worktrees of its own, a readable or unborn `HEAD`, and no commit
+  that a branch, tag, note, stash, other ref or reflog reaches and no remote-tracking branch does (anything there that
+  is no git dir grove can read, such as a failed clone, fails too); and that each
+  checked-out submodule is clean. When at least one such git dir exists, every check passes and the worktree is
+  clean, the step is `git -C MAIN worktree remove --force PATH (N submodules: each clean, every commit on a
+  remote)`; otherwise it is the plain step, with the first reason. It stays manual text. Each `worktrees` entry
+  gains `submodules` (`count`, `git_dirs`, `unclean`, `unpublished`) and `force`, and the item's `rev` holds
+  `force`.
+- **Worktrees under a temporary directory** (§6.2, D18): the `git.*` items of a worktree, not a main checkout, under
+  `/tmp`, `/var/tmp` or `$TMPDIR`, outside home (a sync job's), are hidden by default as scratch (`"how": "scratch"`,
+  counted in `hidden.scratch`; `--all` shows them), and such a worktree is not folded into a `git.worktrees` item.
+  `git.unpushed`, `git.behind` and `git.dirty` gain a `checkout` fact, `{ path, main }`.
+
 ### Changed
 
 - **A pull request `grove do` merged or landed ends at once** ([tiers](docs/concepts/tiers.md) §5, D16). After the
@@ -28,26 +63,13 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   A pull request missing from a list read before the plan was written (the cache, a failed refresh) is `unknown`,
   not `closed`; badly formed entries are `unknown`.
 - `release.unreleased` no longer waits on a plan that ended because every entry is settled.
-
-### Added
-
-- Plan items have a `settled` fact, `[{ entry, state }]`, each entry and its state (`done`, `closed`, `taken`,
-  `open`, `unknown`), so a plan that stays says which entries keep it. `grove show` prints it as `ENTRY: STATE; …`.
-- **Old worktrees with submodules** ([tiers note](docs/concepts/tiers.md) §6.1, D17). git refuses `git worktree
-  remove` for a worktree with submodules, and `--force` deletes the worktree's admin dir with every submodule git
-  dir under it. A `git.worktrees` item now checks, with reads only, every git dir under that admin dir's `modules/`
-  (found by walking it, not from the index): no worktrees of its own, a readable or unborn `HEAD`, and no commit
-  that a branch, tag, note, stash, other ref or reflog reaches and no remote-tracking branch does (anything there that
-  is no git dir grove can read, such as a failed clone, fails too); and that each
-  checked-out submodule is clean. When at least one such git dir exists, every check passes and the worktree is
-  clean, the step is `git -C MAIN worktree remove --force PATH (N submodules: each clean, every commit on a
-  remote)`; otherwise it is the plain step, with the first reason. It stays manual text. Each `worktrees` entry
-  gains `submodules` (`count`, `git_dirs`, `unclean`, `unpublished`) and `force`, and the item's `rev` holds
-  `force`.
-- **Worktrees under a temporary directory** (§6.2, D18): the `git.*` items of a worktree, not a main checkout, under
-  `/tmp`, `/var/tmp` or `$TMPDIR`, outside home (a sync job's), are hidden by default as scratch (`"how": "scratch"`,
-  counted in `hidden.scratch`; `--all` shows them), and such a worktree is not folded into a `git.worktrees` item.
-  `git.unpushed`, `git.behind` and `git.dirty` gain a `checkout` fact, `{ path, main }`.
+- With only items for agents visible, `grove watch` and the dashboard report `idle`, titled `grove: nothing needs
+  you · N for agents`: a watcher reads `blocked` only for a person. The dashboard's title counts `for agents` and
+  `elsewhere` beside `need you` and `housekeeping`, and leaves out a folded tier with none.
+- Another host's items no longer count as needs you (`summary.needs_you`, exit 10, `blocked`): `summary.elsewhere`
+  counts them.
+- `grove show` says who acts first on its class line (`· for agents`, `· on HOST`).
+- A saved inbox's tiers are decided again when it is read, so one saved by an older grove shows the new tiers.
 
 ## 0.11.0
 

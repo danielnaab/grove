@@ -11,10 +11,11 @@
 //! - About every 30 s, and when its read ends, it looks at the saved inbox (`inbox::saved`, as `--cached` does, with
 //!   hidden items left out as they are now), so reads started elsewhere (Rex's picker) show up between its own.
 //! - From that it reports one OSC 7501 record (`status`): `blocked` while an item of the needs-you tier is visible,
-//!   `idle` when none is. Housekeeping alone is `idle`, as it is exit 0 for `grove inbox`. When some source could
-//!   not be read (partial) and nothing visible needs you, it keeps the state of the last complete read, and says so,
-//!   while that read is younger than twice the interval; otherwise it reports `error`. When its full read fails, it
-//!   reports `error` until an inbox saved after that failure appears.
+//!   `idle` when none is. Housekeeping or elsewhere alone is `idle`, as it is exit 0 for `grove inbox`, and so is
+//!   the agents tier alone (exit 11), whose count the title then says (`docs/concepts/tiers.md` §7.3). When some
+//!   source could not be read (partial) and nothing visible needs you, it keeps the state of the last complete read,
+//!   and says so, while that read is younger than twice the interval; otherwise it reports `error`. When its full
+//!   read fails, it reports `error` until an inbox saved after that failure appears.
 //! - Between those it sleeps: until the next look or read is due, or for a second at a time while a read runs.
 //! - It ends on SIGINT, SIGTERM or SIGHUP (`children`'s handler): the read it started gets SIGTERM, so that it kills
 //!   the tools it started, as `grove inbox` does when told to stop, and the record is cleared (`state=clear`).
@@ -174,11 +175,13 @@ struct Watch {
 /// What one look found.
 struct Report {
     state: State,
-    /// `needs_you`, `clear`, `partial`, `failed` or `reading`.
+    /// `needs_you`, `agents`, `clear`, `partial`, `failed` or `reading`.
     inbox: &'static str,
     /// Whether `state` was kept from an earlier look (a partial inbox with nothing visible that needs you).
     kept: bool,
     needs_you: usize,
+    agents: usize,
+    elsewhere: usize,
     housekeeping: usize,
     unread: Vec<&'static str>,
     observed_at: Option<SystemTime>,
@@ -323,7 +326,7 @@ impl Watch {
         let stdout = stdout.join().unwrap_or_default();
         let stderr = stderr.join().unwrap_or_default();
         let failed = match status {
-            Ok(s) if matches!(s.code(), Some(0 | 3 | 10)) => match unsaved(ctx, &stdout) {
+            Ok(s) if matches!(s.code(), Some(0 | 3 | 10 | 11)) => match unsaved(ctx, &stdout) {
                 // Another read was running (`--no-wait` printed the saved inbox): what that read saves is looked at.
                 Saved::Busy => return true,
                 Saved::Yes => None,
@@ -392,6 +395,8 @@ impl Watch {
         Report {
             kept: v.kept,
             needs_you: v.needs_you,
+            agents: v.agents,
+            elsewhere: inbox.summary.elsewhere,
             housekeeping: inbox.summary.housekeeping,
             unread: v.unread,
             observed_at: Some(inbox.observed_at.0),
@@ -445,6 +450,8 @@ impl Report {
             inbox,
             kept: false,
             needs_you: 0,
+            agents: 0,
+            elsewhere: 0,
             housekeeping: 0,
             unread: Vec::new(),
             observed_at: None,
@@ -467,6 +474,8 @@ fn print_json_line(ctx: &Context, report: &Report, reading: bool) {
         inbox: &'static str,
         kept: bool,
         needs_you: usize,
+        agents: usize,
+        elsewhere: usize,
         housekeeping: usize,
         unread: &'a [&'static str],
         observed_at: Option<String>,
@@ -484,6 +493,8 @@ fn print_json_line(ctx: &Context, report: &Report, reading: bool) {
         inbox: report.inbox,
         kept: report.kept,
         needs_you: report.needs_you,
+        agents: report.agents,
+        elsewhere: report.elsewhere,
         housekeeping: report.housekeeping,
         unread: &report.unread,
         observed_at: report.observed_at.map(output::timestamp),

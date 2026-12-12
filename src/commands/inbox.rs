@@ -1,14 +1,16 @@
 //! `grove inbox`: what needs you, as items (`docs/reference/cli/inbox.md`). Derived each time; changes nothing.
 //!
-//! Two tiers (`docs/concepts/inbox.md` §12): what needs you, listed in full, then the housekeeping, one line per
-//! repository (`--housekeeping` lists that tier in full instead). `--json` has every item, each with its `tier`.
+//! Four tiers (`docs/concepts/tiers.md`): what needs you, listed in full, then what is for agents and the
+//! housekeeping, one line per repository, and what is for another host, one line per host (`--tier TIER` lists one
+//! tier in full instead; `--housekeeping` is `--tier housekeeping`). `--json` has every item, each with its `tier`.
 //!
 //! A full read saves its inbox in grove's state (`inbox::saved`); `--cached` prints that instead of reading, with the
 //! hidden items marked as they are now, and reads in full only when nothing is saved. One full read runs at a time:
 //! another waits for it, or with `--no-wait` prints the saved inbox instead.
 //!
 //! Exit: 3 when a source could not be read (the list may be missing items), else 10 when an item that needs you is
-//! visible, else 0: housekeeping alone is 0 (Daniel, 2026-12-02), and `--housekeeping` does not change it.
+//! visible, else 11 when an item for agents is, else 0: housekeeping or elsewhere alone is 0 (Daniel, 2026-12-02;
+//! tiers note §7.1), and `--tier` does not change it.
 
 use std::fmt::Write;
 
@@ -16,10 +18,10 @@ use super::Setup;
 use crate::context::Context;
 use crate::error::Result;
 use crate::exit::Exit;
-use crate::inbox::{self, GROUPS, HOUSEKEEPING, Inbox, Item, NEEDS_YOU};
+use crate::inbox::{self, AGENTS, ELSEWHERE, GROUPS, HOUSEKEEPING, Inbox, Item, NEEDS_YOU};
 use crate::output::{self, Table, plural};
 
-pub fn run(ctx: &Context, address: Option<&str>, all: bool, housekeeping: bool, how: Read) -> Result<Exit> {
+pub fn run(ctx: &Context, address: Option<&str>, all: bool, tier: Option<&str>, how: Read) -> Result<Exit> {
     // Resolve the address first, so a bad one fails before anything is read. Without one, a saved inbox needs no
     // setup at all: no config, no repository.
     let mut setup = address.map(|_| Setup::load(ctx)).transpose()?;
@@ -44,15 +46,13 @@ pub fn run(ctx: &Context, address: Option<&str>, all: bool, housekeeping: bool, 
     }
     // The exit says what the inbox holds, whichever tier is listed.
     let exit = exit(&inbox);
-    if housekeeping {
-        inbox.only_tier(HOUSEKEEPING);
+    if let Some(tier) = tier {
+        inbox.only_tier(tier);
     }
-    if ctx.json {
-        output::print_json("inbox", &inbox);
-    } else if housekeeping {
-        print_housekeeping(ctx, &inbox);
-    } else {
-        print_human(ctx, &inbox);
+    match tier {
+        _ if ctx.json => output::print_json("inbox", &inbox),
+        Some(tier) if tier != NEEDS_YOU => print_tier(ctx, &inbox, tier),
+        _ => print_human(ctx, &inbox),
     }
     Ok(exit)
 }
@@ -66,6 +66,17 @@ pub enum Read {
     NoWait,
     /// The saved inbox; a full read only when nothing is saved (`--cached`).
     Cached,
+}
+
+impl Read {
+    /// From `--cached` and `--no-wait`.
+    pub fn of(cached: bool, no_wait: bool) -> Read {
+        match (cached, no_wait) {
+            (true, _) => Read::Cached,
+            (false, true) => Read::NoWait,
+            (false, false) => Read::Full,
+        }
+    }
 }
 
 /// The inbox, saved or read as `how` says. A full read holds grove's inbox lock (`inbox::saved::Lock`) while it reads
@@ -115,14 +126,17 @@ fn obtain(ctx: &Context, setup: &mut Option<Setup>, how: Read) -> Result<Inbox> 
 pub fn exit(inbox: &Inbox) -> Exit {
     if inbox.sources.partial() {
         Exit::Partial
-    } else if inbox.visible_needs_you() == 0 {
-        Exit::Ok
-    } else {
+    } else if inbox.visible_needs_you() > 0 {
         Exit::NeedsYou
+    } else if inbox.visible_in(AGENTS) > 0 {
+        Exit::ForAgents
+    } else {
+        Exit::Ok
     }
 }
 
-/// What needs you, in full, by group; then one line per repository for the housekeeping.
+/// What needs you, in full, by group; then the folded tiers' lines: per repository for agents and housekeeping, per
+/// host for elsewhere.
 fn print_human(ctx: &Context, inbox: &Inbox) {
     let needs: Vec<&Item> = inbox.items.iter().filter(|i| i.tier == NEEDS_YOU).collect();
     let mut table = Table::default();
@@ -142,16 +156,23 @@ fn print_human(ctx: &Context, inbox: &Inbox) {
         crate::outln!("{line}");
         print_steps(ctx, item);
     }
-    if !inbox.housekeeping.is_empty() {
-        if !needs.is_empty() {
+    let mut above = !needs.is_empty();
+    for (tier, them) in [(AGENTS, "them"), (ELSEWHERE, "them"), (HOUSEKEEPING, "it")] {
+        let lines = inbox.lines_of(tier);
+        if lines.is_empty() {
+            continue;
+        }
+        if above {
             crate::outln!();
         }
-        crate::outln!("housekeeping (grove inbox --housekeeping lists it)");
-        let mut lines = Table::default();
-        for repo in &inbox.housekeeping {
-            lines.row([inbox::tilde_text(ctx, &repo.name), repo.summary.clone()]);
+        above = true;
+        let heading = inbox::tier::heading(tier).unwrap_or(tier);
+        crate::outln!("{heading} (grove inbox --tier {tier} lists {them})");
+        let mut table = Table::default();
+        for line in lines {
+            table.row([inbox::tilde_text(ctx, &line.name), line.summary.clone()]);
         }
-        crate::out!("{}", lines.render("  "));
+        crate::out!("{}", table.render("  "));
     }
     if !inbox.items.is_empty() {
         crate::outln!();
@@ -185,10 +206,10 @@ fn print_cached(ctx: &Context, inbox: &Inbox) {
     }
 }
 
-/// `grove inbox --housekeeping`: that tier in full, by repository. Items folded into a cleanup item are listed
-/// by it (its steps name each worktree), not on their own.
-fn print_housekeeping(ctx: &Context, inbox: &Inbox) {
-    let groups = inbox::housekeeping(&inbox.items);
+/// `grove inbox --tier TIER` for a folded tier: that tier in full, by its lines. Items folded into a cleanup item are
+/// listed by it (its steps name each worktree), not on their own.
+fn print_tier(ctx: &Context, inbox: &Inbox, tier: &str) {
+    let groups = inbox::lines(tier, &inbox.items);
     let listed: Vec<&Item> = groups
         .iter()
         .flat_map(|(_, items)| items.iter().copied())
@@ -199,11 +220,11 @@ fn print_housekeeping(ctx: &Context, inbox: &Inbox) {
     }
     let rendered = table.render("  ");
     let mut lines = rendered.lines();
-    for (n, (repo, items)) in groups.iter().enumerate() {
+    for (n, (line, items)) in groups.iter().enumerate() {
         if n > 0 {
             crate::outln!();
         }
-        crate::outln!("{}  {}", inbox::tilde_text(ctx, &repo.name), repo.summary);
+        crate::outln!("{}  {}", inbox::tilde_text(ctx, &line.name), line.summary);
         for item in items {
             if let Some(line) = lines.next() {
                 crate::outln!("{line}");
@@ -215,18 +236,30 @@ fn print_housekeeping(ctx: &Context, inbox: &Inbox) {
         crate::outln!();
     }
     let line = if listed.is_empty() {
-        "no housekeeping".to_string()
+        match tier {
+            AGENTS => "nothing for agents".to_string(),
+            ELSEWHERE => "nothing for another host".to_string(),
+            _ => "no housekeeping".to_string(),
+        }
     } else {
-        let mut line = format!(
-            "{} in {}",
-            plural(listed.len(), "housekeeping item"),
-            repositories(groups.len())
-        );
+        let mut line = match tier {
+            AGENTS => format!(
+                "{} for agents in {}",
+                plural(listed.len(), "item"),
+                repositories(groups.len())
+            ),
+            ELSEWHERE => format!("{} for {}", plural(listed.len(), "item"), hosts(groups.len())),
+            _ => format!(
+                "{} in {}",
+                plural(listed.len(), "housekeeping item"),
+                repositories(groups.len())
+            ),
+        };
         let blocked = listed
             .iter()
             .filter(|i| !i.runs_here && !i.next.is_empty())
             .count();
-        if blocked > 0 {
+        if blocked > 0 && tier != ELSEWHERE {
             let _ = write!(line, "; {blocked} cannot run here");
         }
         line
@@ -269,12 +302,14 @@ pub fn summary(inbox: &Inbox) -> String {
     summary_line(inbox, &needs)
 }
 
-/// `11 need you: 4 release, 2 runs, 5 hosts; 5 cannot run here · housekeeping: 6 in 4 repositories`, or
-/// `nothing needs you`.
+/// `11 need you: 4 release, 2 runs, 5 hosts; 5 cannot run here · for agents: 3 in 2 repositories · elsewhere: 4 on
+/// 1 host · housekeeping: 6 in 4 repositories`, or `nothing needs you · …`.
 fn summary_line(inbox: &Inbox, needs: &[&Item]) -> String {
     let mut line = if needs.is_empty() {
         let hidden = inbox.hidden.total();
-        if inbox.housekeeping.is_empty() && hidden > 0 && !inbox.items.iter().any(|i| i.hidden.is_some()) {
+        let folded =
+            !inbox.agents.is_empty() || !inbox.elsewhere.is_empty() || !inbox.housekeeping.is_empty();
+        if !folded && hidden > 0 && !inbox.items.iter().any(|i| i.hidden.is_some()) {
             return format!("nothing needs you ({hidden} hidden: grove inbox --all)");
         }
         "nothing needs you".to_string()
@@ -294,6 +329,22 @@ fn summary_line(inbox: &Inbox, needs: &[&Item]) -> String {
         }
         line
     };
+    if !inbox.agents.is_empty() {
+        let _ = write!(
+            line,
+            " · for agents: {} in {}",
+            inbox.summary.agents,
+            repositories(inbox.agents.len())
+        );
+    }
+    if !inbox.elsewhere.is_empty() {
+        let _ = write!(
+            line,
+            " · elsewhere: {} on {}",
+            inbox.summary.elsewhere,
+            hosts(inbox.elsewhere.len())
+        );
+    }
     if !inbox.housekeeping.is_empty() {
         let _ = write!(
             line,
@@ -323,5 +374,13 @@ fn repositories(n: usize) -> String {
         "1 repository".into()
     } else {
         format!("{n} repositories")
+    }
+}
+
+fn hosts(n: usize) -> String {
+    if n == 1 {
+        "1 host".into()
+    } else {
+        format!("{n} hosts")
     }
 }

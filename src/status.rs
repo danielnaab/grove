@@ -8,8 +8,9 @@
 //! `id=grove-dashboard` (`DASHBOARD_ID`), so they never replace pot's (`pot`), and each report replaces that
 //! writer's last one in the pane. `clear` removes it.
 //!
-//! What to report is `Judge`'s: `blocked` while an item of the needs-you tier is visible, `idle` when none is, and for
-//! a partial inbox the last complete read's state while that read is young enough, `error` after.
+//! What to report is `Judge`'s: `blocked` while an item of the needs-you tier is visible, `idle` when none is (with
+//! the agents tier's count in the title when it has items: `docs/concepts/tiers.md` §7.3), and for a partial inbox
+//! the last complete read's state while that read is young enough, `error` after.
 //!
 //! Where: `GROVE_STATUS=auto` (the default) writes it on stdout when stdout is a terminal inside Rex (`REX_BLOCK`
 //! set) and outside tmux, which drops an OSC it does not know. `GROVE_STATUS=on` writes it on stdout always (a
@@ -35,7 +36,7 @@ const MSG_MAX: usize = 2048;
 /// The states grove reports (of the protocol's `idle`, `working`, `done`, `blocked`, `error` and `clear`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum State {
-    /// Nothing needs you.
+    /// Nothing needs you (an agent may have work).
     Idle,
     /// The first read is running and nothing is saved yet.
     Working,
@@ -179,11 +180,13 @@ pub fn clear() {
 #[derive(Debug, Clone)]
 pub struct Verdict {
     pub state: State,
-    /// `needs_you`, `clear` or `partial`.
+    /// `needs_you`, `agents`, `clear` or `partial`.
     pub inbox: &'static str,
     /// Whether `state` was kept from an earlier complete read (a partial inbox with nothing visible that needs you).
     pub kept: bool,
     pub needs_you: usize,
+    /// Visible items in the agents tier.
+    pub agents: usize,
     pub unread: Vec<&'static str>,
     pub title: String,
     pub summary: String,
@@ -213,6 +216,7 @@ impl Judge {
         use crate::commands::inbox as cli;
         let exit = cli::exit(inbox);
         let needs_you = inbox.visible_needs_you();
+        let agents = inbox.visible_in(crate::inbox::AGENTS);
         let unread = inbox.sources.failed();
         let (state, what, kept) = match exit {
             Exit::NeedsYou => (State::Blocked, "needs_you", false),
@@ -221,9 +225,10 @@ impl Judge {
                 Some((last, at)) if age_at(now, at) < self.keep_for => (last, "partial", true),
                 _ => (State::Error, "partial", false),
             },
+            Exit::ForAgents => (State::Idle, "agents", false),
             _ => (State::Idle, "clear", false),
         };
-        if matches!(exit, Exit::NeedsYou | Exit::Ok) {
+        if matches!(exit, Exit::NeedsYou | Exit::ForAgents | Exit::Ok) {
             self.settled = Some((state, inbox.observed_at.0));
         }
         let mut summary = cli::summary(inbox);
@@ -254,6 +259,7 @@ impl Judge {
             (State::Blocked, 0) => "grove: something needs you".to_string(),
             (State::Blocked, n) => format!("grove: {n} need you"),
             (State::Error, _) => "grove: the inbox is partial".to_string(),
+            _ if agents > 0 => format!("grove: nothing needs you · {agents} for agents"),
             _ => "grove: nothing needs you".to_string(),
         };
         Verdict {
@@ -261,6 +267,7 @@ impl Judge {
             inbox: what,
             kept,
             needs_you,
+            agents,
             unread,
             title,
             summary,

@@ -12,6 +12,8 @@ sources:
   - "The dashboard writes the program status, and replaces the per-session watcher in practice (Daniel, 2026-12-10:
     one dashboard covers what the watchers showed, and has the actions)"
   - "grove watch's record and its rules (docs/reference/cli/watch.md, \"What it reports\")"
+  - "Who acts first (docs/concepts/tiers.md §7.4, D9, D11): the for agents, elsewhere and housekeeping lines; the
+    title's counts; agents-only is idle; Daniel accepted 2026-12-12"
 ---
 
 # grove (the dashboard)
@@ -22,21 +24,22 @@ left, the selected item in full on the right (what [`grove show`](show.md) print
 action it takes is one of them.
 
 ```text
-grove · testhost · 7 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
+grove · testhost · 4 need you · 2 for agents · 1 elsewhere · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
 ┌ inbox ───────────────────────────────────────────────────────────────┐┌ Open PR 67d974 ──────────────────────────────┐
 │release                                                               ││Open PR · homelab #25: docs(monarch): plan a  │
 │  Sign     plan 2026-12-01-tool-0.3.0: unsigned, expires 2099…    sign││read-only importer for the ledger and wire it │
 │runs                                                                  ││into the nightly job (yours, CI success)      │
 │  Review   beta              a1b2    in review, 2 commits (1 …    read││Pull request #25 is yours; CI is success. Open│
-│hosts                                                                 ││it to review.                                 │
-│  Switch                     mac     ~/.workstation activated…    host││                                              │
-│forge                                                                 ││  cd ~/src/homelab                            │
-│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a re…    read││  grove open . --pr 25                        │
-│  Open   ◆ knowledge-base-…  #112  • Add a lint for dangling …    read││                                              │
-│  Open   ! grove             #7    ✗ Review the column layout     read││read, runs here (testhost)                    │
-│  Open     beta              main  ✗ failed: build, test          read││ends when the fixture changes                 │
-│housekeeping                                                          ││                                              │
-│  + alpha  1 unpushed                                                 ││i: details (ids, revs, facts)                 │
+│forge                                                                 ││it to review.                                 │
+│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a re…    read││                                              │
+│  Open   ! grove             #7    ✗ Review the column layout     read││  cd ~/src/homelab                            │
+│for agents                                                            ││  grove open . --pr 25                        │
+│  + beta  1 red CI                                                    ││                                              │
+│  + knowledge-base-kit  1 pull request                                ││read, runs here (testhost)                    │
+│elsewhere                                                             ││ends when the fixture changes                 │
+│  + mac  1 switch                                                     ││                                              │
+│housekeeping                                                          ││i: details (ids, revs, facts)                 │
+│  + alpha  1 unpushed                                                 ││                                              │
 └──────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────┘
 history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
 ▸ homelab #25 · docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours, CI suc…
@@ -58,7 +61,7 @@ Each row is **columns** ([§16](../../concepts/inbox.md)), modeled on gh-dash, l
 A row about no repository and no reference (a landing plan) has its title start in the repository's column. The
 **status line** above the key bar is the selected row in full: `▸`, its repository and reference in the
 selection's style, then its title uncut by the columns, to the screen's edge (`▸ homelab #25 · docs(monarch): …
-(yours, CI success)`); on a housekeeping line, the repository, its summary and identity; the detail pane leads
+(yours, CI success)`); on a folded line, its repository (or host), its summary and identity; the detail pane leads
 with the same title and the plain sentence. [`grove inbox`](inbox.md) still prints the full verb and title: it
 cuts nothing.
 
@@ -87,18 +90,21 @@ you would do), and the command in bold: `cd DIR` on a line of its own, and a lon
 and the alternatives. `i` adds the details: kind, handle, id, what is signed with its SHA-256, `rev`, and the facts
 with their sources and ages (all of it is [`grove show`](show.md)).
 
-The list has the inbox's [two tiers](inbox.md#two-tiers): what needs you, item by item, then **housekeeping**, one
-line per repository (`+ alpha  1 unpushed`). Opening a line (`-`) lists its items under it, each one an item like
-any other; while a filter is typed every line with a match is open. With a line selected, the right pane lists its
-items.
+The list has the inbox's [four tiers](inbox.md#four-tiers): what needs you, item by item, then **for agents**, one
+line per repository (`+ beta  1 red CI`), **elsewhere**, one line per host (`+ mac  1 switch`), and
+**housekeeping**, one line per repository (`+ alpha  1 unpushed`). Opening a line (`-`) lists its items under it,
+each one an item like any other; while a filter is typed every line with a match is open. With a line selected, the
+right pane lists its items, and the status line says its repository or host and its summary. The title counts
+each tier's visible items (`4 need you · 2 for agents · 1 elsewhere · 1 housekeeping`), leaving out a folded tier
+with none.
 
 The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/snapshots/tui/).
 
 | key | does | the command it is |
 |---|---|---|
 | `j` `k`, arrows, `g` `G`, PgUp PgDn | move | |
-| →, space; ← | open a housekeeping line; close it (from the line or one of its items) | `grove inbox --housekeeping` |
-| Enter | on a housekeeping line, open or close it; on an item, run the item's steps: `read` and `local` at once; `push`, `sign`, `merge` and `host` open a dialog that repeats host, class, steps and what is signed, where only `y` runs | `grove do ITEM --rev REV` |
+| →, space; ← | open a line (for agents, elsewhere, housekeeping); close it (from the line or one of its items) | `grove inbox --tier TIER` |
+| Enter | on a line, open or close it; on an item, run the item's steps: `read` and `local` at once; `push`, `sign`, `merge` and `host` open a dialog that repeats host, class, steps and what is signed, where only `y` runs | `grove do ITEM --rev REV` |
 | `.` | the item's menu: Enter's action, then its alternatives from the commands of the tool that owns it (pot's `show`, `log`, `discard` for a run in review; `git log` of a branch's commits; `git status`; `tuteur status`). Enter or the entry's number chooses, and it runs as Enter would (by its class); Esc closes. No free-form command | `grove do ITEM --alt KEY` |
 | `i` | show or hide the details in the detail pane | `grove show ITEM` |
 | `m` | mark a pull request to land (`*` before its verb); Enter then lands every marked one after one `y`, one push each, in a dialog that repeats each push; Esc clears the marks | `grove do A B --alt land` |
@@ -119,12 +125,12 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
   cyan); the CI column: ✓ green, ✗ red, •
   yellow (pending), a dim · without CI; the whose mark in the accent and the reference dim; in the status line and
   the detail pane, `CI failure` red, `CI success` green, `CI pending` yellow; ✓ green and ✗ red in the history;
-  housekeeping lines, hidden items, ages and hints dim; the selected row reversed, as one solid bar (its CI mark, marker and class tag drop their colors there, which
+  the folded tiers' lines, hidden items, ages and hints dim; the selected row reversed, as one solid bar (its CI mark, marker and class tag drop their colors there, which
   reversed would otherwise show as colored blocks; a `[theme]` selection with a background keeps them). With `NO_COLOR` (any non-empty
   value) or `TERM=dumb` there is no color at all: the same text, with bold headings, dim hints and the selected
   row reversed and marked `▸`.
 - **The mouse:** in every layout and at every width, a click on a row selects it, and a double click is Enter (a confirm class still opens its dialog);
-  a click on a housekeeping line opens or closes it; the wheel moves the selection over the list and scrolls the
+  a click on a line (for agents, elsewhere, housekeeping) opens or closes it; the wheel moves the selection over the list and scrolls the
   text over the detail pane; a click on a key in the key bar (`⏎ run`, `. more`, `m mark`, `q quit`, …) is that
   key. A click never answers a dialog: while a dialog, a menu or a prompt is open the mouse does nothing, and only
   a typed `y` runs a confirm class (a click closes the help).
@@ -141,7 +147,8 @@ The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/sna
 - **Program status:** after each refresh the dashboard writes the inbox as the terminal's program status, one
   OSC 7501 record (Rex's Program Status Protocol, as [`grove watch`](watch.md#what-it-reports) writes it), with
   `id=grove-dashboard` and `app=grove`: `blocked` (`grove: 3 need you`) while an item of the needs-you tier is
-  visible, `idle` (`grove: nothing needs you`) when none is, hidden items not counted; `working` until the first
+  visible, `idle` (`grove: nothing needs you`, or `grove: nothing needs you · 2 for agents` when items for agents
+  are visible) when none is, hidden items not counted; `working` until the first
   refresh; `error` when a refresh failed (`grove: the inbox could not be read`), or when a source could not be read,
   nothing visible needs you, and the last complete read is 10 minutes old or more (`grove: the inbox is partial`;
   younger, its state is kept). The message is `grove inbox`'s summary line, and the sources it could not read. So a
@@ -160,7 +167,7 @@ is `grove inbox` there at a terminal too.
 
 ```console
 $ grove
-housekeeping (grove inbox --housekeeping lists it)
+housekeeping (grove inbox --tier housekeeping lists it)
   beta     1 unpushed · 1 dirty
   epsilon  1 unpushed
   gamma    1 unpushed · 1 behind

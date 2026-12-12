@@ -55,7 +55,8 @@ fn item(id: &str, kind: &'static str, group: &'static str, title: &str, next: Ve
         kind,
         verb: grove::inbox::words::verb(kind),
         group,
-        tier: grove::inbox::tier_of(kind),
+        // `Inbox::new` decides it again from the item as the test leaves it.
+        tier: grove::inbox::NEEDS_YOU,
         title: title.into(),
         sentence: grove::inbox::words::sentence(kind, title, &facts),
         repo: None,
@@ -204,7 +205,7 @@ fn items() -> Vec<Item> {
     dirty.repo = Some("git.example.org/daniel/gamma".into());
     dirty.repo_name = Some("gamma".into());
     let mut host = item(
-        "host:mac:/home/u/.workstation",
+        "host:mac:switch:.workstation",
         "host.step",
         "hosts",
         "mac: ~/.workstation activated 1a2b3c, HEAD 4d5e6f",
@@ -494,8 +495,9 @@ fn keys() {
     assert_eq!(app.current().unwrap().kind, "plan.sign");
     press(&mut app, KeyCode::Char('j'));
     assert_eq!(app.current().unwrap().kind, "run.review");
+    // Another host's item is folded into its host's line, under `elsewhere`.
     press(&mut app, KeyCode::Down);
-    assert_eq!(app.current().unwrap().kind, "host.step");
+    assert_eq!(app.current_row().unwrap().key(), "elsewhere:mac");
     press(&mut app, KeyCode::Char('k'));
     press(&mut app, KeyCode::Up);
     press(&mut app, KeyCode::Up);
@@ -1144,7 +1146,9 @@ fn cell<'a>(buffer: &'a ratatui::buffer::Buffer, on_row: &str, text: &str) -> &'
 #[test]
 fn roles_take_the_terminals_ansi_colors_by_default() {
     use ratatui::style::{Color, Modifier};
-    let buffer = draw(&app(), 140, 30);
+    let mut app = app();
+    open_all(&mut app);
+    let buffer = draw(&app, 140, 30);
     let title = cell(&buffer, "grove · testhost", "grove");
     assert_eq!(title.fg, Color::Cyan);
     assert!(title.modifier.contains(Modifier::BOLD));
@@ -1165,9 +1169,10 @@ fn roles_take_the_terminals_ansi_colors_by_default() {
     assert!(tag.modifier.contains(Modifier::REVERSED));
     assert_eq!(cell(&buffer, "Review  beta", "read│").fg, Color::Blue);
     assert_eq!(theme_default_manual(), Color::Cyan);
-    assert_eq!(cell(&buffer, "Switch        mac", "host│").fg, Color::Yellow);
+    assert_eq!(cell(&buffer, "│elsewhere ", "elsewhere").fg, Color::Cyan);
+    assert_eq!(cell(&buffer, "Switch", "host│").fg, Color::Yellow);
     // Housekeeping lines are dim.
-    assert!(cell(&buffer, "+ alpha", "alpha").modifier.contains(Modifier::DIM));
+    assert!(cell(&buffer, "- alpha", "alpha").modifier.contains(Modifier::DIM));
 
     assert_eq!(cell(&buffer, "history", "✓").fg, Color::Green);
     assert_eq!(cell(&buffer, "history", "✗ exit 1").fg, Color::Red);
@@ -1202,6 +1207,7 @@ fn ci_states_are_colored() {
         ctx,
         actions: Vec::new(),
     }));
+    open_all(&mut app);
     let buffer = draw(&app, 160, 20);
     // A one-character mark in its own column says CI even when the title is cut.
     assert_eq!(cell(&buffer, "failed: build", "✗ failed").fg, Color::Red);
@@ -1254,6 +1260,7 @@ fn pull_requests_carry_a_ci_mark() {
         ctx,
         actions: Vec::new(),
     }));
+    open_all(&mut app);
     let buffer = draw(&app, 160, 20);
     assert_eq!(cell(&buffer, "#2  ", "✗ an agent").fg, Color::Red);
     assert_eq!(cell(&buffer, "#3  ", "• an agent").fg, Color::Yellow);
@@ -1549,11 +1556,11 @@ fn theme_default_manual() -> ratatui::style::Color {
             &ctx,
             vec![
                 item(
-                    "release:x",
-                    "release.unreleased",
+                    "plan:x",
+                    "plan.land",
                     "release",
-                    "x: 1 unreleased commit since v1.0.0",
-                    vec![Step::manual("prepare x 1.0.1")],
+                    "plan x: expired, not landed",
+                    vec![Step::manual("ask the lead for a new plan")],
                 ),
                 manual,
             ],
@@ -1596,6 +1603,7 @@ fn forge_pull(repo: &str, number: u64, title: &str, who: &str, ci: &str) -> Item
         )],
     );
     pr.repo = Some(format!("git.example.org/daniel/{repo}"));
+    pr.repo_name = Some(repo.to_string());
     pr
 }
 
@@ -1641,6 +1649,7 @@ fn columns_app() -> App {
         )],
     );
     red.repo = Some("git.example.org/daniel/beta".into());
+    red.repo_name = Some("beta".into());
     items.push(red);
     let mut ctx = ctx();
     ctx.now = now() - Duration::from_secs(3);
@@ -1651,7 +1660,19 @@ fn columns_app() -> App {
         inbox,
         actions: actions(),
     }));
+    open_all(&mut app);
     app
+}
+
+/// Open every folded line (for agents, elsewhere, housekeeping), so that every item has a row.
+fn open_all(app: &mut App) {
+    let keys: Vec<String> = app
+        .rows()
+        .iter()
+        .filter(|r| matches!(r, grove::tui::app::Row::Group { .. }))
+        .map(grove::tui::app::Row::key)
+        .collect();
+    app.expanded.extend(keys);
 }
 
 /// Select the item whose title contains `text`.
@@ -1722,19 +1743,24 @@ fn rows_are_columns_at_170_120_and_80() {
             .unwrap()
             .to_string()
     };
+    // The rows of the open lines are indented, so they set the widths at which each column goes.
     assert_eq!(
-        rows(70),
-        "│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a …    read│"
+        rows(72),
+        "│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a re…    read│"
     );
     assert_eq!(
         rows(66),
         "│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a read…│"
     );
     assert_eq!(
-        rows(58),
-        "│▸ Open    homelab           #25   ✓ docs(monarch): plan…│"
+        rows(62),
+        "│▸ Open    homelab           #25   ✓ docs(monarch): plan a r…│"
     );
-    assert_eq!(rows(54), "│▸ Open    homelab           ✓ docs(monarch): plan a…│");
+    assert_eq!(
+        rows(58),
+        "│▸ Open    homelab           ✓ docs(monarch): plan a rea…│"
+    );
+    assert_eq!(rows(54), "│▸ Open    homelab   ✓ docs(monarch): plan a read-on…│");
     assert_eq!(rows(50), "│▸ Open    homelab   ✓ docs(monarch): plan a rea…│");
 }
 
@@ -1767,7 +1793,7 @@ fn the_status_line_has_the_full_title() {
     app.jump(false);
     assert!(render(&app, 140, 30).contains("\n▸ plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01\n"));
     // On a housekeeping line: its repository, summary and identity.
-    app.jump(true);
+    app.select("housekeeping:git.example.org/daniel/alpha");
     let screen = render(&app, 140, 30);
     assert_eq!(
         screen.lines().nth(28).unwrap(),
@@ -1793,8 +1819,8 @@ fn elsewhere_only_when_the_reference_does_not_name_the_host() {
         ctx: ctx(),
         actions: Vec::new(),
     }));
-    app.expanded
-        .insert("housekeeping:git.example.org/daniel/alpha".into());
+    // Another host's item is listed under its host's line, under `elsewhere`.
+    app.expanded.insert("elsewhere:mac".into());
     let screen = render(&app, 170, 30);
     let push = screen.lines().find(|l| l.contains("Push")).unwrap();
     assert!(push.contains("elsewhere"), "{push}");
@@ -1856,12 +1882,14 @@ fn clicks_find_their_rows_in_every_layout() {
     for width in [200, 120, 100, 80] {
         for split in [Split::Balanced, Split::Wide] {
             let mut app = columns_app();
+            // Every line closed, so that the list fits.
+            app.expanded.clear();
             app.split = split;
             let screen = ratatui::layout::Rect { width, ..AREA };
             for (text, title) in [
-                ("knowledge", "knowledge-base-kit #112"),
+                ("docs(monarch)", "homelab #25"),
                 ("Review the", "grove #7"),
-                ("+ alpha", ""),
+                ("alpha  1 unpushed", ""),
                 ("beta  ", "beta: pot run"),
             ] {
                 let at = find(&draw(&app, width, AREA.height), text, text.trim());
@@ -2016,8 +2044,9 @@ fn the_status_follows_the_inbox() {
             actions: Vec::new(),
         })
     };
-    let needing = items()
-        .into_iter()
+    let needing = Inbox::new(&ctx(), items(), sources(), None)
+        .items
+        .iter()
         .filter(|i| i.tier == "needs_you" && i.hidden.is_none())
         .count();
     assert!(needing > 1, "the fixture has needs-you items");
@@ -2039,6 +2068,21 @@ fn the_status_follows_the_inbox() {
     assert_eq!(
         (state, title.as_str()),
         (Status::Idle, "grove: nothing needs you")
+    );
+
+    // Only an agent's work (a red CI here): idle, with its count in the title (tiers note §7.3).
+    let mut agents_only = all_hidden.clone();
+    agents_only.push(item(
+        "ci:git.example.org/daniel/beta@main",
+        "forge.ci",
+        "forge",
+        "beta main: CI failure (build)",
+        Vec::new(),
+    ));
+    let (state, title, _) = status_of(&mut judge, &snap(agents_only, sources(), now()), now());
+    assert_eq!(
+        (state, title.as_str()),
+        (Status::Idle, "grove: nothing needs you · 1 for agents")
     );
 
     let mut partial = sources();

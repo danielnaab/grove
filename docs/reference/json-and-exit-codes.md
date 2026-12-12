@@ -8,6 +8,7 @@ sources:
   - "Daniel's steps through grove, §3 Asks (docs/concepts/reserved-steps.md, grove #45), Decisions 8-11 (Daniel, 2026-12-09)"
   - "Who acts first (docs/concepts/tiers.md) §5 and §8, accepted by Daniel 2026-12-12"
   - "Who acts first (docs/concepts/tiers.md, v0.12) §4 and §8: the settled fact, accepted by Daniel 2026-12-12"
+  - "Who acts first (docs/concepts/tiers.md §7.1, §8; D1, D2, D12, D13): exit 11 and the tiers' additions; Daniel accepted 2026-12-12"
 ---
 
 # JSON output and exit codes
@@ -19,7 +20,8 @@ sources:
 | 0 | ok. Facts from an absent tool (not on `PATH`) are `unknown`, and that alone is still 0; so are forge facts when a forge's credential command is not installed, or inside a pot run |
 | 1 | error: nothing useful was produced. This includes usage errors, and `grove do` when nothing ran (an unknown or ended item, inside a pot run) or a step failed |
 | 3 | partial: the output is valid, but some sources were unreadable (a pot runner's status file missing or more than an hour old included: `sources.runner`), some remotes failed, or a forge refused, failed, timed out or rate-limited grove (`grove forge`, `grove inbox`, `grove watch --once`); `grove do` with several items, when some ran and some failed |
-| 10 | needs you: a person has to decide. `grove inbox` (and `grove watch --once`) when an item that needs you is visible (housekeeping alone is 0; 3 wins over it); `grove do` without a terminal, declined, for another host, manual, changing a production repository, or with a stale `--rev`; `grove forge ADDRESS --pr N --expect-head SHA` or `--expect-merged SHA` when the pull request is not as expected (it exits 1 when the forge cannot be read) |
+| 10 | needs you: a person has to decide. `grove inbox` (and `grove watch --once`) when an item that needs you is visible (housekeeping or another host's items alone are 0; 3 wins over it); `grove do` without a terminal, declined, for another host, manual, changing a production repository, or with a stale `--rev`; `grove forge ADDRESS --pr N --expect-head SHA` or `--expect-merged SHA` when the pull request is not as expected (it exits 1 when the forge cannot be read) |
+| 11 | for agents: no person has to decide, and an agent has work. `grove inbox` (and `grove watch --once`) when no item that needs you is visible and an item of the `agents` tier is. Precedence: 3, then 10, then 11, then 0. `grove do` never exits 11 |
 
 grove never exits 125, which belongs to pot (design record, "For agents"). A step `grove do` runs that exits 125 makes `grove do` exit 1.
 
@@ -77,6 +79,13 @@ paths from the worktree's top, including a submodule git could not read; `unpubl
 `modules/` that would lose a commit or could not be read, clean or not, and paths from the admin dir, such as
 `modules/partial`, that are no git dir grove can read), and `force`, whether its step is `git
 worktree remove --force`.
+
+**Tiers** ([who acts first](../concepts/tiers.md) §8, added fields): an item's `tier` is `needs_you`, `agents`,
+`elsewhere` or `housekeeping`. `grove inbox --json` has, beside `housekeeping`, `agents` (one line per repository:
+`repo`, `name`, `summary`, `counts` by kind, `items`) and `elsewhere` (one line per host: `host`, `name`,
+`summary`, `counts`, `items`); `summary.agents` counts the agents tier, and `summary.elsewhere` is the elsewhere
+tier's count. `grove watch --json`'s lines have `agents` and `elsewhere` counts, and `inbox` may be `agents` (nothing
+needs you, and an item for agents is visible).
 
 An **ask** (`grove ask add`, [`cli/ask.md`](cli/ask.md)) is an item of kind `ask`, group `asks`, id
 `ask:HOST:DATE-SLUG`, whose `facts.ask` holds the agent's words (`title`, `why`, `requested_by`), what grove observed

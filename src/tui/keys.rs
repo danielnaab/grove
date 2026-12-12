@@ -4,11 +4,11 @@
 //! | key | does |
 //! |---|---|
 //! | `j` `k`, arrows, `g` `G`, PgUp PgDn | move |
-//! | Enter | run: `read`/`local` at once; a confirm class opens a dialog where only `y` runs; on a housekeeping line, open or close it |
+//! | Enter | run: `read`/`local` at once; a confirm class opens a dialog where only `y` runs; on a folded line (for agents, elsewhere, housekeeping), open or close it |
 //! | `.` | the item's menu: Enter's action and its alternatives (`grove do ITEM --alt KEY`); Enter or 1-9 chooses |
 //! | `i` | the details in the detail pane: ids, revs, digests and facts |
 //! | `m` | mark a pull request to land or merge; Enter with marks runs them all after one `y` (one push or merge each) |
-//! | space, → / ← | open / close a repository's housekeeping line |
+//! | space, → / ← | open / close a folded line: a repository's for agents or housekeeping, a host's elsewhere |
 //! | `c` | copy the steps as a shell line (OSC 52); the only action on another host's or a manual item |
 //! | `s`, `S` | snooze 1d; snooze for a duration you type |
 //! | `d`, `u` | dismiss; unhide |
@@ -237,13 +237,18 @@ fn list(app: &mut App, key: KeyEvent) -> Option<Intent> {
     None
 }
 
-/// Whether a housekeeping line is selected; if so, say what it takes (item keys act on items).
+/// Whether a folded tier's line is selected; if so, say what it takes (item keys act on items).
 fn on_line(app: &mut App) -> bool {
-    let name = match app.current_row() {
-        Some(Row::Group { line, .. }) => line.name,
+    let (name, tier) = match app.current_row() {
+        Some(Row::Group { line, tier, .. }) => (line.name, tier),
         _ => return false,
     };
-    app.message = Some(format!("{name}: a repository's housekeeping (⏎ or → opens it)"));
+    let what = match tier {
+        crate::inbox::AGENTS => "a repository's items for agents",
+        crate::inbox::ELSEWHERE => "a host's items, shown here and run there",
+        _ => "a repository's housekeeping",
+    };
+    app.message = Some(format!("{name}: {what} (⏎ or → opens it)"));
     true
 }
 

@@ -2,10 +2,14 @@
 //! caller passes `now`), so a test can draw it into ratatui's `TestBackend` and compare the text.
 //!
 //! ```text
-//! grove · HOST · N need you · M housekeeping (H hidden) · read 3s ago · forge 4m ago
+//! grove · HOST · N need you · A for agents · E elsewhere · M housekeeping (H hidden) · read 3s ago · forge 4m ago
 //! ┌ inbox ─────────────────────────────────────┐┌ VERB SHORT ───────────────┐
 //! │ GROUP                                      ││ what `grove show` prints  │
 //! │ ▸ Word  ● repo  #ref  ✓ title …     class  ││                           │
+//! │ for agents                                 ││                           │
+//! │ + repo  1 red CI · 1 pull request          ││                           │
+//! │ elsewhere                                  ││                           │
+//! │ + host  1 switch · 3 doctor                ││                           │
 //! │ housekeeping                               ││                           │
 //! │ + repo  2 behind · 1 dirty                 ││                           │
 //! └────────────────────────────────────────────┘└───────────────────────────┘
@@ -35,7 +39,7 @@ use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 use super::app::{App, Mode, Row, Split};
 use crate::context::Context;
 use crate::inbox::row::{self as cells, Cells, Who};
-use crate::inbox::{self, HOUSEKEEPING, Housekeeping, Item, NEEDS_YOU, State};
+use crate::inbox::{self, AGENTS, ELSEWHERE, HOUSEKEEPING, Item, Line as TierLine, NEEDS_YOU, State};
 use crate::log::Action;
 use crate::step::Class;
 use crate::theme::{self, Paint, Theme};
@@ -52,7 +56,8 @@ const HELP: &[&str] = &[
     "i             details: ids, revs, digests and facts (grove show)",
     "m             mark a pull request to land or merge; ⏎ runs the marked ones",
     "              after one y, one push or merge each (grove do A B)",
-    "→ ← space     open / close a repository's housekeeping line (⏎ too)",
+    "→ ← space     open / close a folded line: for agents, elsewhere or",
+    "              housekeeping (⏎ too)",
     "c             copy the steps as a shell line (OSC 52); the only action",
     "              on another host's or a manual item",
     "s / S         snooze 1d / for a duration you type (Nh, Nd, Nw)",
@@ -270,7 +275,8 @@ pub fn draw(frame: &mut Frame, app: &App, now: SystemTime) {
     }
 }
 
-/// `grove · HOST · 9 need you · 40 housekeeping (3 hidden) · read 3s ago · forge 4m ago`, and what narrows the
+/// `grove · HOST · 9 need you · 3 for agents · 4 elsewhere · 40 housekeeping (3 hidden) · read 3s ago · forge 4m
+/// ago` (a folded tier with nothing is left out), and what narrows the
 /// list: the name in the accent, the ages dim, the rest bold.
 fn title_line(app: &App, look: &Look, now: SystemTime) -> Line<'static> {
     let mut spans = vec![
@@ -290,29 +296,35 @@ fn title_parts(app: &App, now: SystemTime) -> Vec<(String, bool)> {
     let mut parts: Vec<(String, bool)> = Vec::new();
     if let Some(snapshot) = &app.snapshot {
         let inbox = &snapshot.inbox;
-        let shown = |i: &&Item| i.hidden.is_none() && i.folded_into.is_none();
-        let needs = inbox
-            .items
-            .iter()
-            .filter(|i| i.tier == NEEDS_YOU)
-            .filter(shown)
-            .count();
-        let chores = inbox
-            .items
-            .iter()
-            .filter(|i| i.tier == HOUSEKEEPING)
-            .filter(shown)
-            .count();
-        parts.push((
-            format!("{needs} {} you", if needs == 1 { "needs" } else { "need" }),
-            false,
-        ));
-        let mut items = format!("{chores} housekeeping");
-        let hidden = inbox.hidden.total();
-        if hidden > 0 {
-            let _ = write!(items, " ({hidden} hidden)");
+        let shown = |tier: &str| {
+            inbox
+                .items
+                .iter()
+                .filter(|i| i.tier == tier && i.hidden.is_none() && i.folded_into.is_none())
+                .count()
+        };
+        let needs = shown(NEEDS_YOU);
+        let mut counts = vec![format!(
+            "{needs} {} you",
+            if needs == 1 { "needs" } else { "need" }
+        )];
+        for (tier, words) in [
+            (AGENTS, "for agents"),
+            (ELSEWHERE, "elsewhere"),
+            (HOUSEKEEPING, "housekeeping"),
+        ] {
+            let n = shown(tier);
+            if n > 0 {
+                counts.push(format!("{n} {words}"));
+            }
         }
-        parts.push((items, false));
+        let hidden = inbox.hidden.total();
+        if hidden > 0
+            && let Some(last) = counts.last_mut()
+        {
+            let _ = write!(last, " ({hidden} hidden)");
+        }
+        parts.extend(counts.into_iter().map(|c| (c, false)));
     }
     parts.push((app.read_age(now), true));
     if let Some(forge) = forge_age(app, now) {
@@ -392,7 +404,8 @@ impl List {
     }
 }
 
-/// The inbox's rows (group headings, items, housekeeping lines, the sources that could not be read), the row key
+/// The inbox's rows (group headings, items, the folded tiers' headings and lines, the sources that could not be
+/// read), the row key
 /// of each line, and the selected line.
 fn list_lines(
     app: &App,
@@ -422,7 +435,8 @@ fn list_lines(
     for row in &rows {
         let heading = match row {
             Row::Item { item, under: None } => item.group,
-            _ => HOUSEKEEPING,
+            Row::Item { item, .. } => inbox::tier::heading(item.tier).unwrap_or(HOUSEKEEPING),
+            Row::Group { tier, .. } => inbox::tier::heading(tier).unwrap_or(HOUSEKEEPING),
         };
         if group != Some(heading) {
             lines.push(Line::styled(heading.to_string(), look.accent));
@@ -701,7 +715,7 @@ fn ci_style(look: &Look, mark: inbox::CiMark) -> Style {
 
 /// The line above the key bar, the selected row in full: `▸ homelab #25 · docs(monarch): … (yours, CI success)`,
 /// its repository and reference in the selection's style, then the title uncut by the list's columns (cut only by
-/// the screen's edge); a housekeeping line's repository, summary and identity.
+/// the screen's edge); a folded tier's line's repository (or host), summary and identity.
 fn status_line(app: &App, look: &Look, width: u16) -> Line<'static> {
     let width = usize::from(width);
     let (head, rest, highlighted) = match (app.current_row(), app.ctx()) {
@@ -726,7 +740,7 @@ fn status_line(app: &App, look: &Look, width: u16) -> Line<'static> {
         }
         (Some(Row::Group { line, .. }), Some(ctx)) => {
             let mut rest = format!(" · {}", line.summary);
-            if let Some(repo) = &line.repo {
+            if let Some(repo) = line.repo() {
                 let _ = write!(rest, "  ({})", inbox::tilde_text(ctx, repo));
             }
             (format!("▸ {}", inbox::tilde_text(ctx, &line.name)), rest, false)
@@ -775,7 +789,7 @@ fn highlight(text: &str, marks: &[(&str, Style)]) -> Vec<Span<'static>> {
 }
 
 /// `▸ + assistant  14 old worktrees · 3 pins behind · 1 unpushed` (`-` when open), fitted to `width`.
-fn group_row(ctx: &Context, line: &Housekeeping, open: bool, chosen: bool, width: usize) -> String {
+fn group_row(ctx: &Context, line: &TierLine, open: bool, chosen: bool, width: usize) -> String {
     let marker = if chosen { "▸" } else { " " };
     let sign = if open { "-" } else { "+" };
     let left = format!(
@@ -825,11 +839,19 @@ fn detail_lines(app: &App, look: &Look, area: Rect) -> (String, Vec<Line<'static
         ),
         (
             Some(Row::Group {
-                line, items, open, ..
+                tier,
+                line,
+                items,
+                open,
+                ..
             }),
             Some(ctx),
         ) => (
-            format!(" housekeeping {} ", line.name),
+            format!(
+                " {} {} ",
+                inbox::tier::heading(tier).unwrap_or(HOUSEKEEPING),
+                line.name
+            ),
             plain(&group_detail(ctx, &line, &items, open)),
         ),
         _ => (" detail ".to_string(), Vec::new()),
@@ -988,10 +1010,10 @@ fn wrap_command(text: &str, width: usize) -> Vec<String> {
     lines
 }
 
-/// A housekeeping line in full: the repository, then its items as `grove inbox --housekeeping` lists them.
-fn group_detail(ctx: &Context, line: &Housekeeping, items: &[&Item], open: bool) -> String {
+/// A folded tier's line in full: the repository (or host), then its items as `grove inbox --tier TIER` lists them.
+fn group_detail(ctx: &Context, line: &TierLine, items: &[&Item], open: bool) -> String {
     let mut out = format!("{}  {}\n", inbox::tilde_text(ctx, &line.name), line.summary);
-    if let Some(repo) = &line.repo {
+    if let Some(repo) = line.repo() {
         let _ = writeln!(out, "  repo  {}", inbox::tilde_text(ctx, repo));
     }
     out.push('\n');

@@ -1,11 +1,11 @@
-grove · testhost · 3 need you · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago · showing hidden
+grove · testhost · 2 need you · 1 elsewhere · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago · showing hidden
 ┌ inbox ───────────────────────────────────────────────────────────────────────────┐┌ housekeeping gamma ──────────────────────────────────┐
 │release                                                                           ││gamma  1 dirty                                        │
 │  Sign    plan 2026-12-01-tool-0.3.0: unsigned, expires 2099-01-01            sign││  repo  git.example.org/daniel/gamma                  │
 │runs                                                                              ││                                                      │
 │  Review  beta   a1b2  in review, 2 commits (1 unsigned)                      read││  fb4c19  See changes  gamma: 3 files changed  none   │
-│hosts                                                                             ││                                                      │
-│  Switch         mac   ~/.workstation activated 1a2b3c, HEAD 4d5e6f           host││← closes it; its items are listed under it            │
+│elsewhere                                                                         ││                                                      │
+│  + mac  1 switch                                                                 ││← closes it; its items are listed under it            │
 │housekeeping                                                                      ││                                                      │
 │  + alpha  1 unpushed                                                             ││                                                      │
 │▸ - gamma  1 dirty                                                                ││                                                      │

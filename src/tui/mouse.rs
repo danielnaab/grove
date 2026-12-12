@@ -4,7 +4,7 @@
 //! | event | does |
 //! |---|---|
 //! | click on an item's row | select it; a second click on it soon after (a double click) is Enter |
-//! | click on a housekeeping line | select it and open or close it (Enter, space, → and ←) |
+//! | click on a folded line (for agents, elsewhere, housekeeping) | select it and open or close it (Enter, space, → and ←) |
 //! | click on a key in the key bar | that key: `⏎ run` is Enter, `i details` is `i`, `q quit` is `q` |
 //! | wheel over the list | move the selection |
 //! | wheel over the detail pane | scroll its text |

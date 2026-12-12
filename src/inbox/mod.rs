@@ -29,6 +29,7 @@ pub mod row;
 mod runner;
 mod runs;
 pub mod saved;
+pub mod tier;
 pub mod words;
 
 use std::collections::BTreeMap;
@@ -49,11 +50,7 @@ use crate::step::{self, Class, Step};
 /// Groups, in the order the inbox shows them.
 pub const GROUPS: [&str; 6] = ["release", "runs", "repos", "hosts", "forge", "asks"];
 
-/// The tier of items a person decides on: signs, merges, grants, reviews, red CI, plans, hosts, releases.
-pub const NEEDS_YOU: &str = "needs_you";
-/// The tier of chores that can wait: checkouts behind, dirty or unpushed, pins behind, old worktrees. Shown as one
-/// line per repository.
-pub const HOUSEKEEPING: &str = "housekeeping";
+pub use tier::{AGENTS, ELSEWHERE, HOUSEKEEPING, NEEDS_YOU, WAITING_ON};
 
 /// A pull request's or a branch's CI, as one character before the title (`docs/concepts/inbox.md` §15), so it shows
 /// even when the title is cut.
@@ -108,18 +105,6 @@ pub fn list_title(ctx: &Context, item: &Item) -> String {
     }
 }
 
-/// How a verb starts when the next step is someone else's (`Waiting on PR`): such an item is housekeeping.
-pub const WAITING_ON: &str = "Waiting on";
-
-/// An item kind's tier (`docs/concepts/inbox.md` §12).
-pub fn tier_of(kind: &str) -> &'static str {
-    if kind.starts_with("git.") || kind == "pin.behind" {
-        HOUSEKEEPING
-    } else {
-        NEEDS_YOU
-    }
-}
-
 /// `Deserialize` reads an item back from grove's saved inbox (`saved`); the `&'static str`s are interned there.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Item {
@@ -133,7 +118,7 @@ pub struct Item {
     pub verb: saved::Word,
     #[serde(deserialize_with = "saved::interned")]
     pub group: saved::Word,
-    /// `needs_you` or `housekeeping`.
+    /// Who acts first (`tier::of`): `needs_you`, `agents`, `elsewhere` or `housekeeping`.
     #[serde(deserialize_with = "saved::interned")]
     pub tier: saved::Word,
     pub title: String,
@@ -477,21 +462,25 @@ pub struct Summary {
     pub items: usize,
     /// Items with steps that may run on this host.
     pub runs_here: usize,
-    /// Items for another host.
+    /// Items for another host: the `elsewhere` tier.
     pub elsewhere: usize,
     /// Items in the `needs_you` tier.
     pub needs_you: usize,
+    /// Items in the `agents` tier.
+    pub agents: usize,
     /// Items in the `housekeeping` tier, not counting those folded into a cleanup item.
     pub housekeeping: usize,
 }
 
 impl Summary {
-    fn of(host: &str, items: &[Item]) -> Summary {
+    fn of(items: &[Item]) -> Summary {
+        let count = |tier: &str| items.iter().filter(|i| i.tier == tier).count();
         Summary {
             items: items.len(),
             runs_here: items.iter().filter(|i| i.runs_here && !i.next.is_empty()).count(),
-            elsewhere: items.iter().filter(|i| i.where_ != host).count(),
-            needs_you: items.iter().filter(|i| i.tier == NEEDS_YOU).count(),
+            elsewhere: count(ELSEWHERE),
+            needs_you: count(NEEDS_YOU),
+            agents: count(AGENTS),
             housekeeping: items
                 .iter()
                 .filter(|i| i.tier == HOUSEKEEPING && i.folded_into.is_none())
@@ -500,11 +489,15 @@ impl Summary {
     }
 }
 
-/// One repository's housekeeping, as one line: `assistant · 14 old worktrees · 3 pins behind · 1 unpushed`.
+/// One line of a folded tier: a repository's items for agents or its housekeeping
+/// (`assistant · 14 old worktrees · 3 pins behind · 1 unpushed`), or another host's items
+/// (`flexion-mac-L4C4WDQCLK · 1 switch · 3 doctor`).
 #[derive(Debug, Clone, Serialize)]
-pub struct Housekeeping {
-    /// The repository's identity, as items' `repo`.
-    pub repo: Option<String>,
+pub struct Line {
+    /// What the line is keyed by: a repository (`repo`, as items' `repo`), or a host (`host`, for `elsewhere`).
+    #[serde(flatten)]
+    pub key: LineKey,
+    /// The repository's name, or the host.
     pub name: String,
     /// `14 old worktrees · 1 unpushed · 1 dirty · 2 behind · 3 pins behind`.
     pub summary: String,
@@ -514,59 +507,71 @@ pub struct Housekeeping {
     pub items: Vec<String>,
 }
 
-/// The housekeeping items among `items`, one entry per repository, by name, each with its items.
-pub fn housekeeping<'a>(items: impl IntoIterator<Item = &'a Item>) -> Vec<(Housekeeping, Vec<&'a Item>)> {
-    let mut by_repo: BTreeMap<(String, Option<String>), Vec<&Item>> = BTreeMap::new();
+/// What a tier's line is keyed by.
+#[derive(Debug, Clone, Serialize)]
+#[serde(untagged)]
+pub enum LineKey {
+    Repo { repo: Option<String> },
+    Host { host: String },
+}
+
+impl Line {
+    /// The repository's identity, for a repository's line.
+    pub fn repo(&self) -> Option<&str> {
+        match &self.key {
+            LineKey::Repo { repo } => repo.as_deref(),
+            LineKey::Host { .. } => None,
+        }
+    }
+
+    /// What tells two lines of a tier apart: the repository's identity (or name), or the host.
+    pub fn key(&self) -> &str {
+        match &self.key {
+            LineKey::Repo { repo } => repo.as_deref().unwrap_or(self.name.as_str()),
+            LineKey::Host { host } => host,
+        }
+    }
+}
+
+/// The items of a folded tier (`agents`, `elsewhere`, `housekeeping`) among `items`, one line per repository (per
+/// host for `elsewhere`), by name, each with its items. Items folded into a cleanup item are left out.
+pub fn lines<'a>(tier: &str, items: impl IntoIterator<Item = &'a Item>) -> Vec<(Line, Vec<&'a Item>)> {
+    let mut by_key: BTreeMap<(String, Option<String>), Vec<&Item>> = BTreeMap::new();
     for item in items {
-        if item.tier != HOUSEKEEPING || item.folded_into.is_some() {
+        if item.tier != tier || item.folded_into.is_some() {
             continue;
         }
-        let name = item
-            .repo_name
-            .clone()
-            .or_else(|| item.repo.clone())
-            .unwrap_or_else(|| "(no repository)".into());
-        by_repo.entry((name, item.repo.clone())).or_default().push(item);
+        let key = if tier == ELSEWHERE {
+            (item.where_.clone(), None)
+        } else {
+            let name = item
+                .repo_name
+                .clone()
+                .or_else(|| item.repo.clone())
+                .unwrap_or_else(|| "(no repository)".into());
+            (name, item.repo.clone())
+        };
+        by_key.entry(key).or_default().push(item);
     }
-    by_repo
+    by_key
         .into_iter()
         .map(|((name, repo), items)| {
             let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
-            let mut worktrees = 0;
             for item in &items {
                 *counts.entry(item.kind).or_default() += 1;
-                if item.kind == "git.worktrees" {
-                    worktrees += item
-                        .facts
-                        .get("worktrees")
-                        .and_then(|f| f.value.as_ref().ok())
-                        .and_then(Value::as_array)
-                        .map_or(0, Vec::len);
-                }
             }
-            let n = |kind: &str| counts.get(kind).copied().unwrap_or(0);
-            let waiting = items.iter().filter(|i| i.verb.starts_with(WAITING_ON)).count();
-            let parts: Vec<String> = [
-                (worktrees, output::plural(worktrees, "old worktree")),
-                (waiting, format!("{waiting} waiting")),
-                (n("git.unpushed"), format!("{} unpushed", n("git.unpushed"))),
-                (n("git.dirty"), format!("{} dirty", n("git.dirty"))),
-                (n("git.behind"), format!("{} behind", n("git.behind"))),
-                (
-                    n("pin.behind"),
-                    if n("pin.behind") == 1 {
-                        "1 pin behind".to_string()
-                    } else {
-                        format!("{} pins behind", n("pin.behind"))
-                    },
-                ),
-            ]
-            .into_iter()
-            .filter(|(count, _)| *count > 0)
-            .map(|(_, text)| text)
-            .collect();
-            let line = Housekeeping {
-                repo,
+            let parts = match tier {
+                ELSEWHERE => elsewhere_parts(&items),
+                AGENTS => agents_parts(&counts),
+                _ => housekeeping_parts(&items, &counts),
+            };
+            let key = if tier == ELSEWHERE {
+                LineKey::Host { host: name.clone() }
+            } else {
+                LineKey::Repo { repo }
+            };
+            let line = Line {
+                key,
                 name,
                 summary: parts.join(" · "),
                 counts,
@@ -575,6 +580,80 @@ pub fn housekeeping<'a>(items: impl IntoIterator<Item = &'a Item>) -> Vec<(House
             (line, items)
         })
         .collect()
+}
+
+/// The parts with a count above 0.
+fn nonzero(parts: impl IntoIterator<Item = (usize, String)>) -> Vec<String> {
+    parts
+        .into_iter()
+        .filter(|(count, _)| *count > 0)
+        .map(|(_, text)| text)
+        .collect()
+}
+
+/// `14 old worktrees · 1 waiting · 1 unpushed · 1 dirty · 2 behind · 3 pins behind`.
+fn housekeeping_parts(items: &[&Item], counts: &BTreeMap<&'static str, usize>) -> Vec<String> {
+    let n = |kind: &str| counts.get(kind).copied().unwrap_or(0);
+    let worktrees: usize = items
+        .iter()
+        .filter(|i| i.kind == "git.worktrees")
+        .map(|i| {
+            i.facts
+                .get("worktrees")
+                .and_then(|f| f.value.as_ref().ok())
+                .and_then(Value::as_array)
+                .map_or(0, Vec::len)
+        })
+        .sum();
+    let waiting = items.iter().filter(|i| i.verb.starts_with(WAITING_ON)).count();
+    nonzero([
+        (worktrees, output::plural(worktrees, "old worktree")),
+        (waiting, format!("{waiting} waiting")),
+        (n("git.unpushed"), format!("{} unpushed", n("git.unpushed"))),
+        (n("git.dirty"), format!("{} dirty", n("git.dirty"))),
+        (n("git.behind"), format!("{} behind", n("git.behind"))),
+        (
+            n("pin.behind"),
+            if n("pin.behind") == 1 {
+                "1 pin behind".to_string()
+            } else {
+                format!("{} pins behind", n("pin.behind"))
+            },
+        ),
+    ])
+}
+
+/// `1 release · 1 red CI · 2 pull requests` (tiers note §7.2).
+fn agents_parts(counts: &BTreeMap<&'static str, usize>) -> Vec<String> {
+    let n = |kind: &str| counts.get(kind).copied().unwrap_or(0);
+    nonzero([
+        (
+            n("release.unreleased"),
+            format!("{} release", n("release.unreleased")),
+        ),
+        (n("forge.ci"), format!("{} red CI", n("forge.ci"))),
+        (n("forge.pr"), output::plural(n("forge.pr"), "pull request")),
+    ])
+}
+
+/// `1 switch · 3 doctor` (tiers note §3): the `host.step` steps by the id's `STEP` (`host:HOST:STEP:REPO`), then
+/// reports, doctor rows and runners' grants.
+fn elsewhere_parts(items: &[&Item]) -> Vec<String> {
+    let step = |name: &str| {
+        items
+            .iter()
+            .filter(|i| i.kind == "host.step" && i.id.split(':').nth(2) == Some(name))
+            .count()
+    };
+    let n = |kind: &str| items.iter().filter(|i| i.kind == kind).count();
+    nonzero([
+        (step("switch"), format!("{} switch", step("switch"))),
+        (step("pull"), format!("{} pull", step("pull"))),
+        (step("bump"), format!("{} bump", step("bump"))),
+        (n("host.report"), format!("{} report", n("host.report"))),
+        (n("pot.doctor"), format!("{} doctor", n("pot.doctor"))),
+        (n("runner.stopped"), format!("{} grant", n("runner.stopped"))),
+    ])
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -687,9 +766,15 @@ pub struct Inbox {
     pub hidden: HiddenCount,
     #[serde(skip_deserializing)]
     pub summary: Summary,
-    /// The housekeeping tier, one entry per repository.
+    /// The housekeeping tier, one line per repository.
     #[serde(skip_deserializing)]
-    pub housekeeping: Vec<Housekeeping>,
+    pub housekeeping: Vec<Line>,
+    /// The agents tier, one line per repository.
+    #[serde(skip_deserializing)]
+    pub agents: Vec<Line>,
+    /// The elsewhere tier, one line per host.
+    #[serde(skip_deserializing)]
+    pub elsewhere: Vec<Line>,
     pub sources: Sources,
     /// When the forges' facts were last refreshed (the oldest of them), for the dashboard's title.
     #[serde(skip)]
@@ -700,15 +785,20 @@ pub struct Inbox {
 }
 
 impl Inbox {
-    /// An inbox of these items, counted, as `collect` makes it (for the dashboard's tests).
-    pub fn new(ctx: &Context, items: Vec<Item>, sources: Sources, forge_at: Option<SystemTime>) -> Inbox {
+    /// An inbox of these items, with their tiers and counted, as `collect` makes it (for the dashboard's tests).
+    pub fn new(ctx: &Context, mut items: Vec<Item>, sources: Sources, forge_at: Option<SystemTime>) -> Inbox {
+        for item in &mut items {
+            item.tier = tier::of(item.kind, item.verb, &item.facts, &item.where_, &ctx.host);
+        }
         let mut inbox = Inbox {
             host: ctx.host.clone(),
             observed_at: crate::observe::Time(ctx.now),
             cached: false,
             hidden: HiddenCount::of(&items),
-            summary: Summary::of(&ctx.host, &items),
+            summary: Summary::of(&items),
             housekeeping: Vec::new(),
+            agents: Vec::new(),
+            elsewhere: Vec::new(),
             items,
             sources,
             forge_at,
@@ -718,11 +808,24 @@ impl Inbox {
         inbox
     }
 
-    /// Count the items again: the summary and the housekeeping lines (not `hidden`, which keeps counting what was
+    /// Count the items again: the summary and the folded tiers' lines (not `hidden`, which keeps counting what was
     /// left out).
     pub(crate) fn recount(&mut self) {
-        self.summary = Summary::of(&self.host, &self.items);
-        self.housekeeping = housekeeping(&self.items).into_iter().map(|(h, _)| h).collect();
+        self.summary = Summary::of(&self.items);
+        let of = |tier| lines(tier, &self.items).into_iter().map(|(l, _)| l).collect();
+        self.housekeeping = of(HOUSEKEEPING);
+        self.agents = of(AGENTS);
+        self.elsewhere = of(ELSEWHERE);
+    }
+
+    /// The lines of a folded tier.
+    pub fn lines_of(&self, tier: &str) -> &[Line] {
+        match tier {
+            AGENTS => &self.agents,
+            ELSEWHERE => &self.elsewhere,
+            HOUSEKEEPING => &self.housekeeping,
+            _ => &[],
+        }
     }
 
     /// `? SOURCE: why` for each source that could not be read, as `grove inbox` prints them under its list. No
@@ -788,9 +891,14 @@ impl Inbox {
 
     /// Visible items in the needs-you tier: what exit 10 means.
     pub fn visible_needs_you(&self) -> usize {
+        self.visible_in(NEEDS_YOU)
+    }
+
+    /// Visible items in a tier (`agents`: what exit 11 means).
+    pub fn visible_in(&self, tier: &str) -> usize {
         self.items
             .iter()
-            .filter(|i| i.hidden.is_none() && i.tier == NEEDS_YOU)
+            .filter(|i| i.hidden.is_none() && i.tier == tier)
             .count()
     }
 
@@ -937,7 +1045,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
 
     apply_hidden(ctx, &mut items, &sources);
 
-    let summary = Summary::of(&ctx.host, &items);
+    let summary = Summary::of(&items);
     let mut inbox = Inbox {
         host: ctx.host.clone(),
         observed_at: crate::observe::Time(ctx.now),
@@ -946,6 +1054,8 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
         items,
         summary,
         housekeeping: Vec::new(),
+        agents: Vec::new(),
+        elsewhere: Vec::new(),
         sources,
         forge_at,
         theme: setup.config.theme.clone(),
@@ -1112,12 +1222,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
         kind: d.kind,
         verb,
         group: d.group,
-        // A step someone else owns is not yours to do: housekeeping, until it is (§18).
-        tier: if verb.starts_with(WAITING_ON) {
-            HOUSEKEEPING
-        } else {
-            tier_of(d.kind)
-        },
+        tier: tier::of(d.kind, verb, &d.facts, &where_, &ctx.host),
         sentence: words::sentence(d.kind, &d.title, &d.facts),
         title: d.title,
         repo: d.repo,
@@ -1325,6 +1430,16 @@ pub fn lead(ctx: &Context, item: &Item) -> Vec<Lead> {
         None if item.next.is_empty() => None,
         None => Some(format!("{}, runs here ({})", item.class.name(), item.where_)),
         Some(why) => Some(format!("{}, not here: {why}", item.class.name())),
+    };
+    // Who acts first, when it is not the person here (tiers note §7.5).
+    let tier = match item.tier {
+        AGENTS => Some("for agents".to_string()),
+        ELSEWHERE => Some(format!("on {}", item.where_)),
+        _ => None,
+    };
+    let class = match (class, tier) {
+        (Some(class), Some(tier)) => Some(format!("{class} · {tier}")),
+        (class, tier) => class.or(tier),
     };
     if let Some(class) = class {
         lines.push(Lead::Note(class));
@@ -1537,9 +1652,12 @@ mod tests {
                 runs_here: 0,
                 elsewhere: 0,
                 needs_you: 0,
+                agents: 0,
                 housekeeping: 2,
             },
             housekeeping: Vec::new(),
+            agents: Vec::new(),
+            elsewhere: Vec::new(),
             sources: Sources {
                 git: State::Ok,
                 tuteur: State::Ok,

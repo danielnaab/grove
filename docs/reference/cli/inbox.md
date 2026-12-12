@@ -10,11 +10,12 @@ sources:
   - "Read your writes, marked acted items and Write plan (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
   - "Superseded plans end (docs/concepts/tiers.md §4, D14 and D15), accepted by Daniel 2026-12-12"
   - "Housekeeping: old worktrees with submodules and worktrees under a temporary directory (docs/concepts/tiers.md §6, D17 and D18, accepted by Daniel 2026-12-12)"
+  - "Who acts first (docs/concepts/tiers.md §1-3, §7): the agents and elsewhere tiers, exit 11, --tier; Daniel accepted D1-D18 2026-12-12"
 ---
 
 # grove inbox
 
-`grove inbox [ADDRESS] [--all] [--housekeeping] [--cached | --no-wait] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
+`grove inbox [ADDRESS] [--all] [--tier TIER | --housekeeping] [--cached | --no-wait] [--json]` lists what needs you, as **items**: one thing to look at or do, with the command that does
 it (`next`). The inbox is derived from facts each time it runs; nothing marks an item done. An item ends when the
 facts that produced it change (the branch is pushed, the run is fetched).
 
@@ -128,16 +129,38 @@ removes it, so it is not folded into an old-worktrees item either. grove keeps n
 `hidden.json`, so `grove unhide` has nothing to remove. `grove inbox` runs nothing; [`grove do`](do.md) runs an
 item's steps.
 
-## Two tiers
+## Four tiers
 
-Every item has a **`tier`**:
+Every item has a **`tier`**, which says who acts first ([the tiers note](../../concepts/tiers.md)). It is decided
+from the item's kind and facts grove already reads, the first rule that holds: another host's item is `elsewhere`;
+a step someone else owns (`Waiting on PR`), `git.*` and `pin.behind` are `housekeeping`; `release.unreleased` and
+`forge.ci` are `agents`; a `forge.pr` is `agents` or `needs_you` by whose next step it is (below); every other
+kind is `needs_you`.
 
-- **`needs_you`**: what a person decides: plans to sign and land, releases, stopped runs to grant and runs to
-  review, pull requests and red CI, host steps and reports, `pot doctor` marks. Listed in full, grouped
-  (`release`, `runs`, `hosts`, then `forge`), newest first within a group.
-- **`housekeeping`**: chores that can wait: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind` and
-  `git.worktrees`. Listed as **one line per repository** that counts them (`beta  1 unpushed · 1 dirty`);
-  `--housekeeping` lists that tier in full, by repository, instead.
+- **`needs_you`**: what a person decides: plans to sign and land, stopped runs to grant and runs to review, pull
+  requests whose next step is yours, this host's steps and reports, `pot doctor` marks here. Listed in full,
+  grouped (`release`, `runs`, `hosts`, then `forge`), newest first within a group.
+- **`agents`**: what an agent acts on first; your part, if any, comes later as a needs-you item: releases to
+  prepare (`release.unreleased`: Prepare release, Write plan, Commit plan; Sign plan is yours), red CI on a default
+  branch (`forge.ci`), and an agent's pull request that is a draft, waits on CI or has red CI, does not merge
+  cleanly, is a release branch that needs a rebase, or that an agent may merge (`merge.merger` is `agent`). Listed
+  as **one line per repository** (`notebook-app  1 red CI · 1 pull request`).
+- **`elsewhere`**: items whose steps run on another host (its `host.step`, `host.report`, `pot.doctor` and
+  `runner.stopped`). Listed as **one line per host** (`mac  1 switch · 1 report · 1 doctor`); on that host the
+  same items are its own and listed in full.
+- **`housekeeping`**: chores that can wait: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind`,
+  `git.worktrees`, and items waiting on someone else. Listed as **one line per repository** that counts them
+  (`beta  1 unpushed · 1 dirty`).
+
+A `forge.pr` is `needs_you` when it requests your review, when it is yours (its head is not `agent/*`), when it
+is a release branch (`agent/release-X.Y.Z`) that is a fast-forward of its base (it lands through its plan, which
+you sign), when its merge is yours (`merge.merger` is `you`: an approval, an authority path, or a protection
+grove could not read), and when grove has no merge facts for it (no CI, so no merge-readiness). It is `agents`
+otherwise, in this order: a draft, CI `pending` or `failure`, `merge.blocked_by` has `not mergeable`, a release
+branch whose `land.fast_forward` is `false`, `merge.merger` is `agent`.
+
+`--tier TIER` lists one tier in full, grouped by its lines, instead (`needs_you`, `agents`, `elsewhere`,
+`housekeeping`); `--housekeeping` is `--tier housekeeping`.
 
 **Old worktrees fold.** A worktree (not a repository's main checkout) with items is *old* when its `HEAD` is
 merged into the repository's default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
@@ -163,14 +186,15 @@ read: look first)` or `(modules/partial is not a git dir grove can read: look fi
 so `grove show` and `grove do` still find them; in JSON they carry `folded_into`, the cleanup item's id, and they
 are not counted on their own.
 
-`--json` lists every item of both tiers, each with its `tier` (`--housekeeping --json`: that tier's alone), and
-adds `housekeeping`, one entry per repository (`repo`, `name`, `summary`, `counts` by kind, `items`), and
-`summary.needs_you` and `summary.housekeeping`.
+`--json` lists every item of every tier, each with its `tier` (`--tier TIER --json`: that tier's alone), and adds
+the folded tiers' lines: `housekeeping` and `agents`, one entry per repository (`repo`, `name`, `summary`, `counts`
+by kind, `items`), and `elsewhere`, one per host (`host` instead of `repo`); and `summary.needs_you`,
+`summary.agents`, `summary.elsewhere` and `summary.housekeeping`.
 
 Exit codes: **10** when an item that needs you is visible (a person has to decide; hidden items do not count),
-**3** when a source could not be read (it wins over 10: the list may be missing items), 0 otherwise: housekeeping
-alone is 0.
-`--housekeeping` does not change the exit: it is a view of the same inbox.
+**11** when none is and an item for agents is (no person has to decide, and an agent has work), **3** when a source
+could not be read (it wins over 10 and 11: the list may be missing items), 0 otherwise: housekeeping or elsewhere
+alone is 0. `--tier` does not change the exit: it is a view of the same inbox.
 
 These transcripts run in the [estate](../../../tests/fixtures/README.md#the-estate), on host `testhost`, where
 the `pot` stub prints the fixture's runs and `tuteur` prints its pins. Short handles of items whose id holds a
@@ -180,50 +204,43 @@ path change with the fixture's temporary directory, so they show as `[..]` here.
 $ grove inbox
 ? 10
 release
-  a16105  Sign plan        plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01        sign
+  a16105  Sign plan   plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01        sign
     next: cd ~/records/landing/2026-11 && ssh-keygen -Y sign -f ~/keys/person.pub -n landing-plan 2026-11-30-tool-0.3.0.md
     next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-30-tool-0.3.0.md --dry-run --sign-tags --json
-  74675d  Land plan        plan 2026-11-29-site-1.0.1: stopped, 1 of 2 entries landed      merge
+  74675d  Land plan   plan 2026-11-29-site-1.0.1: stopped, 1 of 2 entries landed      merge
     next: cd ~/records/landing/2026-11 && asst land --plan 2026-11-29-site-1.0.1.md --sign-tags
-  105d60  Prepare release  kit: 1 unreleased commit since v1.1.0                           push
-    next: cd ~/src/kit && pot dispatch release-prepare -- git.example.org/daniel/kit 1.1.1
-  cdec8b  Land plan        plan 2026-11-01-alpha: expired 2026-11-02, not landed           manual
+  cdec8b  Land plan   plan 2026-11-01-alpha: expired 2026-11-02, not landed           manual
     next: ask the lead for a new plan from the remaining entries
     not here: a step is for a person to do
 
 runs
-  40c7fd  Review run       beta: pot run a1b2 in review, 2 commits (1 unsigned)            read
+  40c7fd  Review run  beta: pot run a1b2 in review, 2 commits (1 unsigned)            read
     next: cd ~/src/beta && pot review a1b2 --fetch
-  541a0c  Grant            alpha: pot run e5f6 stopped for a grant                         sign
+  541a0c  Grant       alpha: pot run e5f6 stopped for a grant                         sign
     next: cd ~/src/alpha && pot grant agent
 
 hosts
-  88bf10  Fix              mac: pot doctor marks credential api.example                    manual
-    next: on mac: chmod 600 /Users/u/token
-    not here: it runs on mac; grove shows it and never runs it here
-  [..]  Switch           mac: switch .workstation, activated [..], HEAD [..]  host
-    next: cd ~/.workstation && sh -c 'sudo darwin-rebuild switch --flake ~/.workstation'
-    not here: it runs on mac; grove shows it and never runs it here
-  [..]  Switch           testhost: switch .workstation, activated [..], HEAD [..]  host
+  [..]  Switch      testhost: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'home-manager switch --flake ~/.workstation'
-  b96fbe  Report           mac: report from 2026-11-01, older than 2 days                  manual
-    next: on mac: grove here --report, signed and copied here (see the setup guide)
-    not here: it runs on mac; grove shows it and never runs it here
-  92240f  Report           old-mac: report not verified                                    manual
-    next: on old-mac: grove here --report, signed and copied here (see the setup guide)
-    not here: it runs on old-mac; grove shows it and never runs it here
 
-housekeeping (grove inbox --housekeeping lists it)
+for agents (grove inbox --tier agents lists them)
+  kit  1 release
+
+elsewhere (grove inbox --tier elsewhere lists them)
+  mac      1 switch · 1 report · 1 doctor
+  old-mac  1 report
+
+housekeeping (grove inbox --tier housekeeping lists it)
   app      1 pin behind
   beta     1 unpushed · 1 dirty
   epsilon  1 unpushed
   gamma    1 unpushed · 1 behind
 
-11 need you: 4 release, 2 runs, 5 hosts; 5 cannot run here · housekeeping: 6 in 4 repositories
+6 need you: 3 release, 2 runs, 1 hosts; 1 cannot run here · for agents: 1 in 1 repository · elsewhere: 4 on 2 hosts · housekeeping: 6 in 4 repositories
 
 ```
 
-`--housekeeping` lists the housekeeping tier in full, by repository:
+`--tier housekeeping` (or `--housekeeping`) lists the housekeeping tier in full, by repository:
 
 ```console
 $ grove inbox --housekeeping
@@ -253,6 +270,40 @@ gamma  1 unpushed · 1 behind
 
 ```
 
+`--tier agents` lists what an agent acts on first: here kit's unreleased commit, whose Prepare release is the
+lead's (its Sign plan, later, is yours). `--tier elsewhere` lists another host's items by host; they run there:
+
+```console
+$ grove inbox --tier agents
+? 10
+kit  1 release
+  105d60  Prepare release  kit: 1 unreleased commit since v1.1.0  push
+    next: cd ~/src/kit && pot dispatch release-prepare -- git.example.org/daniel/kit 1.1.1
+
+1 item for agents in 1 repository
+
+$ grove inbox --tier elsewhere
+? 10
+mac  1 switch · 1 report · 1 doctor
+  88bf10  Fix     mac: pot doctor marks credential api.example               manual
+    next: on mac: chmod 600 /Users/u/token
+    not here: it runs on mac; grove shows it and never runs it here
+  [..]  Switch  mac: switch .workstation, activated [..], HEAD [..]  host
+    next: cd ~/.workstation && sh -c 'sudo darwin-rebuild switch --flake ~/.workstation'
+    not here: it runs on mac; grove shows it and never runs it here
+  b96fbe  Report  mac: report from 2026-11-01, older than 2 days             manual
+    next: on mac: grove here --report, signed and copied here (see the setup guide)
+    not here: it runs on mac; grove shows it and never runs it here
+
+old-mac  1 report
+  92240f  Report  old-mac: report not verified                               manual
+    next: on old-mac: grove here --report, signed and copied here (see the setup guide)
+    not here: it runs on old-mac; grove shows it and never runs it here
+
+4 items for 2 hosts
+
+```
+
 ## One repository, or a group
 
 `grove inbox ADDRESS` lists only the items about the repositories an [address](../../concepts/repositories.md#addresses)
@@ -265,7 +316,7 @@ runs
   40c7fd  Review run  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
     next: cd ~/src/beta && pot review a1b2 --fetch
 
-housekeeping (grove inbox --housekeeping lists it)
+housekeeping (grove inbox --tier housekeeping lists it)
   beta  1 unpushed · 1 dirty
 
 1 needs you: 1 runs · housekeeping: 2 in 1 repository
@@ -273,13 +324,13 @@ housekeeping (grove inbox --housekeeping lists it)
 $ grove inbox .workstation
 ? 10
 hosts
-  [..]  Switch  mac: switch .workstation, activated [..], HEAD [..]  host
-    next: cd ~/.workstation && sh -c 'sudo darwin-rebuild switch --flake ~/.workstation'
-    not here: it runs on mac; grove shows it and never runs it here
   [..]  Switch  testhost: switch .workstation, activated [..], HEAD [..]  host
     next: cd ~/.workstation && sh -c 'home-manager switch --flake ~/.workstation'
 
-2 need you: 2 hosts; 1 cannot run here
+elsewhere (grove inbox --tier elsewhere lists them)
+  mac  1 switch
+
+1 needs you: 1 hosts · elsewhere: 1 on 1 host
 
 $ grove inbox delta
 nothing needs you
@@ -331,7 +382,7 @@ runs
   40c7fd  Review run  beta: pot run a1b2 in review, 2 commits (1 unsigned)  read
     next: cd ~/src/beta && pot review a1b2 --fetch
 
-housekeeping (grove inbox --housekeeping lists it)
+housekeeping (grove inbox --tier housekeeping lists it)
   beta  1 unpushed · 1 dirty
 
 1 needs you: 1 runs · housekeeping: 2 in 1 repository
@@ -440,7 +491,8 @@ $ grove inbox --json
     "items": 17,
     "runs_here": 9,
     "elsewhere": 4,
-    "needs_you": 11,
+    "needs_you": 6,
+    "agents": 1,
     "housekeeping": 6
   },
   "housekeeping": [
@@ -454,8 +506,48 @@ $ grove inbox --json
       "items": [
         "pin:testhost:[HOME]/src/app:pattern kit"
       ]
-    },
 ...
+  ],
+  "agents": [
+    {
+      "repo": "git.example.org/daniel/kit",
+      "name": "kit",
+      "summary": "1 release",
+      "counts": {
+        "release.unreleased": 1
+      },
+      "items": [
+        "release:git.example.org/daniel/kit"
+      ]
+    }
+  ],
+  "elsewhere": [
+    {
+      "host": "mac",
+      "name": "mac",
+      "summary": "1 switch · 1 report · 1 doctor",
+      "counts": {
+        "host.report": 1,
+        "host.step": 1,
+        "pot.doctor": 1
+      },
+      "items": [
+        "doctor:mac:bindings/credential/api.example",
+        "host:mac:switch:.workstation",
+        "report:mac"
+      ]
+    },
+    {
+      "host": "old-mac",
+      "name": "old-mac",
+      "summary": "1 report",
+      "counts": {
+        "host.report": 1
+      },
+      "items": [
+        "report:old-mac"
+      ]
+    }
   ],
   "sources": {
     "git": {

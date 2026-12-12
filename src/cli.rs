@@ -123,9 +123,13 @@ pub enum Command {
         /// List hidden items too (snoozed, dismissed, and runs in scratch workspaces)
         #[arg(long)]
         all: bool,
-        /// List the housekeeping tier in full (checkouts behind, dirty or unpushed, pins behind, old worktrees)
-        /// instead of what needs you
-        #[arg(long)]
+        /// List one tier in full, by its lines, instead of what needs you: what needs you, what an agent acts on
+        /// first (agents), another host's items (elsewhere) or the housekeeping (checkouts behind, dirty or
+        /// unpushed, pins behind, old worktrees)
+        #[arg(long, value_name = "TIER", value_parser = ["needs_you", "agents", "elsewhere", "housekeeping"])]
+        tier: Option<String>,
+        /// The same as --tier housekeeping
+        #[arg(long, conflicts_with = "tier")]
         housekeeping: bool,
         /// Print the inbox the last full read saved, reading no source (a full read when none is saved). Hidden
         /// items are marked as they are now; `observed_at` is the saved read's time

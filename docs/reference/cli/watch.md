@@ -11,6 +11,8 @@ sources:
     scheduled from the saved inbox's observed_at; a read that cannot save is a failure; where Rex shows the status
     today"
   - tests/fixtures/README.md, "The estate" (the world these transcripts run in)
+  - "Who acts first (docs/concepts/tiers.md §7.3, D11, D12): agents-only is idle, with its count in the title;
+    inbox: agents; Daniel accepted 2026-12-12"
 ---
 
 # grove watch
@@ -30,14 +32,16 @@ grove writes one record of Rex's Program Status Protocol (`OSC 7501`), `id=grove
 | the inbox | `state` | title |
 |---|---|---|
 | an item of the needs-you tier is visible (`grove inbox` exit 10) | `blocked` | `grove: 3 need you` |
-| nothing needs you, housekeeping or not (exit 0) | `idle` | `grove: nothing needs you` |
+| nothing needs you, and an item for agents is visible (exit 11) | `idle` | `grove: nothing needs you · 2 for agents` |
+| nothing needs you, housekeeping and other hosts' items or not (exit 0) | `idle` | `grove: nothing needs you` |
 | partial (exit 3: a source could not be read), and something visible needs you | `blocked` | `grove: 2 need you` |
 | partial, and nothing visible needs you | the last complete read's state, kept while that read is younger than twice the interval; `error` otherwise | as that state's; `grove: the inbox is partial` |
 | the full read failed (exit 1, it ran 10 minutes, or it could not save what it read) | `error` | `grove: the inbox could not be read` |
 | nothing saved yet, the first full read running | `working` | `grove: reading the inbox` |
 
 The message (`msg`) is the line below: `grove inbox`'s summary line, the sources it could not read and why, and how
-old the read is. A partial inbox is not reported `idle` as if all were clear: the items it lists are valid, so they
+old the read is. Items for agents never make it `blocked`: the watcher reads blocked only for a person, and the
+agents' count is in the title. A partial inbox is not reported `idle` as if all were clear: the items it lists are valid, so they
 still make it `blocked`, but "nothing needs you" is only taken from a complete read, and only while that read is
 younger than twice the interval; after that a source that stays unread makes it `error`, and the message names the
 source. A failure stands until an inbox saved after it (by grove watch's next read, or one started elsewhere)
@@ -73,7 +77,7 @@ otherwise it is printed when it changes. `--once` reads in full once, reports on
 ```console
 $ grove watch --once
 ? 10
-blocked · 11 need you: 4 release, 2 runs, 5 hosts; 5 cannot run here · housekeeping: 6 in 4 repositories · read [..]
+blocked · 6 need you: 3 release, 2 runs, 1 hosts; 1 cannot run here · for agents: 1 in 1 repository · elsewhere: 4 on 2 hosts · housekeeping: 6 in 4 repositories · read [..]
 
 ```
 
@@ -82,11 +86,13 @@ With `--json`, each report is one `grove/1` document on a line of its own (JSON 
 ```console
 $ grove watch --once --json
 ? 10
-{"schema":"grove/1","command":"watch","host":"testhost","state":"blocked","inbox":"needs_you","kept":false,"needs_you":11,"housekeeping":6,"unread":[],"observed_at":"[..]","reading":false,"title":"grove: 11 need you","summary":"11 need you: 4 release, 2 runs, 5 hosts; 5 cannot run here · housekeeping: 6 in 4 repositories"}
+{"schema":"grove/1","command":"watch","host":"testhost","state":"blocked","inbox":"needs_you","kept":false,"needs_you":6,"agents":1,"elsewhere":4,"housekeeping":6,"unread":[],"observed_at":"[..]","reading":false,"title":"grove: 6 need you","summary":"6 need you: 3 release, 2 runs, 1 hosts; 1 cannot run here · for agents: 1 in 1 repository · elsewhere: 4 on 2 hosts · housekeeping: 6 in 4 repositories"}
 
 ```
 
-`inbox` is what the inbox said: `needs_you`, `clear`, `partial`, `failed` or `reading`. `kept` is true when `state`
+`inbox` is what the inbox said: `needs_you`, `agents` (nothing needs you, and an item for agents is visible),
+`clear`, `partial`, `failed` or `reading`. `needs_you`, `agents`, `elsewhere` and `housekeeping` count the visible
+items of each tier, as `grove inbox`'s `summary` does. `kept` is true when `state`
 was kept from an earlier read (partial, nothing visible needs you). `unread` names the sources that could not be read,
 as `grove inbox` names them (`runs`, `pins`, `forge`, …). A failed read adds `error` (`message`, `try`).
 
@@ -107,7 +113,8 @@ grove watch is already running for session 9f2c on testhost
 ## Errors and exit codes
 
 Without `--once`, grove watch runs until it is told to stop, and dies of that signal (a shell reports 130 for
-Ctrl-C). With `--once`: 10 when something needs you, 0 when nothing does, 3 when partial, 1 when the read failed.
+Ctrl-C). With `--once`: 10 when something needs you, 11 when nothing does and an item for agents is visible, 0 when neither,
+3 when partial, 1 when the read failed.
 
 ```console
 $ grove watch --interval 1

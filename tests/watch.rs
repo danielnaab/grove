@@ -159,6 +159,36 @@ fn a_partial_inbox_with_nothing_that_needs_you_is_not_reported_idle() {
     );
 }
 
+/// Only items for agents visible: `idle`, the count in the title, and `--once` exits 11 (tiers note §7.1, §7.3).
+#[test]
+fn agents_only_is_idle_and_once_exits_11() {
+    let world = World::estate();
+    let inbox = run(world.grove(&["inbox", "--json"])).json();
+    for item in inbox["items"].as_array().unwrap() {
+        if item["tier"] == "needs_you" {
+            let out = run(world.grove(&["snooze", item["id"].as_str().unwrap(), "1d"]));
+            assert_eq!(out.code, 0, "{}", out.stderr);
+        }
+    }
+    let out = run(world.grove(&["watch", "--once", "--json"]));
+    assert_eq!(out.code, 11, "{}\n{}", out.stdout, out.stderr);
+    let json = out.json();
+    assert_eq!(json["state"], "idle");
+    assert_eq!(json["inbox"], "agents");
+    assert_eq!(json["needs_you"], 0);
+    assert_eq!(json["agents"], 1);
+    assert_eq!(json["elsewhere"], 4);
+    assert_eq!(json["title"], "grove: nothing needs you · 1 for agents");
+    assert!(
+        json["summary"]
+            .as_str()
+            .unwrap()
+            .starts_with("nothing needs you · for agents: 1 in 1 repository · elsewhere: 4 on 2 hosts"),
+        "{}",
+        json["summary"]
+    );
+}
+
 #[test]
 fn a_partial_inbox_with_something_that_needs_you_is_blocked() {
     let world = World::estate();
@@ -203,8 +233,11 @@ fn between_full_reads_it_looks_at_the_saved_inbox_and_hiding_everything_makes_it
             assert_eq!(out.code, 0, "{}", out.stderr);
         }
     }
+    // What is left is for agents (kit's unreleased commit): idle, with its count in the title.
     let idle = next_doc(&lines, 45, |d| d["state"] == "idle");
-    assert_eq!(idle["inbox"], "clear");
+    assert_eq!(idle["inbox"], "agents");
+    assert_eq!(idle["agents"], 1);
+    assert_eq!(idle["title"], "grove: nothing needs you · 1 for agents");
     assert_eq!(idle["observed_at"], first["observed_at"], "the same saved read");
 
     let status = stop(&mut child);

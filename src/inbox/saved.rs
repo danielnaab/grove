@@ -194,6 +194,10 @@ pub fn load(ctx: &Context) -> Option<Inbox> {
     let saved = read(ctx)?;
     let mut inbox = saved.inbox;
     inbox.cached = true;
+    // The tier as this grove decides it, also for an inbox an older grove saved.
+    for item in &mut inbox.items {
+        item.tier = super::tier::of(item.kind, item.verb, &item.facts, &item.where_, &ctx.host);
+    }
     super::mark_hidden(ctx, &mut inbox.items);
     inbox.hidden = HiddenCount::of(&inbox.items);
     inbox.recount();

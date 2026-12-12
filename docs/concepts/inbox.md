@@ -441,21 +441,32 @@ release-flow conventions called "release conventions". [read only](read-only.md)
 ## 12. Two tiers (G2.1)
 
 v0.12 adds the `agents` and `elsewhere` tiers, and makes the tier a function of the kind and facts grove already
-derives: see [who acts first](tiers.md) (design, 2026-12-12).
+derives: see [who acts first](tiers.md) (design, 2026-12-12; Daniel accepted its decisions the same day). The list
+below is the tiers as they are since v0.12; the two of 2026-12-01 were `needs_you` (every kind but these chores)
+and `housekeeping`.
 
 On Daniel's machine, 0.5.0's inbox listed 103 items, about 15 of which needed him: 30 `pin.behind`, 28
 `git.behind` (mostly agent worktrees hundreds of commits behind `main`), 14 `git.unpushed`, 12 `git.dirty`, three
 stops in agents' scratch clones under `/tmp`, and a release item naming a release branch long since tagged. Daniel
-decided (2026-12-01) that the inbox gets two tiers.
+decided (2026-12-01) that the inbox gets two tiers; v0.12 made them four (2026-12-12).
 
-- **`needs_you`**: plans (`plan.*`), `release.unreleased`, `run.stopped` and `run.review`, `forge.pr` and
-  `forge.ci`, `host.*`, `pot.doctor`. Listed in full.
-- **`housekeeping`**: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind` and `git.worktrees`. One line per
-  repository counting them (`assistant · 14 old worktrees · 3 pins behind · 1 unpushed`); `grove inbox
-  --housekeeping` lists them in full, and the dashboard opens a line with Enter, space or →.
+- **`needs_you`**: plans (`plan.*`), `run.stopped` and `run.review`, `runner.stopped`, `host.*` and `pot.doctor` of
+  this host, `forge.credential`, asks, and a `forge.pr` whose next step is Daniel's (his review, his own, a release
+  branch to land through its plan, his merge, or no merge facts). Listed in full.
+- **`agents`**: `release.unreleased`, `forge.ci`, and an agent's `forge.pr` whose next step is the agent's (a
+  draft, CI pending or red, a conflict, a release branch to rebase, or a merge an agent may do). One line per
+  repository (`notebook-app · 1 red CI · 1 pull request`); `grove inbox` exits 11 when they are all that is
+  visible.
+- **`elsewhere`**: every item that runs on another host, decided first. One line per host (`mac · 1 switch · 3
+  doctor`); on that host the same items are listed in full.
+- **`housekeeping`**: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind` and `git.worktrees`, and an item
+  waiting on someone else (§18). One line per repository counting them (`assistant · 14 old worktrees · 3 pins
+  behind · 1 unpushed`).
 
-The tier is a function of the kind alone (`inbox::tier_of`), so it is predictable and the same in every view.
-`grove/1` grows only by adding fields: `tier`, `housekeeping`, `summary.needs_you`/`housekeeping`,
+`grove inbox --tier TIER` lists one tier in full (`--housekeeping` is `--tier housekeeping`), and the dashboard
+opens a line with Enter, space or →. The tier is a function of the kind, the verb, facts grove already reads and
+where the item runs (`inbox::tier::of`), so it is predictable and the same in every view. `grove/1` grows only by
+adding fields: `tier`, `housekeeping`, `agents`, `elsewhere`, `summary.needs_you`/`agents`/`housekeeping`,
 `hidden.scratch`, `folded_into`. Ids, `grove show` and `grove do` are unchanged.
 
 **Old worktrees fold.** A worktree that is not its repository's main checkout and has items is *old* when its

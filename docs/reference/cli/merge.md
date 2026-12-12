@@ -58,7 +58,7 @@ forge
   [..]  Open PR  ✓ alpha #3: alpha: tidy the README (yours, CI success)     read
     next: cd ~/src/alpha && grove open . --pr 3
 
-housekeeping (grove inbox --housekeeping lists it)
+housekeeping (grove inbox --tier housekeeping lists it)
   alpha  1 behind
 
 2 need you: 2 forge · housekeeping: 1 in 1 repository
@@ -74,21 +74,23 @@ parents include that head. A head that moved in the seconds between them is neve
 home directory, so no tool touches a checkout; the branch is never deleted. alpha #3's head has not been fetched, so
 the authority paths it touches are unknown (rule 4): Enter opens it, and Merge waits in its menu.
 
-On GitHub the guard is `gh`'s own `--match-head-commit`: one step.
+On GitHub the guard is `gh`'s own `--match-head-commit`: one step. lib's red `trunk` is an agent's to fix, so it is folded
+into the `for agents` line ([tiers](inbox.md#four-tiers)).
 
 ```console
 $ grove inbox lib
 ? 10
 forge
-  [..]  Merge    ✓ lib #9: lib: faster parsing (review requested, CI success)  merge
+  [..]  Merge  ✓ lib #9: lib: faster parsing (review requested, CI success)  merge
     next: cd ~ && gh pr merge 9 --repo [GITHUB]/danielnaab/lib --merge --match-head-commit [LIB]
-  [..]  Open CI  ✗ lib trunk: CI failure (ci / build)                          read
-    next: cd ~/src/lib && grove open . --ci
 
-housekeeping (grove inbox --housekeeping lists it)
+for agents (grove inbox --tier agents lists them)
+  lib  1 red CI
+
+housekeeping (grove inbox --tier housekeeping lists it)
   lib  1 unpushed
 
-2 need you: 2 forge · housekeeping: 1 in 1 repository
+1 needs you: 1 forge · for agents: 1 in 1 repository · housekeeping: 1 in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
 forge read [..] ago (grove forge --refresh reads it again)

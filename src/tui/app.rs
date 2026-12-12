@@ -6,7 +6,7 @@ use std::time::SystemTime;
 use crate::context::Context;
 use std::collections::BTreeSet;
 
-use crate::inbox::{self, HOUSEKEEPING, Housekeeping, Inbox, Item};
+use crate::inbox::{self, AGENTS, ELSEWHERE, HOUSEKEEPING, Inbox, Item, Line, NEEDS_YOU};
 use crate::log::{Action, Confirmed};
 
 /// What the dashboard draws from: one derivation of the inbox and the action log, and the context it was made
@@ -119,11 +119,11 @@ pub struct App {
     pub snapshot: Option<Snapshot>,
     /// Why the last refresh failed (grove.toml unreadable, say); the snapshot before it stays on screen.
     pub error: Option<String>,
-    /// The selected row's key (an item's id, or a housekeeping line's), kept across refreshes.
+    /// The selected row's key (an item's id, or a folded tier's line's), kept across refreshes.
     pub selected: Option<String>,
     /// The selection's row among the rows, for when its item leaves.
     pub cursor: usize,
-    /// The housekeeping lines opened (Enter, space or →), by key.
+    /// The folded tiers' lines opened (Enter, space or →), by key.
     pub expanded: BTreeSet<String>,
     pub mode: Mode,
     /// Show hidden items too (`a`).
@@ -214,30 +214,33 @@ impl App {
             .collect()
     }
 
-    /// The list's rows: what needs you, item by item; then one line per repository for the housekeeping, with its
-    /// items under it when it is open (always while a filter is typed).
+    /// The list's rows: what needs you, item by item; then the folded tiers (for agents, elsewhere, housekeeping),
+    /// one line per repository or host, with its items under it when it is open (always while a filter is typed).
     pub fn rows(&self) -> Vec<Row<'_>> {
         let visible = self.visible();
         let mut rows: Vec<Row> = visible
             .iter()
-            .filter(|i| i.tier != HOUSEKEEPING)
+            .filter(|i| i.tier == NEEDS_YOU)
             .map(|&item| Row::Item { item, under: None })
             .collect();
-        for (line, items) in inbox::housekeeping(visible.iter().copied()) {
-            let key = group_key(&line);
-            let open = !self.filter.is_empty() || self.expanded.contains(&key);
-            let under = open.then(|| key.clone());
-            rows.push(Row::Group {
-                key,
-                line,
-                items: items.clone(),
-                open,
-            });
-            if let Some(under) = under {
-                rows.extend(items.into_iter().map(|item| Row::Item {
-                    item,
-                    under: Some(under.clone()),
-                }));
+        for tier in [AGENTS, ELSEWHERE, HOUSEKEEPING] {
+            for (line, items) in inbox::lines(tier, visible.iter().copied()) {
+                let key = group_key(tier, &line);
+                let open = !self.filter.is_empty() || self.expanded.contains(&key);
+                let under = open.then(|| key.clone());
+                rows.push(Row::Group {
+                    key,
+                    tier,
+                    line,
+                    items: items.clone(),
+                    open,
+                });
+                if let Some(under) = under {
+                    rows.extend(items.into_iter().map(|item| Row::Item {
+                        item,
+                        under: Some(under.clone()),
+                    }));
+                }
             }
         }
         rows
@@ -324,7 +327,7 @@ impl App {
         self.selected = Some(key);
     }
 
-    /// Open (`true`) or close a housekeeping line: the selected one, or the one the selected item is under (which
+    /// Open (`true`) or close a folded tier's line: the selected one, or the one the selected item is under (which
     /// is then selected). Whether anything changed.
     pub fn open(&mut self, open: bool) -> bool {
         let Some(row) = self.current_row() else {
@@ -376,12 +379,14 @@ impl App {
 /// A row of the list.
 #[derive(Debug, Clone)]
 pub enum Row<'a> {
-    /// An item; `under` is the housekeeping line it is listed under, when it is.
+    /// An item; `under` is the folded tier's line it is listed under, when it is.
     Item { item: &'a Item, under: Option<String> },
-    /// One repository's housekeeping, and its items.
+    /// One line of a folded tier (a repository's, or a host's for `elsewhere`), and its items.
     Group {
         key: String,
-        line: Housekeeping,
+        /// `agents`, `elsewhere` or `housekeeping`.
+        tier: &'static str,
+        line: Line,
         items: Vec<&'a Item>,
         open: bool,
     },
@@ -397,12 +402,9 @@ impl Row<'_> {
     }
 }
 
-/// A housekeeping line's key: `housekeeping:` and the repository's identity (or name).
-fn group_key(line: &Housekeeping) -> String {
-    format!(
-        "housekeeping:{}",
-        line.repo.as_deref().unwrap_or(line.name.as_str())
-    )
+/// A folded tier's line's key: the tier, `:`, and the repository's identity (or name) or the host.
+fn group_key(tier: &str, line: &Line) -> String {
+    format!("{tier}:{}", line.key())
 }
 
 /// What `/` matches: the handle, kind, title, id, class and where, lowercased.

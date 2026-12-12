@@ -358,7 +358,8 @@ fn a_prepared_release_with_its_pull_request_offers_write_plan() {
     let item = release_item(&world, &forge);
     assert_eq!(item["verb"], "Write plan", "{item:#}");
     assert_eq!(item["class"], "local");
-    assert_eq!(item["tier"], "needs_you");
+    // Writing the plan is the lead's; Daniel's part starts at Sign plan (tiers note §2.1).
+    assert_eq!(item["tier"], "agents");
     let argv: Vec<&str> = item["next"][0]["argv"]
         .as_array()
         .unwrap()
@@ -428,7 +429,7 @@ fn a_prepared_branch_without_a_forge_says_how_to_write_its_plan() {
     let item = item(&world).unwrap();
     assert_eq!(item["verb"], "Write plan");
     assert_eq!(item["class"], "manual");
-    assert_eq!(item["tier"], "needs_you");
+    assert_eq!(item["tier"], "agents");
     let text = item["next"][0]["manual"].as_str().unwrap();
     assert!(
         text.starts_with(

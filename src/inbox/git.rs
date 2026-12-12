@@ -86,6 +86,8 @@ struct Old {
     merged: bool,
     behind: u64,
     dirty: bool,
+    /// The paths `git status` reports, to tell the worktree's own changes from its submodules'.
+    changed: Vec<String>,
     submodules: Submodules,
     /// Whether `git worktree remove --force` is offered: it has submodules, each clean and published, and is clean.
     force: bool,
@@ -127,7 +129,7 @@ fn old_worktree(
     let submodules = submodules(path);
     let dirty = status.tree.dirty;
     Some(Old {
-        force: submodules.count > 0
+        force: submodules.populated > 0
             && submodules.unclean.is_empty()
             && submodules.unpublished.is_empty()
             && !dirty,
@@ -135,6 +137,7 @@ fn old_worktree(
         path: path.to_path_buf(),
         branch: status.branch.clone(),
         tip: status.oid.clone(),
+        changed: status.changed.clone(),
         merged,
         behind,
         dirty,
@@ -147,54 +150,154 @@ fn old_worktree(
 
 /// An old worktree's submodules, checked as the lead did by hand before `git worktree remove --force`, which
 /// git needs for a worktree with submodules (tiers note §6.1). Reads only.
+///
+/// `--force` deletes each submodule's working tree and its whole git dir (in a linked worktree,
+/// `GITDIR/modules/NAME`): every local branch, stash and reflog, not only `HEAD`. So a submodule passes when it is
+/// clean and its git dir holds nothing that is on no remote or tag ([`git::published`]).
 #[derive(Default, serde::Serialize)]
 struct Submodules {
     /// Every gitlink, recursively into each initialized submodule's own.
     count: usize,
-    /// Initialized submodules with staged, modified or untracked files.
+    /// Submodules with staged, modified or untracked files, or that git could not read.
     unclean: Vec<String>,
-    /// Initialized submodules whose `HEAD` is on no remote-tracking branch or tag.
+    /// Submodules whose git dir holds a commit on no remote-tracking branch or tag (`HEAD`, a local branch) or a
+    /// stash, whether clean or not.
     unpublished: Vec<String>,
+    /// Submodules with a git dir (initialized, or deinitialized with `GITDIR/modules/NAME` left): only these make
+    /// git refuse a plain `worktree remove`, and only these have anything to lose.
+    #[serde(skip)]
+    populated: usize,
+    /// The worktree's own gitlinks, to tell its own changes from its submodules'.
+    #[serde(skip)]
+    top: Vec<String>,
     /// Why not `--force`, naming the first submodule that fails.
     #[serde(skip)]
     why_not: Option<String>,
 }
 
+impl Submodules {
+    fn fail(&mut self, why: String) {
+        self.why_not.get_or_insert(why);
+    }
+
+    fn unreadable(&mut self, name: &str) {
+        self.unclean.push(name.to_string());
+        self.fail(format!("submodule {name} cannot be read: look first"));
+    }
+}
+
 fn submodules(worktree: &Path) -> Submodules {
     let mut found = Submodules::default();
-    let mut dirs = vec![(worktree.to_path_buf(), String::new())];
-    while let Some((dir, prefix)) = dirs.pop() {
+    let Ok(Some(git_dir)) = git::absolute_git_dir(worktree) else {
+        found.unclean.push(".".into());
+        found.fail("its submodules cannot be read: look first".into());
+        return found;
+    };
+    let mut dirs = vec![(worktree.to_path_buf(), git_dir, String::new())];
+    while let Some((dir, git_dir, prefix)) = dirs.pop() {
         let Ok(Some(links)) = git::gitlinks(&dir) else {
+            if prefix.is_empty() {
+                found.unclean.push(".".into());
+                found.fail("its submodules cannot be read: look first".into());
+            } else {
+                found.unreadable(prefix.trim_end_matches('/'));
+            }
             continue;
         };
+        if prefix.is_empty() {
+            found.top.clone_from(&links);
+        }
+        let names = git::submodule_names(&dir).unwrap_or_default();
         let mut inner = Vec::new();
         for link in links {
             let name = format!("{prefix}{link}");
             found.count += 1;
             let sub = dir.join(&link);
-            // An uninitialized submodule holds nothing to lose.
-            if !sub.join(".git").exists() {
+            let modules = git_dir
+                .join("modules")
+                .join(names.get(&link).map_or(link.as_str(), String::as_str));
+            let (sub_git, checkout) = if sub.join(".git").exists() {
+                let Ok(Some(sub_git)) = git::absolute_git_dir(&sub) else {
+                    found.populated += 1;
+                    found.unreadable(&name);
+                    continue;
+                };
+                (sub_git, true)
+            } else if modules.join("HEAD").exists() {
+                // Deinitialized: no checkout, but its git dir is still there, and --force deletes it.
+                (modules, false)
+            } else {
+                // Never initialized: nothing to lose.
                 continue;
-            }
-            if git::clean(&sub).ok().flatten() != Some(true) {
-                found
-                    .why_not
-                    .get_or_insert_with(|| format!("submodule {name} has local changes: look first"));
+            };
+            found.populated += 1;
+            let clean = if checkout {
+                git::clean(&sub).ok().flatten() == Some(true)
+            } else {
+                std::fs::read_dir(&sub).map_or(true, |mut d| d.next().is_none())
+            };
+            if !clean {
                 found.unclean.push(name.clone());
-            } else if !git::head_published(&sub).unwrap_or(false) {
-                let head = git::rev_parse(&sub, "HEAD").ok().flatten().unwrap_or_default();
-                let short = head.get(..7).unwrap_or(&head);
-                found.why_not.get_or_insert_with(|| {
-                    format!("submodule {name} HEAD {short} is on no remote or tag: push it or look first")
-                });
-                found.unpublished.push(name.clone());
+                found.fail(format!("submodule {name} has local changes: look first"));
             }
-            inner.push((sub, format!("{name}/")));
+            // A deinitialized submodule's nested git dirs are under its own, with no checkout to list them by.
+            let mut git_dirs = vec![sub_git.clone()];
+            if !checkout {
+                nested_git_dirs(&sub_git.join("modules"), &mut git_dirs);
+            }
+            for g in &git_dirs {
+                let why = match git::published(g) {
+                    Ok(git::Published::Yes) => continue,
+                    Ok(git::Published::Head(sha)) => format!(
+                        "submodule {name} HEAD {} is on no remote or tag: push it or look first",
+                        short(&sha)
+                    ),
+                    Ok(git::Published::Branch(sha)) => format!(
+                        "submodule {name} has commit {} on a local branch and on no remote or tag: push it or look \
+                         first",
+                        short(&sha)
+                    ),
+                    Ok(git::Published::Stash) => format!("submodule {name} has a stash: look first"),
+                    Ok(git::Published::Unreadable) | Err(_) => {
+                        format!("submodule {name} cannot be read: look first")
+                    }
+                };
+                found.unpublished.push(name.clone());
+                found.fail(why);
+                break;
+            }
+            if checkout {
+                inner.push((sub, sub_git, format!("{name}/")));
+            }
         }
         // Depth first, in the index's order.
         dirs.extend(inner.into_iter().rev());
     }
     found
+}
+
+/// The git dirs under `modules` (a submodule's `modules/` directory), at any depth: a directory with a `HEAD` is
+/// one (a name may hold slashes), and its own `modules/` holds its submodules'.
+fn nested_git_dirs(modules: &Path, found: &mut Vec<std::path::PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(modules) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        if path.join("HEAD").is_file() {
+            nested_git_dirs(&path.join("modules"), found);
+            found.push(path);
+        } else {
+            nested_git_dirs(&path, found);
+        }
+    }
+}
+
+fn short(sha: &str) -> &str {
+    sha.get(..7).unwrap_or(sha)
 }
 
 /// `git.worktrees`: one cleanup item for a repository's old worktrees. Its steps are `git worktree remove PATH`
@@ -213,7 +316,10 @@ fn cleanup(ctx: &Context, setup: &Setup, i: usize, worktrees: &[Old]) -> Draft {
                     crate::output::plural(w.submodules.count, "submodule")
                 )
             } else if let Some(why) = &w.submodules.why_not {
-                format!("git -C {main} worktree remove {path} ({why})")
+                // The worktree's own changes, apart from its submodules', are named too.
+                let own = w.changed.iter().any(|p| !w.submodules.top.contains(p));
+                let too = if w.dirty && own { "; the worktree is dirty too" } else { "" };
+                format!("git -C {main} worktree remove {path} ({why}{too})")
             } else if w.dirty {
                 format!("git -C {main} worktree remove {path} (dirty: look first; git refuses to remove it)")
             } else {

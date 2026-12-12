@@ -72,7 +72,9 @@ fact, `[{ entry, state }]` in the plan's order, where `entry` is the entry as th
 **Housekeeping** ([tiers note](../concepts/tiers.md) §6, added fields): `git.unpushed`, `git.behind` and `git.dirty`
 have a `checkout` fact, `{ path, main }` (`main`: the repository's main checkout, not a worktree). Each entry of a
 `git.worktrees` item's `worktrees` fact has `submodules`, `{ count, unclean: [path], unpublished: [path] }` (paths
-from the worktree's top, nested ones included), and `force`, whether its step is `git worktree remove --force`.
+from the worktree's top, nested ones included; `unclean` also lists a submodule git could not read, `unpublished`
+one whose git dir holds a commit or stash on no remote or tag, clean or not), and `force`, whether its step is `git
+worktree remove --force`.
 
 An **ask** (`grove ask add`, [`cli/ask.md`](cli/ask.md)) is an item of kind `ask`, group `asks`, id
 `ask:HOST:DATE-SLUG`, whose `facts.ask` holds the agent's words (`title`, `why`, `requested_by`), what grove observed

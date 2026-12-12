@@ -116,24 +116,36 @@ fn sync_runs_remotes_in_parallel_and_records_outcomes() {
     assert_eq!(status["repo"]["last_sync"]["source"], "grove state");
 }
 
-/// The reads of old worktrees' submodules (`ls-files --stage`, `status --ignore-submodules=none`, `for-each-ref
-/// --contains HEAD`; tiers note §6.1) and of worktrees under a temporary directory change no worktree and no
-/// submodule.
+/// The reads of old worktrees' submodules (`ls-files --stage`, `config --file .gitmodules`, `rev-parse
+/// --absolute-git-dir`, `status --ignore-submodules=none`, and with `--git-dir`: `for-each-ref --contains HEAD`,
+/// `rev-list --branches --not --remotes --tags`, `refs/stash`; tiers note §6.1) and of worktrees under a temporary
+/// directory change no worktree, no submodule and no submodule's git dir.
 #[test]
 fn reading_submodules_changes_nothing() {
     let world = World::build();
     let trees = submodules::build(&world);
-    let mut checkouts = vec![trees.alpha.clone(), trees.temporary.clone()];
-    for name in ["pub", "untracked", "unpushed", "uninit"] {
+    let mut checkouts = vec![trees.alpha.clone(), trees.temporary.clone(), trees.path("uninit")];
+    for name in submodules::INITIALIZED {
         checkouts.push(trees.path(name));
-    }
-    for name in ["pub", "untracked", "unpushed"] {
-        checkouts.push(trees.path(name).join(trees.sub));
+        if name != "deinit" {
+            checkouts.push(trees.path(name).join(trees.sub));
+            checkouts.push(trees.path(name).join(trees.inner));
+        }
     }
     let print = |c: &Path| {
         let refs = world.git(c, &["for-each-ref"]);
         fingerprint(&world, c) + &refs
     };
+    // The deinitialized submodule's git dir, which grove reads with --git-dir: its refs, HEAD, index and stash.
+    let deinit = trees.alpha.join(".git/worktrees/deinit/modules/patterns/kit");
+    assert!(deinit.join("HEAD").is_file(), "{}", deinit.display());
+    let print_git_dir = || {
+        let mut print = world.git(&deinit, &["for-each-ref"]);
+        print += &world.git(&deinit, &["rev-parse", "HEAD"]);
+        writeln!(print, "{:?}", std::fs::read(deinit.join("index")).ok()).unwrap();
+        print
+    };
+    let deinit_before = print_git_dir();
     let before: Vec<String> = checkouts.iter().map(|c| print(c)).collect();
     for args in [
         &["inbox"][..],
@@ -148,4 +160,5 @@ fn reading_submodules_changes_nothing() {
     for (checkout, before) in checkouts.iter().zip(before) {
         assert!(print(checkout) == before, "{} changed", checkout.display());
     }
+    assert!(print_git_dir() == deinit_before, "{} changed", deinit.display());
 }

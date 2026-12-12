@@ -28,69 +28,155 @@ fn cleanup<'a>(json: &'a Value, trees: &Worktrees) -> &'a Value {
     by_id(json, &id).unwrap_or_else(|| panic!("no cleanup item: {json:#}"))
 }
 
+/// Each old worktree's step and its `worktrees` entry (`submodules`, `force`), by worktree name.
+fn entries(cleanup: &Value, trees: &Worktrees) -> std::collections::BTreeMap<String, (String, Value, Value)> {
+    let steps = cleanup["next"].as_array().unwrap();
+    let worktrees = cleanup["facts"]["worktrees"]["value"].as_array().unwrap();
+    assert_eq!(steps.len(), worktrees.len());
+    steps
+        .iter()
+        .zip(worktrees)
+        .map(|(step, w)| {
+            let path = std::path::PathBuf::from(w["path"].as_str().unwrap());
+            let name = path.strip_prefix(&trees.dir).unwrap().display().to_string();
+            let step = step["manual"].as_str().unwrap().to_string();
+            (name, (step, w["submodules"].clone(), w["force"].clone()))
+        })
+        .collect()
+}
+
 #[test]
-fn old_worktrees_with_submodules_are_offered_force_only_when_every_submodule_is_safe() {
+#[allow(clippy::too_many_lines)] // one table: each case, its step and its facts
+fn old_worktrees_with_submodules_are_offered_force_only_when_nothing_would_be_lost() {
     let world = World::build();
     let trees = submodules::build(&world);
     let out = run(grove(&world, &["inbox", "--json"]));
     assert!([0, 3].contains(&out.code), "{}", out.stderr);
     let json = out.json();
     let cleanup = cleanup(&json, &trees);
-    assert_eq!(cleanup["title"], "alpha: 4 old worktrees", "{cleanup:#}");
+    assert_eq!(cleanup["title"], "alpha: 11 old worktrees", "{cleanup:#}");
     assert_eq!(cleanup["class"], "manual");
-    let steps: Vec<&str> = cleanup["next"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|s| s["manual"].as_str().unwrap())
-        .collect();
+    let entries = entries(cleanup, &trees);
     let alpha = trees.alpha.display();
-    let unpushed_head = world.git(
-        &trees.path("unpushed").join(trees.sub),
-        &["rev-parse", "--short=7", "HEAD"],
-    );
-    assert_eq!(
-        steps,
-        [
+    let short = |name: &str| trees.local[name][..7].to_string();
+    let (kit, inner) = (trees.sub, trees.inner);
+    let step = |name: &str, why: &str| {
+        let path = trees.path(name);
+        if why.is_empty() {
+            format!("git -C {alpha} worktree remove {}", path.display())
+        } else {
+            format!("git -C {alpha} worktree remove {} ({why})", path.display())
+        }
+    };
+    let facts = |count: usize, unclean: &[&str], unpublished: &[&str]| serde_json::json!({ "count": count, "unclean": unclean, "unpublished": unpublished });
+    let changes = format!("submodule {kit} has local changes: look first");
+    let expected = [
+        (
+            "pub",
             format!(
-                "git -C {alpha} worktree remove --force {} (1 submodule: each clean, its HEAD on a remote or a tag)",
+                "git -C {alpha} worktree remove --force {} (2 submodules: each clean, its HEAD on a remote or a tag)",
                 trees.path("pub").display()
             ),
-            // An uninitialized submodule holds nothing to lose.
-            format!(
-                "git -C {alpha} worktree remove --force {} (1 submodule: each clean, its HEAD on a remote or a tag)",
-                trees.path("uninit").display()
+            facts(2, &[], &[]),
+            true,
+        ),
+        // Only a submodule that was never initialized: plain `worktree remove` works, so no --force.
+        ("uninit", step("uninit", ""), facts(1, &[], &[]), false),
+        (
+            "untracked",
+            step("untracked", &changes),
+            facts(2, &[kit], &[]),
+            false,
+        ),
+        (
+            "modified",
+            step("modified", &changes),
+            facts(2, &[kit], &[]),
+            false,
+        ),
+        // A staged file in the submodule, and the worktree's own untracked file, named too.
+        (
+            "staged",
+            step("staged", &format!("{changes}; the worktree is dirty too")),
+            facts(2, &[kit], &[]),
+            false,
+        ),
+        // A nested submodule's untracked file makes its parent unclean too.
+        (
+            "nested",
+            step("nested", &changes),
+            facts(2, &[kit, inner], &[]),
+            false,
+        ),
+        (
+            "unpushed",
+            step(
+                "unpushed",
+                &format!(
+                    "submodule {kit} HEAD {} is on no remote or tag: push it or look first",
+                    short("unpushed")
+                ),
             ),
-            format!(
-                "git -C {alpha} worktree remove {} (submodule patterns/kit HEAD {} is on no remote or tag: push it \
-                 or look first)",
-                trees.path("unpushed").display(),
-                unpushed_head.trim()
+            facts(2, &[], &[kit]),
+            false,
+        ),
+        // HEAD is published, but a local branch is not: --force would delete it with the submodule's git dir.
+        (
+            "branch",
+            step(
+                "branch",
+                &format!(
+                    "submodule {kit} has commit {} on a local branch and on no remote or tag: push it or look first",
+                    short("branch")
+                ),
             ),
-            format!(
-                "git -C {alpha} worktree remove {} (submodule patterns/kit has local changes: look first)",
-                trees.path("untracked").display()
+            facts(2, &[], &[kit]),
+            false,
+        ),
+        // Deinitialized: no checkout, but the git dir with the local branch is still there.
+        (
+            "deinit",
+            step(
+                "deinit",
+                &format!(
+                    "submodule {kit} has commit {} on a local branch and on no remote or tag: push it or look first",
+                    short("deinit")
+                ),
             ),
-        ]
-    );
-
-    let worktrees = cleanup["facts"]["worktrees"]["value"].as_array().unwrap();
-    let facts: Vec<(&str, &Value, &Value)> = worktrees
-        .iter()
-        .map(|w| (w["path"].as_str().unwrap(), &w["submodules"], &w["force"]))
+            facts(1, &[], &[kit]),
+            false,
+        ),
+        (
+            "stash",
+            step("stash", &format!("submodule {kit} has a stash: look first")),
+            facts(2, &[], &[kit]),
+            false,
+        ),
+        // Every submodule passes, but the worktree itself is dirty.
+        (
+            "dirty",
+            step("dirty", "dirty: look first; git refuses to remove it"),
+            facts(2, &[], &[]),
+            false,
+        ),
+    ];
+    assert_eq!(entries.len(), expected.len(), "{entries:#?}");
+    let wrong: Vec<String> = expected
+        .into_iter()
+        .filter(|(name, step, submodules, force)| {
+            entries[*name] != (step.clone(), submodules.clone(), Value::Bool(*force))
+        })
+        .map(|(name, step, submodules, force)| {
+            format!(
+                "{name}:\n  want {step}\n       {submodules} force {force}\n  got  {:?}",
+                entries[name]
+            )
+        })
         .collect();
-    let sub = |unclean: &[&str], unpublished: &[&str]| serde_json::json!({ "count": 1, "unclean": unclean, "unpublished": unpublished });
-    assert_eq!(facts[0].1, &sub(&[], &[]));
-    assert_eq!(facts[0].2, true);
-    assert_eq!(facts[1].1, &sub(&[], &[]));
-    assert_eq!(facts[1].2, true);
-    assert_eq!(facts[2].1, &sub(&[], &["patterns/kit"]));
-    assert_eq!(facts[2].2, false);
-    assert_eq!(facts[3].1, &sub(&["patterns/kit"], &[]));
-    assert_eq!(facts[3].2, false);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 
     // Nothing was removed.
-    for name in ["pub", "uninit", "unpushed", "untracked"] {
+    for name in entries.keys() {
         assert!(trees.path(name).exists());
     }
 }
@@ -103,10 +189,7 @@ fn the_cleanup_item_is_new_when_force_changes() {
     let read = |world: &World| {
         let json = run(grove(world, &["inbox", "--json"])).json();
         let cleanup = cleanup(&json, &trees);
-        (
-            cleanup["rev"].clone(),
-            cleanup["facts"]["worktrees"]["value"][0]["force"].clone(),
-        )
+        (cleanup["rev"].clone(), entries(cleanup, &trees)["pub"].2.clone())
     };
     let (before, force) = read(&world);
     assert_eq!(force, true);
@@ -182,7 +265,7 @@ fn a_worktree_under_a_temporary_directory_is_hidden_as_scratch_and_not_folded() 
     assert_eq!(json["hidden"]["scratch"], 2, "{:#}", json["hidden"]);
     // Not folded: the cleanup item names the four old worktrees under home, not this one.
     let cleanup = cleanup(&json, &trees);
-    assert_eq!(cleanup["title"], "alpha: 4 old worktrees");
+    assert_eq!(cleanup["title"], "alpha: 11 old worktrees");
     assert!(!cleanup.to_string().contains(&temporary));
 
     let all = run(grove(&world, &["inbox", "--all", "--json"])).json();

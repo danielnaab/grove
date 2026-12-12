@@ -466,8 +466,8 @@ age rule: commit dates say little about agent worktrees, and the
 fixture's fixed dates would make one flaky. A repository's old worktrees become one `git.worktrees` item whose steps
 are `git -C MAIN worktree remove PATH` per worktree, as text (class `manual`): removing a checkout is the person's
 call, and git refuses a dirty one (the step says to look first). For a worktree with submodules, which git also
-refuses, the step is `--force` only when every submodule is clean and its `HEAD` is on a remote or a tag, and
-otherwise says why not ([tiers note](tiers.md) §6.1, D17). The worktrees' own items stay, with their ids, and
+refuses, the step is `--force` only when every submodule is clean and its git dir holds nothing that is on no
+remote or tag (`HEAD`, local branches, a stash), and otherwise says why not ([tiers note](tiers.md) §6.1, D17). The worktrees' own items stay, with their ids, and
 carry `folded_into`; they are not listed or counted on their own.
 
 **Scratch runs are hidden.** A `run.*` item whose workspace is under `/tmp`, `/var/tmp` or `$TMPDIR`, outside the

@@ -34,11 +34,13 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - Plan items have a `settled` fact, `[{ entry, state }]`, each entry and its state (`done`, `closed`, `taken`,
   `open`, `unknown`), so a plan that stays says which entries keep it. `grove show` prints it as `ENTRY: STATE; …`.
 - **Old worktrees with submodules** ([tiers note](docs/concepts/tiers.md) §6.1, D17). git refuses `git worktree
-  remove` for a worktree with submodules, so a `git.worktrees` item now checks each submodule, recursively and with
-  reads only: clean (no staged, modified or untracked file) and published (its `HEAD` on a remote-tracking branch or
-  a tag); an uninitialized one passes. When every check passes and the worktree is clean, the step is `git -C MAIN
-  worktree remove --force PATH (N submodules: each clean, its HEAD on a remote or a tag)`; otherwise it is the plain
-  step with why not, naming the first submodule that fails. It stays manual text. Each `worktrees` entry gains
+  remove` for a worktree with submodules, and `--force` deletes each submodule's whole git dir, so a `git.worktrees`
+  item now checks each submodule, recursively and with reads only: clean (no staged, modified or untracked file)
+  and published (its `HEAD` on a remote-tracking branch or a tag, no local branch with a commit on neither, no
+  stash), a deinitialized one by the git dir it left; one never initialized passes. When at least one submodule has
+  a git dir, every check passes and the worktree is clean, the step is `git -C MAIN worktree remove --force PATH (N
+  submodules: each clean, its HEAD on a remote or a tag)`; otherwise it is the plain step, with why not, naming the
+  first submodule that fails. It stays manual text. Each `worktrees` entry gains
   `submodules` (`count`, `unclean`, `unpublished`) and `force`, and the item's `rev` holds `force`.
 - **Worktrees under a temporary directory** (§6.2, D18): the `git.*` items of a worktree, not a main checkout, under
   `/tmp`, `/var/tmp` or `$TMPDIR`, outside home (a sync job's), are hidden by default as scratch (`"how": "scratch"`,

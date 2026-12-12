@@ -239,27 +239,44 @@ The potting-shed #46 case (merged by someone else, hours before, still listed) i
 
 git refuses `git worktree remove` for a worktree that contains submodules, even clean ones. The lead removed such
 worktrees with `--force` after checking every submodule by hand. The `git.worktrees` producer (`src/inbox/git.rs`)
-does the same check for each old worktree, with reads only (`git --no-optional-locks`):
+does the same check for each old worktree, with reads only (`git --no-optional-locks`).
+
+In a linked worktree a submodule's git dir is `$(git -C WT rev-parse --git-dir)/modules/NAME`, and `git worktree
+remove --force` deletes all of it: every local branch, stash and reflog, not only `HEAD`. So the check covers the
+whole git dir (amended by the lead after review of the build, 2026-12-12: it narrows when `--force` is offered,
+keeping this section's intent, no lost work):
 
 1. Its submodules: the gitlinks of `git -C WT ls-files --stage` (mode `160000`), recursively into each initialized
-   submodule's own gitlinks.
-2. Each initialized submodule (its directory has a `.git`) is **clean** when `git -C SUB status --porcelain=v2
-   --untracked-files=normal --ignore-submodules=none` prints nothing: untracked files count, since `--force`
-   deletes them; ignored files do not, since plain `worktree remove` deletes those too. It is **published** when
-   its `HEAD` is contained in a remote-tracking branch or a tag: `git -C SUB for-each-ref --contains HEAD --count=1
-   refs/remotes refs/tags` prints a line. An uninitialized submodule holds nothing to lose and passes both.
-3. The worktree itself must be clean (today's `dirty` fact).
+   submodule's own gitlinks. A gitlink that cannot be read counts as failing.
+2. A submodule **has a git dir** when `SUB/.git` exists (initialized; read through `git -C SUB rev-parse
+   --absolute-git-dir`) or, after `git submodule deinit`, its `modules/NAME` git dir is still there (`NAME` from the
+   `.gitmodules` of the checkout it is in, else its path). One with neither was never initialized, holds nothing to
+   lose, and passes.
+3. It is **clean** when `git -C SUB status --porcelain=v2 --untracked-files=normal --ignore-submodules=none` prints
+   nothing (a deinitialized one: its directory is empty): untracked files count, since `--force` deletes them;
+   ignored files do not, since plain `worktree remove` deletes those too.
+4. It is **published** when, read in its git dir (`git --git-dir`), all of these hold: its `HEAD` (unless unborn) is
+   contained in a remote-tracking branch or a tag (`for-each-ref --contains HEAD --count=1 refs/remotes refs/tags`
+   prints a line); no local branch has a commit on neither (`rev-list -n1 --branches --not --remotes --tags` prints
+   nothing); and there is no `refs/stash`. A deinitialized submodule's nested git dirs (under its `modules/`) are
+   checked the same way.
+5. The worktree itself must be clean (today's `dirty` fact).
 
-The step stays text (class `manual`):
+`--force` is offered only when at least one submodule has a git dir: when every submodule was never initialized,
+plain `git worktree remove` works, and that is the step. The step stays text (class `manual`):
 
 - every check passes: `git -C MAIN worktree remove --force WT (2 submodules: each clean, its HEAD on a remote or a
   tag)`;
 - otherwise: `git -C MAIN worktree remove WT` as today, followed by why not, naming the first submodule that
-  fails: `(submodule nix/patterns/kit has local changes: look first)`, `(submodule … HEAD 1a2b3c4 is on no remote
-  or tag: push it or look first)`, `(dirty: look first; git refuses to remove it)`.
+  fails, and adding `; the worktree is dirty too` when the worktree has changes of its own besides its submodules':
+  `(submodule nix/patterns/kit has local changes: look first)`, `(submodule … HEAD 1a2b3c4 is on no remote or tag:
+  push it or look first)`, `(submodule … has commit 1a2b3c4 on a local branch and on no remote or tag: push it or
+  look first)`, `(submodule … has a stash: look first)`, `(submodule … cannot be read: look first)`, or with no
+  submodule failing `(dirty: look first; git refuses to remove it)`.
 
 The `worktrees` fact's entries gain `submodules: { count, unclean: [path], unpublished: [path] }` and `force: bool`
-(added fields). `rev` adds `force`, so a worktree that becomes safe is new.
+(added fields). `unclean` also lists a submodule git could not read; `unpublished` is filled whether or not the
+submodule is clean. `rev` adds `force`, so a worktree that becomes safe is new.
 
 **D17.** The step stays manual text with `--force` in it. Alternative: make it a runnable `local` step. Not
 recommended now: removing a checkout is the person's call (inbox note §12), and `--force` is a deletion.

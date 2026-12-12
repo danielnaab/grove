@@ -1,6 +1,7 @@
 ---
-status: draft
+status: working
 sources:
+  - "Daniel, 2026-12-12: accepted all eighteen decisions (D1-D18) as recommended; the AGENTS.md exit-11 row is his edit"
   - "Daniel's decision, 2026-12-12 (potting-shed: task grove-inbox-cleanup, notebook/tasks/2026-12/grove-inbox-cleanup.md, 'grove tiers decided'): build all five of the lead's proposals: an agents tier with its own exit code, other hosts' items folded, superseded plans ended, a re-read after grove do, and housekeeping for worktrees with submodules and under /tmp"
   - "The lead's grove v0.12 brief, 2026-12-12: the evidence of 2026-12-09..12 (7 needs-you items on platform-vm, 1 real: 4 for another host, 1 superseded plan, 1 merged pull request, and the red forge.ci for notebook-app main among them)"
   - "potting-shed landing records: notebook/records/landing/2026-12/2026-12-10-grove-v0.11.0.md and its outcome (entry 1 failed its check at head 3248e7c9a882; entry 2 not reached), and 2026-12-10-grove-v0.11.0-b.md (#56 merged at 275660def7db, v0.11.0 tagged there): the superseded plan's head and tag are not the ones that landed (§4)"
@@ -424,6 +425,7 @@ All added; nothing renamed or removed.
 
 ## For Daniel
 
+Daniel accepted all eighteen as recommended (2026-12-12). The AGENTS.md row for exit 11 (§7.1) is his edit.
 Each with the recommendation; the alternative and why are at the decision.
 
 1. **D1.** Agents-only exits 11, a new family code. Recommend 11.

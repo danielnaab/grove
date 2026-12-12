@@ -6,14 +6,15 @@ mod common;
 use std::fmt::Write;
 use std::path::Path;
 
-use common::{World, run};
+use common::{World, run, submodules};
 
 /// Everything grove must not change in a checkout: HEAD, local branches and tags, the index's bytes, and every
 /// working-tree file.
 fn fingerprint(world: &World, checkout: &Path) -> String {
     let mut print = String::new();
     print += &world.git(checkout, &["rev-parse", "HEAD"]);
-    print += &world.git(checkout, &["symbolic-ref", "-q", "HEAD"]);
+    // HEAD's ref, or `HEAD` when detached (a submodule's).
+    print += &world.git(checkout, &["rev-parse", "--symbolic-full-name", "HEAD"]);
     print += &world.git(checkout, &["for-each-ref", "refs/heads", "refs/tags"]);
     let index = world.git(
         checkout,
@@ -113,4 +114,38 @@ fn sync_runs_remotes_in_parallel_and_records_outcomes() {
     let status = run(world.grove(&["status", "epsilon", "--json"])).json();
     assert_eq!(status["repo"]["last_sync"]["value"]["result"], "failed");
     assert_eq!(status["repo"]["last_sync"]["source"], "grove state");
+}
+
+/// The reads of old worktrees' submodules (`ls-files --stage`, `status --ignore-submodules=none`, `for-each-ref
+/// --contains HEAD`; tiers note §6.1) and of worktrees under a temporary directory change no worktree and no
+/// submodule.
+#[test]
+fn reading_submodules_changes_nothing() {
+    let world = World::build();
+    let trees = submodules::build(&world);
+    let mut checkouts = vec![trees.alpha.clone(), trees.temporary.clone()];
+    for name in ["pub", "untracked", "unpushed", "uninit"] {
+        checkouts.push(trees.path(name));
+    }
+    for name in ["pub", "untracked", "unpushed"] {
+        checkouts.push(trees.path(name).join(trees.sub));
+    }
+    let print = |c: &Path| {
+        let refs = world.git(c, &["for-each-ref"]);
+        fingerprint(&world, c) + &refs
+    };
+    let before: Vec<String> = checkouts.iter().map(|c| print(c)).collect();
+    for args in [
+        &["inbox"][..],
+        &["inbox", "--json"],
+        &["inbox", "--all", "--json"],
+    ] {
+        let mut cmd = world.grove(args);
+        cmd.env("TMPDIR", world.root.join("tmp"));
+        let out = run(cmd);
+        assert!([0, 3, 10].contains(&out.code), "grove {args:?}: {}", out.stderr);
+    }
+    for (checkout, before) in checkouts.iter().zip(before) {
+        assert!(print(checkout) == before, "{} changed", checkout.display());
+    }
 }

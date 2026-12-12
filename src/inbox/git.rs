@@ -35,10 +35,14 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State, Vec<Fold>) {
             Ok(Err(reason)) | Err(crate::error::Error { message: reason, .. }) => return Err(reason),
         };
         let drafts = checkout_items(ctx, setup, i, path, &status);
-        // Only a worktree with items can fold, so only those pay for the extra reads.
-        let old = (checkout.worktree && path != setup.repos[i].path && !drafts.is_empty())
-            .then(|| old_worktree(ctx, setup, i, path, &status, &drafts))
-            .flatten();
+        // Only a worktree with items can fold, so only those pay for the extra reads. A worktree under a temporary
+        // directory is a job's own, which removes it: it is hidden as scratch, not folded (tiers note §6.2).
+        let old = (checkout.worktree
+            && path != setup.repos[i].path
+            && !drafts.is_empty()
+            && !super::under_temporary(ctx, path))
+        .then(|| old_worktree(ctx, setup, i, path, &status, &drafts))
+        .flatten();
         Ok((drafts, old))
     });
     let mut drafts = Vec::new();
@@ -82,6 +86,9 @@ struct Old {
     merged: bool,
     behind: u64,
     dirty: bool,
+    submodules: Submodules,
+    /// Whether `git worktree remove --force` is offered: it has submodules, each clean and published, and is clean.
+    force: bool,
     /// The ids of its items.
     items: Vec<String>,
 }
@@ -117,18 +124,77 @@ fn old_worktree(
     if !merged {
         return None;
     }
+    let submodules = submodules(path);
+    let dirty = status.tree.dirty;
     Some(Old {
+        force: submodules.count > 0
+            && submodules.unclean.is_empty()
+            && submodules.unpublished.is_empty()
+            && !dirty,
+        submodules,
         path: path.to_path_buf(),
         branch: status.branch.clone(),
         tip: status.oid.clone(),
         merged,
         behind,
-        dirty: status.tree.dirty,
+        dirty,
         items: drafts
             .iter()
             .map(|d| format!("{}:{}:{}", d.kind, ctx.host, d.id))
             .collect(),
     })
+}
+
+/// An old worktree's submodules, checked as the lead did by hand before `git worktree remove --force`, which
+/// git needs for a worktree with submodules (tiers note §6.1). Reads only.
+#[derive(Default, serde::Serialize)]
+struct Submodules {
+    /// Every gitlink, recursively into each initialized submodule's own.
+    count: usize,
+    /// Initialized submodules with staged, modified or untracked files.
+    unclean: Vec<String>,
+    /// Initialized submodules whose `HEAD` is on no remote-tracking branch or tag.
+    unpublished: Vec<String>,
+    /// Why not `--force`, naming the first submodule that fails.
+    #[serde(skip)]
+    why_not: Option<String>,
+}
+
+fn submodules(worktree: &Path) -> Submodules {
+    let mut found = Submodules::default();
+    let mut dirs = vec![(worktree.to_path_buf(), String::new())];
+    while let Some((dir, prefix)) = dirs.pop() {
+        let Ok(Some(links)) = git::gitlinks(&dir) else {
+            continue;
+        };
+        let mut inner = Vec::new();
+        for link in links {
+            let name = format!("{prefix}{link}");
+            found.count += 1;
+            let sub = dir.join(&link);
+            // An uninitialized submodule holds nothing to lose.
+            if !sub.join(".git").exists() {
+                continue;
+            }
+            if git::clean(&sub).ok().flatten() != Some(true) {
+                found
+                    .why_not
+                    .get_or_insert_with(|| format!("submodule {name} has local changes: look first"));
+                found.unclean.push(name.clone());
+            } else if !git::head_published(&sub).unwrap_or(false) {
+                let head = git::rev_parse(&sub, "HEAD").ok().flatten().unwrap_or_default();
+                let short = head.get(..7).unwrap_or(&head);
+                found.why_not.get_or_insert_with(|| {
+                    format!("submodule {name} HEAD {short} is on no remote or tag: push it or look first")
+                });
+                found.unpublished.push(name.clone());
+            }
+            inner.push((sub, format!("{name}/")));
+        }
+        // Depth first, in the index's order.
+        dirs.extend(inner.into_iter().rev());
+    }
+    found
 }
 
 /// `git.worktrees`: one cleanup item for a repository's old worktrees. Its steps are `git worktree remove PATH`
@@ -140,10 +206,19 @@ fn cleanup(ctx: &Context, setup: &Setup, i: usize, worktrees: &[Old]) -> Draft {
     let next = worktrees
         .iter()
         .map(|w| {
-            let mut text = format!("git -C {main} worktree remove {}", w.path.display());
-            if w.dirty {
-                text.push_str(" (dirty: look first; git refuses to remove it)");
-            }
+            let path = w.path.display();
+            let text = if w.force {
+                format!(
+                    "git -C {main} worktree remove --force {path} ({}: each clean, its HEAD on a remote or a tag)",
+                    crate::output::plural(w.submodules.count, "submodule")
+                )
+            } else if let Some(why) = &w.submodules.why_not {
+                format!("git -C {main} worktree remove {path} ({why})")
+            } else if w.dirty {
+                format!("git -C {main} worktree remove {path} (dirty: look first; git refuses to remove it)")
+            } else {
+                format!("git -C {main} worktree remove {path}")
+            };
             Step::manual(text)
         })
         .collect();
@@ -157,6 +232,8 @@ fn cleanup(ctx: &Context, setup: &Setup, i: usize, worktrees: &[Old]) -> Draft {
                 "merged": w.merged,
                 "behind": w.behind,
                 "dirty": w.dirty,
+                "submodules": w.submodules,
+                "force": w.force,
             })
         })
         .collect();
@@ -166,7 +243,7 @@ fn cleanup(ctx: &Context, setup: &Setup, i: usize, worktrees: &[Old]) -> Draft {
     facts.insert("default_branch".into(), Draft::fact(&default, "git", now));
     let rev: Vec<serde_json::Value> = worktrees
         .iter()
-        .map(|w| json!([w.path, w.tip, w.dirty]))
+        .map(|w| json!([w.path, w.tip, w.dirty, w.force]))
         .collect();
     Draft {
         host: None,
@@ -201,6 +278,8 @@ struct Checkout<'a> {
     dir: String,
     label: String,
     identity: String,
+    /// Whether this is the repository's main checkout (not a worktree).
+    main: bool,
     /// Why no step may run here: the repository is production on this host.
     blocked: Option<String>,
 }
@@ -215,6 +294,7 @@ fn checkout_items(ctx: &Context, setup: &Setup, i: usize, path: &Path, status: &
         dir: path.display().to_string(),
         label: checkout_label(ctx, setup, i, path),
         identity: repo_identity(ctx, repo),
+        main: path == repo.path,
         blocked: setup
             .groups
             .is_production(i)
@@ -288,6 +368,7 @@ fn branch_item(c: &Checkout, branch: &str, status: &Status) -> Option<Draft> {
     facts.insert("behind".into(), Draft::fact(behind, "git", now));
     facts.insert("tip".into(), Draft::fact(sha(&head), "git", now));
     facts.insert("upstream_tip".into(), Draft::fact(sha(&up), "git", now));
+    facts.insert("checkout".into(), checkout_fact(c));
     // An unpushed branch dates from its tip; a branch behind, from the upstream's tip.
     let at = if kind == "git.unpushed" { &head } else { &up };
     Some(Draft {
@@ -334,6 +415,7 @@ fn dirty(c: &Checkout, status: &Status) -> Draft {
     let mut facts = BTreeMap::new();
     facts.insert("tree".into(), Draft::fact(&status.tree, "git", now));
     facts.insert("changed".into(), Draft::fact(&changed, "git", now));
+    facts.insert("checkout".into(), checkout_fact(c));
     Draft {
         host: None,
         kind: "git.dirty",
@@ -356,6 +438,12 @@ fn dirty(c: &Checkout, status: &Status) -> Draft {
         signer: None,
         ends_when: "the tree is clean",
     }
+}
+
+/// `checkout: { path, main }`: which checkout an item is of, so the scratch rule can be read from the item alone
+/// (tiers note §6.2).
+fn checkout_fact(c: &Checkout) -> crate::fact::Fact<serde_json::Value> {
+    Draft::fact(json!({ "path": c.path, "main": c.main }), "git", c.ctx.now)
 }
 
 /// `beta`, or `gamma (~/src/worktrees/gamma/feature)` for a worktree.

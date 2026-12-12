@@ -2,7 +2,9 @@
 //!
 //! Every call goes through here with `--no-optional-locks`, `GIT_TERMINAL_PROMPT=0` and no pager. Reads:
 //! `status --porcelain=v2 --branch` (branch, upstream, ahead/behind, tree), `config --get-regexp` (raw remote
-//! URLs, before `insteadOf`), `worktree list --porcelain`, and the mtime of `FETCH_HEAD`.
+//! URLs, before `insteadOf`), `worktree list --porcelain`, and the mtime of `FETCH_HEAD`. For an old worktree's
+//! submodules: `ls-files --stage` (the gitlinks), `status --porcelain=v2 --ignore-submodules=none` and
+//! `for-each-ref --contains HEAD`.
 //!
 //! The only command that changes anything is `fetch` (for `grove sync`), with
 //! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs (and `FETCH_HEAD`) only.
@@ -400,6 +402,52 @@ pub fn refs(dir: &Path, pattern: &str) -> Result<Vec<String>> {
             .map(str::to_string)
             .collect(),
     )
+}
+
+/// The submodule paths `dir`'s index records (its gitlinks, mode `160000`), in the index's order; `None` when git
+/// cannot read the index.
+pub fn gitlinks(dir: &Path) -> Result<Option<Vec<String>>> {
+    Ok(read(dir, &["ls-files", "--stage", "-z"])?.map(|out| {
+        out.split('\0')
+            .filter_map(|entry| {
+                let (meta, path) = entry.split_once('\t')?;
+                meta.starts_with("160000 ").then(|| path.to_string())
+            })
+            .collect()
+    }))
+}
+
+/// Whether `dir`'s tree is clean for `git worktree remove --force`: no staged, modified or untracked file, nor
+/// any in its own submodules (`status --porcelain=v2 --untracked-files=normal --ignore-submodules=none` prints
+/// nothing). Ignored files do not count. `None` when git cannot tell.
+pub fn clean(dir: &Path) -> Result<Option<bool>> {
+    Ok(read(
+        dir,
+        &[
+            "status",
+            "--porcelain=v2",
+            "--untracked-files=normal",
+            "--ignore-submodules=none",
+        ],
+    )?
+    .map(|out| out.trim().is_empty()))
+}
+
+/// Whether `dir`'s `HEAD` is contained in a remote-tracking branch or a tag (`for-each-ref --contains HEAD
+/// --count=1 refs/remotes refs/tags` prints a line). False when git cannot tell.
+pub fn head_published(dir: &Path) -> Result<bool> {
+    Ok(read(
+        dir,
+        &[
+            "for-each-ref",
+            "--contains",
+            "HEAD",
+            "--count=1",
+            "refs/remotes",
+            "refs/tags",
+        ],
+    )?
+    .is_some_and(|out| !out.trim().is_empty()))
 }
 
 /// The top of the checkout `dir` is in (`None` outside one).

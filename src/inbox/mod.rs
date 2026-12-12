@@ -1013,22 +1013,31 @@ pub(crate) fn mark_hidden(ctx: &Context, items: &mut [Item]) -> crate::hide::Hid
     hidden
 }
 
-/// Whether an item is a pot run in a scratch workspace: one under a temporary directory (`/tmp`, `/var/tmp` or
-/// `$TMPDIR`), outside the home directory, that is no checkout grove knows. Agents clone there to test, and stop
-/// there for grants nobody needs to give; such items are hidden by default (§12), and `--all` shows them.
+/// Whether an item is in a scratch place, hidden by default (§12), and shown by `--all`: a pot run whose workspace
+/// is under a temporary directory and is no checkout grove knows (agents clone there to test, and stop there for
+/// grants nobody needs to give); or a `git.*` item of a worktree, not a main checkout, under a temporary directory
+/// (a job's own, such as vault-sync's; tiers note §6.2).
 fn in_scratch(ctx: &Context, item: &Item) -> bool {
+    let fact = |name: &str| item.facts.get(name).and_then(|f| f.value.as_ref().ok());
+    if item.kind.starts_with("git.") {
+        return fact("checkout").is_some_and(|c| {
+            c["main"] == false
+                && c["path"]
+                    .as_str()
+                    .is_some_and(|p| under_temporary(ctx, Path::new(p)))
+        });
+    }
     if !item.kind.starts_with("run.") || item.repo.is_some() {
         return false;
     }
-    let Some(path) = item
-        .facts
-        .get("workspace")
-        .and_then(|f| f.value.as_ref().ok())
-        .and_then(Value::as_str)
-        .map(Path::new)
-    else {
+    let Some(path) = fact("workspace").and_then(Value::as_str).map(Path::new) else {
         return false;
     };
+    under_temporary(ctx, path)
+}
+
+/// Whether `path` is under a temporary directory (`/tmp`, `/var/tmp` or `$TMPDIR`) and outside the home directory.
+pub(crate) fn under_temporary(ctx: &Context, path: &Path) -> bool {
     if path.starts_with(&ctx.home) {
         return false;
     }

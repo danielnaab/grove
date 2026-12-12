@@ -8,6 +8,8 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+pub mod submodules;
+
 pub struct World {
     _dir: tempfile::TempDir,
     /// The world's root: `home/` and `remotes/` live here.

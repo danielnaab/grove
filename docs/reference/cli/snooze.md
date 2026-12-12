@@ -131,6 +131,7 @@ $ grove inbox beta --all --json
     "needs_you": 1,
     "agents": 0,
     "housekeeping": 2
+  },
 ...
 }
 

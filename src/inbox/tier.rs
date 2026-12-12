@@ -74,11 +74,13 @@ fn pull(facts: &BTreeMap<String, Fact<Value>>) -> &'static str {
         return AGENTS;
     }
     let merge = value("merge");
+    let blocked_by = |word: &str| {
+        merge
+            .and_then(|m| m["blocked_by"].as_array())
+            .is_some_and(|b| b.iter().any(|w| w == word))
+    };
     // 5. a conflict: a rebase is the agent's.
-    if merge
-        .and_then(|m| m["blocked_by"].as_array())
-        .is_some_and(|b| b.iter().any(|w| w == "not mergeable"))
-    {
+    if blocked_by("not mergeable") {
         return AGENTS;
     }
     // 6, 7. a release branch lands through a plan, which Daniel signs, unless it needs a rebase first.
@@ -88,6 +90,11 @@ fn pull(facts: &BTreeMap<String, Fact<Value>>) -> &'static str {
     if release {
         let rebase = value("land").is_some_and(|l| l["fast_forward"] == false);
         return if rebase { AGENTS } else { NEEDS_YOU };
+    }
+    // A repository that allows no merge commits: grove offers no merge, so it is Daniel's to merge in the browser
+    // (§2.3: `merge commits not allowed` keeps row 9), even where an agent may merge.
+    if blocked_by(super::merge::NO_MERGE_COMMITS) {
+        return NEEDS_YOU;
     }
     // 8. an agent may merge it; 9. his merge or his approval; 10. no merge fact: grove cannot say an agent may.
     match merge.and_then(|m| m["merger"].as_str()) {
@@ -193,6 +200,12 @@ mod tests {
             pr(&[("pull", agents_pull("success")), ("merge", agent.clone())]),
             AGENTS
         );
+        // Merge commits not allowed: Daniel's, even where an agent may merge (§2.3's bullet).
+        let no_merge_commits = json!({ "merger": "agent", "blocked_by": ["merge commits not allowed"] });
+        assert_eq!(
+            pr(&[("pull", agents_pull("success")), ("merge", no_merge_commits)]),
+            NEEDS_YOU
+        );
         let you = json!({ "merger": "you", "blocked_by": ["mergeable unknown"] });
         assert_eq!(pr(&[("pull", agents_pull("success")), ("merge", you)]), NEEDS_YOU);
         assert_eq!(pr(&[("pull", agents_pull("none"))]), NEEDS_YOU);
@@ -209,6 +222,15 @@ mod tests {
             NEEDS_YOU
         );
         assert_eq!(pr(&[("pull", release.clone()), ("land", ff(false))]), AGENTS);
+        // Whether it is a fast-forward unknown (null), or no land fact at all: never moved to an agent.
+        assert_eq!(
+            pr(&[
+                ("pull", release.clone()),
+                ("merge", agent.clone()),
+                ("land", json!({ "fast_forward": null }))
+            ]),
+            NEEDS_YOU
+        );
         assert_eq!(pr(&[("pull", release), ("merge", agent)]), NEEDS_YOU);
     }
 }

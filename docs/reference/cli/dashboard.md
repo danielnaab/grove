@@ -29,10 +29,10 @@ grove · testhost · 4 need you · 2 for agents · 1 elsewhere · 1 housekeeping
 │release                                                               ││Open PR · homelab #25: docs(monarch): plan a  │
 │  Sign     plan 2026-12-01-tool-0.3.0: unsigned, expires 2099…    sign││read-only importer for the ledger and wire it │
 │runs                                                                  ││into the nightly job (yours, CI success)      │
-│  Review   beta              a1b2    in review, 2 commits (1 …    read││Pull request #25 is yours; CI is success. Open│
+│  Review   beta     a1b2    in review, 2 commits (1 unsigned)     read││Pull request #25 is yours; CI is success. Open│
 │forge                                                                 ││it to review.                                 │
-│▸ Open   ● homelab           #25   ✓ docs(monarch): plan a re…    read││                                              │
-│  Open   ! grove             #7    ✗ Review the column layout     read││  cd ~/src/homelab                            │
+│▸ Open   ● homelab  #25   ✓ docs(monarch): plan a read-only i…    read││                                              │
+│  Open   ! grove    #7    ✗ Review the column layout              read││  cd ~/src/homelab                            │
 │for agents                                                            ││  grove open . --pr 25                        │
 │  + beta  1 red CI                                                    ││                                              │
 │  + knowledge-base-kit  1 pull request                                ││read, runs here (testhost)                    │
@@ -98,7 +98,8 @@ right pane lists its items, and the status line says its repository or host and 
 each tier's visible items (`4 need you · 2 for agents · 1 elsewhere · 1 housekeeping`), leaving out a folded tier
 with none.
 
-The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/snapshots/tui/).
+The exact screens are the snapshots in [tests/snapshots/tui/](../../../tests/snapshots/tui/); the screen above is
+`lines-closed-120.txt`, less its empty rows.
 
 | key | does | the command it is |
 |---|---|---|

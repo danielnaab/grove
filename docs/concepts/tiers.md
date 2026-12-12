@@ -20,7 +20,7 @@ for a day among the noise. Five `release.unreleased` items that week were the le
 
 Daniel decided (2026-12-12) to build all five changes below as grove v0.12. This note makes them exact. It is to
 be built test-first. The choices the decision left open are numbered (**D1** …) where they come up, and listed one
-line each under [For Daniel](#for-daniel) at the end. Nothing here is implemented.
+line each under [For Daniel](#for-daniel) at the end. grove v0.12 implements it.
 
 What does not change: ids, `rev`, `short`, classes, steps, `grove show`, `grove do` and its confirm rules. A tier
 says who acts first; it never makes a step run, and it never changes who may confirm one. An agent still cannot

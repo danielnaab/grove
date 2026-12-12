@@ -3,7 +3,8 @@
 --   cd rex && lua test_grove.lua        (nix flake check runs it as checks.rex-lua)
 --
 -- testdata/inbox.json is `grove inbox --json` in the fixture estate (tests/fixtures/world.sh DIR estate, host
--- testhost), with the world's home directory replaced by /home/fixture. The layer and host scripts run under
+-- testhost), with the world's home directory replaced by /home/fixture, and its tiers and summary as grove 0.12
+-- decides them (kit's release for agents, mac's and old-mac's items elsewhere). The layer and host scripts run under
 -- /bin/sh against a stub grove in a temporary directory, never the real one.
 
 package.path = "./?.lua;" .. package.path
@@ -90,7 +91,7 @@ test("exit 3 (partial) still shows the items, and says which sources failed", fu
     forge = { state = "failed", detail = "timed out" }, landing = { state = "absent" } }
   local again = assert(grove.parse_inbox({ ok = false, code = 3, stdout = dkjson.encode(doc), stderr = "" }, decode))
   eq(#again.items, 17, "items")
-  eq(grove.pick_title(again), "grove inbox · testhost · 11 need you · unread: forge, pot")
+  eq(grove.pick_title(again), "grove inbox · testhost · 6 need you · unread: forge, pot")
 end)
 
 test("another exit raises grove's last stderr line", function()
@@ -175,20 +176,20 @@ end)
 
 -- pick_items
 
-test("needs-you items first, in grove's order, then housekeeping", function()
+test("needs-you items first, in grove's order, then for agents, elsewhere and housekeeping", function()
   local rows = grove.pick_items(fixture_doc())
   local ids = {}
   for i, r in ipairs(rows) do ids[i] = r.id end
   eq(ids, {
     "plan:2026-11-30-tool-0.3.0",
     "plan:2026-11-29-site-1.0.1",
-    "release:git.example.org/daniel/kit",
     "plan:2026-11-01-alpha",
     "run:testhost:a1b2:2026-11-20T09:00:00",
     "stop:testhost:repo:git.example.org/daniel/alpha",
+    "host:testhost:switch:.workstation",
+    "release:git.example.org/daniel/kit",
     "doctor:mac:bindings/credential/api.example",
     "host:mac:switch:.workstation",
-    "host:testhost:switch:.workstation",
     "report:mac",
     "report:old-mac",
     "git.behind:testhost:/home/fixture/src/gamma:main",
@@ -216,6 +217,20 @@ test("the second line marks another host's item and why it only shows", function
   eq(sub["plan:2026-11-01-alpha"], "manual · Land plan · show only: a step is for a person to do")
   eq(sub["host:testhost:switch:.workstation"], "host · Switch")
   eq(sub["git.unpushed:testhost:/home/fixture/src/beta:main"], "housekeeping · push · Push")
+  eq(sub["release:git.example.org/daniel/kit"], "for agents · push · Prepare release")
+end)
+
+test("an item with no tier, or one this module does not know, counts as needing you", function()
+  local doc = fixture_doc()
+  doc.items = {
+    { id = "a", title = "a", tier = "housekeeping", class = "read", next = { {} } },
+    { id = "b", title = "b", class = "read", next = { {} } },
+    { id = "c", title = "c", tier = "someday", class = "read", next = { {} } },
+  }
+  local rows = grove.pick_items(doc)
+  local ids = {}
+  for i, r in ipairs(rows) do ids[i] = r.id end
+  eq(ids, { "b", "c", "a" })
 end)
 
 test("an item grove ran a step on since the saved read says so first", function()
@@ -247,6 +262,20 @@ test("items folded into a cleanup item are left out: the cleanup item lists them
   eq(#rows, 16)
 end)
 
+test("nothing needs you: one row counts the other tiers, and they follow", function()
+  local doc = fixture_doc()
+  local kept = {}
+  for _, item in ipairs(doc.items) do
+    if item.tier ~= "needs_you" then kept[#kept + 1] = item end
+  end
+  doc.items = kept
+  local rows = grove.pick_items(doc)
+  eq(rows[1].id, grove.NOTHING_ID)
+  eq(rows[1].subtitle, "1 for agents · 4 elsewhere · 6 housekeeping items below")
+  eq(rows[2].id, "release:git.example.org/daniel/kit")
+  eq(#rows, 12)
+end)
+
 test("nothing needs you: one row says so, housekeeping follows", function()
   local doc = fixture_doc()
   local kept = {}
@@ -276,7 +305,7 @@ test("at most MAX_ITEMS rows", function()
 end)
 
 test("the picker's title carries the host and the count", function()
-  eq(grove.pick_title(fixture_doc()), "grove inbox · testhost · 11 need you")
+  eq(grove.pick_title(fixture_doc()), "grove inbox · testhost · 6 need you")
   eq(grove.pick_title({ host = "h", summary = { needs_you = 1 } }), "grove inbox · h · 1 needs you")
 end)
 
@@ -306,12 +335,12 @@ end)
 test("a saved inbox's title says how old it is; a fresh read's does not", function()
   local doc = fixture_doc()
   local now = grove.parse_time(doc.observed_at) + 125
-  eq(grove.pick_title(doc, now), "grove inbox · testhost · 11 need you")
+  eq(grove.pick_title(doc, now), "grove inbox · testhost · 6 need you")
   doc.cached = true
-  eq(grove.pick_title(doc, now), "grove inbox · testhost · 11 need you · saved 2m ago")
-  eq(grove.pick_title(doc), "grove inbox · testhost · 11 need you", "no clock")
+  eq(grove.pick_title(doc, now), "grove inbox · testhost · 6 need you · saved 2m ago")
+  eq(grove.pick_title(doc), "grove inbox · testhost · 6 need you", "no clock")
   doc.sources = { pot = { state = "failed", detail = "x" } }
-  eq(grove.pick_title(doc, now), "grove inbox · testhost · 11 need you · saved 2m ago · unread: pot")
+  eq(grove.pick_title(doc, now), "grove inbox · testhost · 6 need you · saved 2m ago · unread: pot")
 end)
 
 -- layer_spec, host_argv, shq

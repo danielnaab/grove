@@ -11,7 +11,7 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   verb, the facts grove already reads and where it runs, the same in every view. **`agents`**: `release.unreleased`
   (preparing a release is the lead's; Sign plan stays yours), `forge.ci` (red CI is an agent's to fix), and an
   agent's pull request whose next step is the agent's (a draft, CI pending or red, not mergeable, a release branch
-  that needs a rebase, or one an agent may merge). **`elsewhere`**: every item that runs on another host, decided
+  that needs a rebase, or one an agent may merge; a repository that allows no merge commits keeps it yours). **`elsewhere`**: every item that runs on another host, decided
   first; on that host it is listed in full. Both are folded like housekeeping: one line per repository
   (`kit  1 release`) or per host (`mac  1 switch · 1 report · 1 doctor`), in `grove inbox` and the dashboard.
 - **Exit 11** (for agents): `grove inbox` and `grove watch --once` exit 11 when no item that needs you is visible
@@ -70,6 +70,9 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   counts them.
 - `grove show` says who acts first on its class line (`· for agents`, `· on HOST`).
 - A saved inbox's tiers are decided again when it is read, so one saved by an older grove shows the new tiers.
+- The Rex module accepts `grove inbox`'s exit 11, and its picker lists what needs you first (an item with no or an
+  unknown tier counts as needing you), then items for agents (marked `for agents`), another host's, and
+  housekeeping; with nothing needing you its first row counts the other tiers.
 
 ## 0.11.0
 

@@ -524,6 +524,27 @@ fn whose_next_step_a_pull_request_is_decides_its_tier() {
     assert!(reds.iter().all(|i| i["tier"] == "agents"), "{reds:#?}");
 }
 
+/// A repository that allows no merge commits: grove offers no merge, so an agent's green pull request is Daniel's to
+/// merge in the browser, even where an agent may merge (tiers note §2.3).
+#[test]
+fn no_merge_commits_keeps_an_agents_pull_request_with_you() {
+    let tw = tier_world();
+    tw.forgejo.put(
+        "/api/v1/repos/daniel/alpha",
+        &json!({"allow_merge_commits": false, "allow_rebase": true, "allow_squash_merge": true,
+                "default_branch": "main", "full_name": "daniel/alpha", "id": 7, "name": "alpha"}),
+    );
+    tw.alpha4("agent/alpha-build", "success", |_| {});
+    assert_eq!(
+        tw.merge(&tw.id("alpha#4")),
+        (
+            "needs_you".into(),
+            json!("agent"),
+            json!(["merge commits not allowed"])
+        )
+    );
+}
+
 /// Exit 11 when only items for agents are visible, 10 with a needs-you item, 3 over both; the lines, the summary
 /// line and `--tier agents`.
 #[test]
@@ -635,7 +656,7 @@ fn another_hosts_items_fold_here_and_are_listed_in_full_there() {
     // --tier elsewhere lists them, by host; `grove show` says where.
     let out = run(world.grove(&["inbox", "--tier", "elsewhere"]));
     assert!(out.stdout.contains("not here: it runs on mac"), "{}", out.stdout);
-    assert!(out.stdout.contains("\n4 items for 2 hosts"), "{}", out.stdout);
+    assert!(out.stdout.contains("\n4 items on 2 hosts"), "{}", out.stdout);
     let switch = mac.iter().find(|i| i["kind"] == "host.step").unwrap();
     let shown = run(world.grove(&["show", switch["short"].as_str().unwrap()]));
     assert!(shown.stdout.contains(" · on mac\n"), "{}", shown.stdout);

@@ -195,7 +195,8 @@ function M.grove_args(item)
   return { "show", item.id }
 end
 
--- The picker's second line: [done N ago · confirming ·] [housekeeping ·] class · verb [· on HOST] [· show only: WHY]
+-- The picker's second line: [done N ago · confirming ·] [for agents · | housekeeping ·] class · verb [· on HOST]
+-- [· show only: WHY]. Another host's item (tier `elsewhere`) says `on HOST`.
 -- "done N ago · confirming" (at `now`, seconds since the epoch) marks an item grove ran a step on after the saved
 -- read (grove/1's `acted`): what the row shows may be the state before that step, until the next full read.
 function M.subtitle(item, host, now)
@@ -204,7 +205,11 @@ function M.subtitle(item, host, now)
     local ago = M.age(item.acted.at, now)
     parts[#parts + 1] = (ago and ("done " .. ago) or "done") .. " · confirming"
   end
-  if item.tier == "housekeeping" then parts[#parts + 1] = "housekeeping" end
+  if item.tier == "agents" then
+    parts[#parts + 1] = "for agents"
+  elseif item.tier == "housekeeping" then
+    parts[#parts + 1] = "housekeeping"
+  end
   parts[#parts + 1] = tostring(item.class or "?")
   if type(item.verb) == "string" and item.verb ~= "" then parts[#parts + 1] = item.verb end
   if type(item.where) == "string" and item.where ~= "" and item.where ~= host then
@@ -217,26 +222,33 @@ function M.subtitle(item, host, now)
   return table.concat(parts, " · ")
 end
 
--- The picker's items, and a table from each pick id to its grove item. grove's order is kept: what needs you
--- first, then housekeeping, each in the order grove printed it. Hidden items are left out, and so are items folded
+-- The picker's items, and a table from each pick id to its grove item. What needs you comes first (tier `needs_you`;
+-- an item with no tier, or one this module does not know, counts as needing you), then the items for agents, another
+-- host's items, and housekeeping (grove's tiers, docs/concepts/tiers.md), each in the order grove printed it. Hidden items are left out, and so are items folded
 -- into a cleanup item (`folded_into`: its steps name each old worktree), as the dashboard does. When nothing needs you,
 -- the first row says so (id M.NOTHING_ID, no grove item).
 function M.pick_items(doc, now)
   local host = doc.host
-  local needs, rest = {}, {}
+  local needs = {}
+  local folded = { agents = {}, elsewhere = {}, housekeeping = {} }
   for _, item in ipairs(doc.items or {}) do
     if type(item) == "table" and type(item.id) == "string" and not item.hidden and not item.folded_into then
-      if item.tier == "housekeeping" then rest[#rest + 1] = item else needs[#needs + 1] = item end
+      local tier = folded[item.tier]
+      if tier then tier[#tier + 1] = item else needs[#needs + 1] = item end
     end
   end
   local rows, by_id = {}, {}
   if #needs == 0 then
-    local n = #rest
+    local counts = {}
+    local a, e, h = #folded.agents, #folded.elsewhere, #folded.housekeeping
+    if a > 0 then counts[#counts + 1] = a .. " for agents" end
+    if e > 0 then counts[#counts + 1] = e .. " elsewhere" end
+    if h > 0 then counts[#counts + 1] = h .. " housekeeping item" .. (h == 1 and "" or "s") end
     rows[1] = {
       id = M.NOTHING_ID,
       title = "Nothing needs you",
-      subtitle = n == 0 and ("grove inbox on " .. tostring(host or "this host") .. " is empty")
-        or (n .. " housekeeping item" .. (n == 1 and "" or "s") .. " below"),
+      subtitle = #counts == 0 and ("grove inbox on " .. tostring(host or "this host") .. " is empty")
+        or (table.concat(counts, " · ") .. " below"),
     }
   end
   local function add(item)
@@ -249,8 +261,9 @@ function M.pick_items(doc, now)
     }
     by_id[item.id] = item
   end
-  for _, item in ipairs(needs) do add(item) end
-  for _, item in ipairs(rest) do add(item) end
+  for _, list in ipairs({ needs, folded.agents, folded.elsewhere, folded.housekeeping }) do
+    for _, item in ipairs(list) do add(item) end
+  end
   return rows, by_id
 end
 

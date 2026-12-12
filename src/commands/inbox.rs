@@ -248,7 +248,7 @@ fn print_tier(ctx: &Context, inbox: &Inbox, tier: &str) {
                 plural(listed.len(), "item"),
                 repositories(groups.len())
             ),
-            ELSEWHERE => format!("{} for {}", plural(listed.len(), "item"), hosts(groups.len())),
+            ELSEWHERE => format!("{} on {}", plural(listed.len(), "item"), hosts(groups.len())),
             _ => format!(
                 "{} in {}",
                 plural(listed.len(), "housekeeping item"),

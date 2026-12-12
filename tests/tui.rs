@@ -1697,6 +1697,11 @@ fn rows_are_columns_at_170_120_and_80() {
     snapshot("columns-170", &render(&app, 170, 34));
     snapshot("columns-120", &render(&app, 120, 34));
     snapshot("columns-80", &render(&app, 80, 34));
+    // The default view, every line closed (dashboard.md's sketch).
+    let mut closed = columns_app();
+    closed.expanded.clear();
+    select_title(&mut closed, "homelab #25");
+    snapshot("lines-closed-120", &render(&closed, 120, 22));
 
     let ctx = ctx();
     let item = app.current().unwrap();
@@ -1798,6 +1803,24 @@ fn the_status_line_has_the_full_title() {
     assert_eq!(
         screen.lines().nth(28).unwrap(),
         "▸ alpha · 1 unpushed  (git.example.org/daniel/alpha)"
+    );
+}
+
+/// The title counts each tier's visible items; hidden ones go after housekeeping, or after the need-you count when
+/// there is no housekeeping to show.
+#[test]
+fn the_title_says_hidden_after_need_you_without_housekeeping() {
+    let items: Vec<Item> = items().into_iter().filter(|i| i.kind != "git.unpushed").collect();
+    let mut app = App::new("testhost");
+    app.apply(Ok(Snapshot {
+        inbox: Inbox::new(&ctx(), items, sources(), None),
+        ctx: ctx(),
+        actions: Vec::new(),
+    }));
+    let screen = render(&app, 170, 30);
+    assert!(
+        screen.starts_with("grove · testhost · 2 need you (1 hidden) · 1 elsewhere · read"),
+        "{screen}"
     );
 }
 

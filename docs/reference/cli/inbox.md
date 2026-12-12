@@ -300,7 +300,7 @@ old-mac  1 report
     next: on old-mac: grove here --report, signed and copied here (see the setup guide)
     not here: it runs on old-mac; grove shows it and never runs it here
 
-4 items for 2 hosts
+4 items on 2 hosts
 
 ```
 

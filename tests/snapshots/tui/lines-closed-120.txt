@@ -1,0 +1,22 @@
+grove · testhost · 4 need you · 2 for agents · 1 elsewhere · 1 housekeeping (1 hidden) · read 3s ago · forge 4m ago
+┌ inbox ───────────────────────────────────────────────────────────────┐┌ Open PR 67d974 ──────────────────────────────┐
+│release                                                               ││Open PR · homelab #25: docs(monarch): plan a  │
+│  Sign     plan 2026-12-01-tool-0.3.0: unsigned, expires 2099…    sign││read-only importer for the ledger and wire it │
+│runs                                                                  ││into the nightly job (yours, CI success)      │
+│  Review   beta     a1b2    in review, 2 commits (1 unsigned)     read││Pull request #25 is yours; CI is success. Open│
+│forge                                                                 ││it to review.                                 │
+│▸ Open   ● homelab  #25   ✓ docs(monarch): plan a read-only i…    read││                                              │
+│  Open   ! grove    #7    ✗ Review the column layout              read││  cd ~/src/homelab                            │
+│for agents                                                            ││  grove open . --pr 25                        │
+│  + beta  1 red CI                                                    ││                                              │
+│  + knowledge-base-kit  1 pull request                                ││read, runs here (testhost)                    │
+│elsewhere                                                             ││ends when the fixture changes                 │
+│  + mac  1 switch                                                     ││                                              │
+│housekeeping                                                          ││i: details (ids, revs, facts)                 │
+│  + alpha  1 unpushed                                                 ││                                              │
+│                                                                      ││                                              │
+│                                                                      ││                                              │
+└──────────────────────────────────────────────────────────────────────┘└──────────────────────────────────────────────┘
+history 15:40 ✓ pot review a1b2 --fetch (read)   15:12 ✗ exit 1 git -C ~/src/alpha push (push)
+▸ homelab #25 · docs(monarch): plan a read-only importer for the ledger and wire it into the nightly job (yours, CI suc…
+⏎ run  . more  i details  m mark  → ← open  c copy  s snooze  S snooze for  d dismiss  u unhide  a hidden  / filter  R r

@@ -318,11 +318,15 @@ fn title_parts(app: &App, now: SystemTime) -> Vec<(String, bool)> {
                 counts.push(format!("{n} {words}"));
             }
         }
+        // Hidden items are counted after housekeeping, or after the need-you count when there is none.
         let hidden = inbox.hidden.total();
-        if hidden > 0
-            && let Some(last) = counts.last_mut()
-        {
-            let _ = write!(last, " ({hidden} hidden)");
+        if hidden > 0 {
+            let at = if shown(HOUSEKEEPING) > 0 {
+                counts.len() - 1
+            } else {
+                0
+            };
+            let _ = write!(counts[at], " ({hidden} hidden)");
         }
         parts.extend(counts.into_iter().map(|c| (c, false)));
     }

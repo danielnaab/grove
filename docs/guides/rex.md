@@ -54,13 +54,18 @@ The module follows the ground rules of the Rex modules design (sources above):
 
 ## The picker
 
-Items keep grove's order: what needs you first, in the order `grove inbox` lists it, then housekeeping. Hidden
+Items keep grove's order: what needs you first, in the order `grove inbox` lists it (an item with no tier, or one
+the module does not know, counts as needing you), then the [tiers](../concepts/tiers.md) that do not: items for
+agents, another host's items, and housekeeping. Hidden
 items are left out, and so are items folded into a cleanup item (`folded_into`): the `git.worktrees` item lists
 their worktrees, as the dashboard does. Each row shows the item's title, its short id at the end, and a second line:
 
 ```text
 plan 2026-11-30-tool-0.3.0: unsigned, expires 2099-01-01                       a16105
 sign · Sign plan
+
+kit: 1 unreleased commit since v1.1.0                                          105d60
+for agents · push · Prepare release
 
 mac: switch .workstation, activated 3fe9a6f, HEAD 0eb634a                     be41cc
 host · Switch · on mac · show only: it runs on mac; grove shows it and never runs it here
@@ -69,7 +74,8 @@ beta: main 2 ahead of origin/main                                             9c
 housekeeping · push · Push
 ```
 
-The second line is `[done N ago · confirming ·] [housekeeping ·] CLASS · VERB [· on HOST] [· show only: WHY]`.
+The second line is `[done N ago · confirming ·] [for agents · | housekeeping ·] CLASS · VERB [· on HOST] [· show
+only: WHY]`; another host's item says `on HOST`.
 **done N ago · confirming** marks an item grove ran a step on after the saved read (`grove/1`'s `acted`): the row
 may show the state before that step until the next full read. `grove do` updates the saved inbox for what it
 touched, so you see this only when that could not happen (a full read was running) or for what it did not touch. **show only** marks an item that
@@ -93,8 +99,8 @@ it runs anything. An item that has ended since the list was saved is not found, 
 with both revs and not run. So a stale list can offer an item that `grove do` then refuses, never run something you
 did not see. Items that appeared since are missing until the next read; open the picker again a few seconds later.
 
-When nothing needs you, the first row says **Nothing needs you** (with the housekeeping count, if any); choosing it
-does nothing. When `grove inbox` exits 3 (partial: a source could not be read, so items may be missing), the picker
+When nothing needs you, the first row says **Nothing needs you**, counting the items of the other tiers listed
+below it (`1 for agents · 4 elsewhere · 6 housekeeping items below`); choosing it does nothing. When `grove inbox` exits 3 (partial: a source could not be read, so items may be missing), the picker
 still opens, and its title ends with `unread:` and the sources that failed. When `grove inbox` fails, the action
 fails with grove's last line of stderr, which Rex shows.
 

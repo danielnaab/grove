@@ -250,8 +250,12 @@ work):
 
 1. **Which git dirs.** Every git dir under the admin dir's `modules/`, found by walking the directories, at any
    depth, including the `modules/` inside each git dir (a directory with a `HEAD` is one; a name may hold slashes);
-   not from the index or `.gitmodules`. Also any `submodule.<name>.gitdir` the worktree's config sets (relative to
-   the admin dir), and the git dir of a checked-out submodule that keeps it inside its checkout.
+   not from the index or `.gitmodules`. A directory without a `HEAD` is part of a name with slashes only when it
+   holds directories alone, and at least one; anything else under a `modules/` tree (a partial or failed clone, a
+   stray file, an empty or unreadable directory) fails: `(modules/X is not a git dir grove can read: look first)`.
+   Also any `submodule.<name>.gitdir` the worktree's config sets, read relative to the admin dir (untested: git
+   writes the key only with `extensions.submodulePathConfig`, and no fixture does), and the git dir of a
+   checked-out submodule that keeps it inside its checkout.
 2. **Published.** A git dir `G` counts as published when `git --git-dir G rev-list -n1 --all --reflog --not
    --remotes` prints nothing: no branch, tag, note, stash, other ref or reflog reaches a commit that no
    remote-tracking branch does. Only `refs/remotes` counts as published; a tag local to a submodule is deleted with
@@ -284,7 +288,8 @@ step stays text (class `manual`):
 
 The `worktrees` fact's entries gain `submodules: { count, git_dirs, unclean: [path], unpublished: [name] }` and
 `force: bool` (added fields): `count` gitlinks, `git_dirs` the git dirs `--force` would delete. `unclean` also lists
-a submodule git could not read; `unpublished` lists every git dir that fails, clean or not. `rev` adds `force`, so a
+a submodule git could not read; `unpublished` lists every git dir that fails, clean or not, and
+each path under the admin dir that is no git dir grove can read. `rev` adds `force`, so a
 worktree that becomes safe is new.
 
 **D17.** The step stays manual text with `--force` in it. Alternative: make it a runnable `local` step. Not

@@ -33,7 +33,7 @@ impl Worktrees {
 }
 
 /// The worktrees whose submodules [`build`] initializes.
-pub const INITIALIZED: [&str; 20] = [
+pub const INITIALIZED: [&str; 21] = [
     "pub",
     "untracked",
     "unpushed",
@@ -54,6 +54,7 @@ pub const INITIALIZED: [&str; 20] = [
     "badhead",
     "relative",
     "deinit-published",
+    "partial",
 ];
 
 /// The worktrees whose `patterns/kit` [`build`] deinitializes after making its case.
@@ -271,6 +272,11 @@ fn lost_cases(world: &World, dir: &Path, local: &mut BTreeMap<&'static str, Stri
         &["submodule", "deinit", "-q", "-f", "patterns/kit"],
     );
 
+    // What a failed clone leaves under modules/: no HEAD, so no git dir grove can read.
+    let partial = git_dir(&dir.join("partial")).join("modules/partial");
+    std::fs::create_dir_all(partial.join("objects/pack")).unwrap();
+    std::fs::write(partial.join("config"), "[core]\n\tbare = false\n").unwrap();
+
     // Deinitialized with nothing on it that is not on a remote.
     submodule(
         world,
@@ -297,7 +303,7 @@ fn lost_cases(world: &World, dir: &Path, local: &mut BTreeMap<&'static str, Stri
 /// - `uninit`: no submodule initialized;
 /// - `deinit-published`: `patterns/kit` deinitialized, everything on its remote;
 /// - the cases of [`lost_cases`]: `orphan`, `nested-orphan`, `tag`, `reflog`, `notes`, `keep`, `subworktree`,
-///   `badhead`, `relative`;
+///   `badhead`, `relative`, `partial`;
 ///
 /// and `ROOT/tmp/vault-sync`, a worktree under the world's temporary directory (outside home), dirty.
 pub fn build(world: &World) -> Worktrees {

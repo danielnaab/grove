@@ -157,8 +157,9 @@ submodule ever initialized), it is the plain step, which git accepts. Otherwise 
 reason: `(submodule patterns/kit has local changes: look first)`, `(submodule patterns/kit HEAD 1a2b3c4 is on no
 remote: push it or look first)`, `(submodule patterns/kit has commit 1a2b3c4 on no remote (a branch, tag, other ref
 or reflog): push it or look first)`, `(submodule patterns/kit has a stash: look first)`, `(submodule patterns/kit
-has worktrees of its own: look first)`, `(submodule … HEAD cannot be read: look first)` or `(submodule … cannot be
-read: look first)`, with `; the worktree is dirty too` when it has changes of its own. Their own items keep their ids,
+has worktrees of its own: look first)`, `(submodule … HEAD cannot be read: look first)`, `(submodule … cannot be
+read: look first)` or `(modules/partial is not a git dir grove can read: look first)` for anything under a
+`modules/` tree that is no git dir, such as a failed clone, with `; the worktree is dirty too` when it has changes of its own. Their own items keep their ids,
 so `grove show` and `grove do` still find them; in JSON they carry `folded_into`, the cleanup item's id, and they
 are not counted on their own.
 

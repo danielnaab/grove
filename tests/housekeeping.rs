@@ -54,7 +54,7 @@ fn old_worktrees_with_submodules_are_offered_force_only_when_nothing_would_be_lo
     assert!([0, 3].contains(&out.code), "{}", out.stderr);
     let json = out.json();
     let cleanup = cleanup(&json, &trees);
-    assert_eq!(cleanup["title"], "alpha: 21 old worktrees", "{cleanup:#}");
+    assert_eq!(cleanup["title"], "alpha: 22 old worktrees", "{cleanup:#}");
     assert_eq!(cleanup["class"], "manual");
     let entries = entries(cleanup, &trees);
     let alpha = trees.alpha.display();
@@ -140,6 +140,16 @@ fn old_worktrees_with_submodules_are_offered_force_only_when_nothing_would_be_lo
         // Deinitialized: no checkout, but the git dir (and its nested one) with the local branch is still there.
         ("deinit", kept("deinit", kit), facts(1, 2, &[], &[kit]), false),
         ("relative", kept("relative", kit), facts(1, 2, &[], &[kit]), false),
+        // Under modules/ but no git dir grove can read (a failed clone): --force would delete it unchecked.
+        (
+            "partial",
+            step(
+                "partial",
+                "modules/partial is not a git dir grove can read: look first",
+            ),
+            facts(2, 2, &[], &["modules/partial"]),
+            false,
+        ),
         // Deinitialized with nothing to lose: its git dirs (kit's and inner's) are read past the checkout git
         // records for them, which is gone.
         (
@@ -307,7 +317,7 @@ fn a_worktree_under_a_temporary_directory_is_hidden_as_scratch_and_not_folded() 
     assert_eq!(json["hidden"]["scratch"], 2, "{:#}", json["hidden"]);
     // Not folded: the cleanup item names the old worktrees under home, not this one.
     let cleanup = cleanup(&json, &trees);
-    assert_eq!(cleanup["title"], "alpha: 21 old worktrees");
+    assert_eq!(cleanup["title"], "alpha: 22 old worktrees");
     assert!(!cleanup.to_string().contains(&temporary));
 
     let all = run(grove(&world, &["inbox", "--all", "--json"])).json();

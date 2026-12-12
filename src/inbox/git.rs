@@ -235,21 +235,31 @@ fn submodules(worktree: &Path) -> Submodules {
         dirs.extend(inner.into_iter().rev());
     }
     // Every git dir under the admin dir's modules/, at any depth, and any `submodule.<name>.gitdir`.
-    let mut under = Vec::new();
-    module_git_dirs(&admin.join("modules"), "", &mut under);
+    let mut walk = Walk {
+        admin: &admin,
+        git_dirs: Vec::new(),
+        unknown: Vec::new(),
+    };
+    walk.modules(&admin.join("modules"), "");
     match git::submodule_git_dirs(worktree) {
         Ok(set) => {
+            // Untested: git writes this key only with extensions.submodulePathConfig; read relative to the admin dir.
             for dir in set {
                 let path = admin.join(&dir);
-                if path.join("HEAD").is_file() && !under.iter().any(|(_, p)| *p == path) {
-                    module_git_dirs(&path.join("modules"), &format!("{dir}/"), &mut under);
-                    under.push((dir, path));
+                if walk.git_dirs.iter().any(|(_, p)| *p == path) || !path.exists() {
+                    continue;
+                }
+                if path.join("HEAD").is_file() {
+                    walk.git_dirs.push((dir.clone(), path.clone()));
+                    walk.modules(&path.join("modules"), &format!("{dir}/"));
+                } else {
+                    walk.unknown(&path);
                 }
             }
         }
         Err(_) => found.unreadable("."),
     }
-    git_dirs.extend(under);
+    git_dirs.extend(walk.git_dirs);
     found.git_dirs = git_dirs.len();
     for (name, dir) in &git_dirs {
         let why = match git::published(dir) {
@@ -271,32 +281,70 @@ fn submodules(worktree: &Path) -> Submodules {
         found.unpublished.push(name.clone());
         found.fail(why);
     }
+    for path in walk.unknown {
+        found.fail(format!("{path} is not a git dir grove can read: look first"));
+        found.unpublished.push(path);
+    }
     found
 }
 
-/// The git dirs under `modules` (an admin dir's or a git dir's `modules/`), at any depth, each with its name: a
-/// directory with a `HEAD` is one (a name may hold slashes), and its own `modules/` holds its submodules', named
-/// `NAME/INNER`.
-fn module_git_dirs(modules: &Path, prefix: &str, found: &mut Vec<(String, PathBuf)>) {
-    let Ok(entries) = std::fs::read_dir(modules) else {
-        return;
-    };
-    let mut paths: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.is_dir())
-        .collect();
-    paths.sort();
-    for path in paths {
-        let name = format!(
-            "{prefix}{}",
-            path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
-        );
-        if path.join("HEAD").is_file() {
-            found.push((name.clone(), path.clone()));
-            module_git_dirs(&path.join("modules"), &format!("{name}/"), found);
-        } else {
-            module_git_dirs(&path, &format!("{name}/"), found);
+/// What a walk of the `modules/` trees under a worktree's admin dir finds.
+struct Walk<'a> {
+    admin: &'a Path,
+    /// Git dirs, each with its name: its path under `modules/`, one inside another's `modules/` as `OUTER/INNER`.
+    git_dirs: Vec<(String, PathBuf)>,
+    /// What is there but is no git dir grove can read (a partial clone, a stray file, an empty or unreadable
+    /// directory), by its path from the admin dir: `--force` would delete it unchecked.
+    unknown: Vec<String>,
+}
+
+impl Walk<'_> {
+    fn unknown(&mut self, path: &Path) {
+        let shown = path.strip_prefix(self.admin).unwrap_or(path);
+        self.unknown.push(shown.display().to_string());
+    }
+
+    /// The git dirs under `modules` (an admin dir's or a git dir's `modules/`), at any depth: a directory with a
+    /// `HEAD` is one, and its own `modules/` holds its submodules'; a directory without one is part of a name that
+    /// holds slashes, so it must hold directories alone, and at least one. Anything else is unknown.
+    fn modules(&mut self, modules: &Path, prefix: &str) {
+        if !modules.exists() {
+            return;
+        }
+        self.names(modules, prefix);
+    }
+
+    fn names(&mut self, dir: &Path, prefix: &str) {
+        let Ok(entries) = std::fs::read_dir(dir) else {
+            self.unknown(dir);
+            return;
+        };
+        let mut paths: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
+        paths.sort();
+        for path in paths {
+            let name = format!(
+                "{prefix}{}",
+                path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default()
+            );
+            if !path.is_dir() {
+                self.unknown(&path);
+            } else if path.join("HEAD").is_file() {
+                self.git_dirs.push((name.clone(), path.clone()));
+                self.modules(&path.join("modules"), &format!("{name}/"));
+            } else if std::fs::read_dir(&path).is_ok_and(|d| {
+                let mut any = false;
+                for e in d {
+                    match e {
+                        Ok(e) if e.path().is_dir() => any = true,
+                        _ => return false,
+                    }
+                }
+                any
+            }) {
+                self.names(&path, &format!("{name}/"));
+            } else {
+                self.unknown(&path);
+            }
         }
     }
 }

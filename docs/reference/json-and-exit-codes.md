@@ -74,7 +74,8 @@ have a `checkout` fact, `{ path, main }` (`main`: the repository's main checkout
 `git.worktrees` item's `worktrees` fact has `submodules`, `{ count, git_dirs, unclean: [path], unpublished: [name]
 }` (`count`: gitlinks, nested ones included; `git_dirs`: the submodule git dirs `--force` would delete; `unclean`:
 paths from the worktree's top, including a submodule git could not read; `unpublished`: git dirs by their name under
-`modules/` that would lose a commit or could not be read, clean or not), and `force`, whether its step is `git
+`modules/` that would lose a commit or could not be read, clean or not, and paths from the admin dir, such as
+`modules/partial`, that are no git dir grove can read), and `force`, whether its step is `git
 worktree remove --force`.
 
 An **ask** (`grove ask add`, [`cli/ask.md`](cli/ask.md)) is an item of kind `ask`, group `asks`, id

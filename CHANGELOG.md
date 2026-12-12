@@ -37,7 +37,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   remove` for a worktree with submodules, and `--force` deletes the worktree's admin dir with every submodule git
   dir under it. A `git.worktrees` item now checks, with reads only, every git dir under that admin dir's `modules/`
   (found by walking it, not from the index): no worktrees of its own, a readable or unborn `HEAD`, and no commit
-  that a branch, tag, note, stash, other ref or reflog reaches and no remote-tracking branch does; and that each
+  that a branch, tag, note, stash, other ref or reflog reaches and no remote-tracking branch does (anything there that
+  is no git dir grove can read, such as a failed clone, fails too); and that each
   checked-out submodule is clean. When at least one such git dir exists, every check passes and the worktree is
   clean, the step is `git -C MAIN worktree remove --force PATH (N submodules: each clean, every commit on a
   remote)`; otherwise it is the plain step, with the first reason. It stays manual text. Each `worktrees` entry

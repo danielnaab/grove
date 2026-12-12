@@ -69,6 +69,11 @@ absent when the steps merged or landed none. The forge cache's closed records ar
 fact, `[{ entry, state }]` in the plan's order, where `entry` is the entry as the lander renders it and `state` is
 `done`, `closed`, `taken`, `open` or `unknown`. A plan whose every entry is `done`, `closed` or `taken` has no item.
 
+**Housekeeping** ([tiers note](../concepts/tiers.md) §6, added fields): `git.unpushed`, `git.behind` and `git.dirty`
+have a `checkout` fact, `{ path, main }` (`main`: the repository's main checkout, not a worktree). Each entry of a
+`git.worktrees` item's `worktrees` fact has `submodules`, `{ count, unclean: [path], unpublished: [path] }` (paths
+from the worktree's top, nested ones included), and `force`, whether its step is `git worktree remove --force`.
+
 An **ask** (`grove ask add`, [`cli/ask.md`](cli/ask.md)) is an item of kind `ask`, group `asks`, id
 `ask:HOST:DATE-SLUG`, whose `facts.ask` holds the agent's words (`title`, `why`, `requested_by`), what grove observed
 when it was filed (`filed`: `at`, `user`, `claudecode`, `rex_block`), `ends_when`, `expires` and the `declared` class of

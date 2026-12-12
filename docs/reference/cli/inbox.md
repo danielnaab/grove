@@ -9,6 +9,7 @@ sources:
   - "The saved inbox (--cached), for Rex's picker, asked for by Daniel 2026-12-07: a read took 7-8 s on platform-vm"
   - "Read your writes, marked acted items and Write plan (docs/concepts/inbox.md §18), agreed by Daniel 2026-12-08"
   - "Superseded plans end (docs/concepts/tiers.md §4, D14 and D15), accepted by Daniel 2026-12-12"
+  - "Housekeeping: old worktrees with submodules and worktrees under a temporary directory (docs/concepts/tiers.md §6, D17 and D18, accepted by Daniel 2026-12-12)"
 ---
 
 # grove inbox
@@ -24,7 +25,7 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `git.unpushed` | git | branch ahead of its upstream, or with no upstream while the repository has a remote | `git -C PATH push` (push); with no upstream, `git -C PATH push -u REMOTE BRANCH` (push) |
 | `git.behind` | git, as of the last fetch | clean branch behind its upstream, not ahead | `git -C PATH merge --ff-only @{u}` (local) |
 | `git.dirty` | git | checkout with uncommitted changes | none: committing is yours |
-| `git.worktrees` | git | repository with old worktrees that have items (below) | `git -C MAIN worktree remove PATH` per worktree, as text (manual): removing a checkout is yours |
+| `git.worktrees` | git | repository with old worktrees that have items (below) | `git -C MAIN worktree remove PATH` per worktree, as text (manual): removing a checkout is yours; `--force` only for a worktree whose submodules are each clean and on a remote or a tag (below) |
 | `run.review` | `pot runs --json` (runs/1 or runs/2) | pot run in `review` | `pot review ID --fetch` in its workspace (read) |
 | `run.stopped` | `pot runs --json` (runs/1 or runs/2) | workspace whose newest run is a stop not granted since, in a checkout that is still there | pot's `fix`, when it is `pot grant …` (sign); otherwise its text (manual) |
 | `runner.stopped` | a pot runner's status file, `pot-runner-status/1` (homelab's), from `hosts.HOST.runners` | repository whose runner's newest run is a grant stop not granted since | `pot-runner-grant grant NAME --from CHECKOUT --commit SHA` in `~` (sign); see [runner.md](runner.md) |
@@ -121,7 +122,9 @@ here.
 Items you [snoozed or dismissed](snooze.md) are left out and counted (`hidden` in JSON); `--all` lists them
 too, each with how it is hidden. A pot run in a **scratch workspace** (under `/tmp`, `/var/tmp` or `$TMPDIR`,
 outside your home directory, and no checkout grove knows: the clones agents make to test in) is hidden the same
-way, by default (`"how": "scratch"`, counted in `hidden.scratch`); `--all` shows it. grove keeps nothing for it in
+way, by default (`"how": "scratch"`, counted in `hidden.scratch`); `--all` shows it. So are the `git.*` items of a
+**worktree** (not a main checkout) under one of those directories, outside home, such as a sync job's: the job
+removes it, so it is not folded into an old-worktrees item either. grove keeps nothing for it in
 `hidden.json`, so `grove unhide` has nothing to remove. `grove inbox` runs nothing; [`grove do`](do.md) runs an
 item's steps.
 
@@ -140,7 +143,13 @@ Every item has a **`tier`**:
 merged into the repository's default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
 last fetch) and behind it; unmerged work never folds. A repository's old worktrees become one
 `git.worktrees` item, whose steps are `git -C MAIN worktree remove PATH`, one per worktree, as text: grove never
-removes a checkout (a dirty one says so: git refuses to remove it until you look). Their own items keep their ids,
+removes a checkout (a dirty one says so: git refuses to remove it until you look). git refuses a worktree with
+submodules too, so for one grove checks each submodule, recursively, with reads only: it must be **clean** (no
+staged, modified or untracked file; ignored files do not count) and **published** (its `HEAD` on a remote-tracking
+branch or a tag); an uninitialized one passes. When every submodule passes and the worktree is clean, the step is
+`git -C MAIN worktree remove --force PATH (2 submodules: each clean, its HEAD on a remote or a tag)`; otherwise it is
+the plain step with why not, naming the first submodule that fails: `(submodule patterns/kit has local changes:
+look first)` or `(submodule patterns/kit HEAD 1a2b3c4 is on no remote or tag: push it or look first)`. Their own items keep their ids,
 so `grove show` and `grove do` still find them; in JSON they carry `folded_into`, the cleanup item's id, and they
 are not counted on their own.
 

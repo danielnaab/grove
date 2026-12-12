@@ -465,12 +465,16 @@ stay open for a long time (Daniel, 2026-12-02). On Daniel's machine every agent 
 age rule: commit dates say little about agent worktrees, and the
 fixture's fixed dates would make one flaky. A repository's old worktrees become one `git.worktrees` item whose steps
 are `git -C MAIN worktree remove PATH` per worktree, as text (class `manual`): removing a checkout is the person's
-call, and git refuses a dirty one (the step says to look first). The worktrees' own items stay, with their ids, and
+call, and git refuses a dirty one (the step says to look first). For a worktree with submodules, which git also
+refuses, the step is `--force` only when every submodule is clean and its `HEAD` is on a remote or a tag, and
+otherwise says why not ([tiers note](tiers.md) §6.1, D17). The worktrees' own items stay, with their ids, and
 carry `folded_into`; they are not listed or counted on their own.
 
 **Scratch runs are hidden.** A `run.*` item whose workspace is under `/tmp`, `/var/tmp` or `$TMPDIR`, outside the
 home directory, and no checkout grove knows is hidden by default, as if dismissed (`"how": "scratch"`); `--all`
-and the dashboard's `a` show it. It is a rule, not an entry in `hidden.json`.
+and the dashboard's `a` show it. It is a rule, not an entry in `hidden.json`. The `git.*` items of a worktree (not a
+main checkout) under such a directory, outside home, are hidden the same way and not folded: a job made it and
+removes it ([tiers note](tiers.md) §6.2, D18).
 
 **Exit 10 means needs you.** `grove inbox` exits 10 when an item in the needs-you tier is visible; housekeeping
 alone exits 0, so an agent's or a script's check is not set off by a dirty checkout (Daniel, 2026-12-02; this

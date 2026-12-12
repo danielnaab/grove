@@ -7,7 +7,7 @@
 //!   {KEY: {etag?, fetched_at, checked_at, status, facts?, next?, error?}}}`. `fetched_at` is the last 200;
 //!   `checked_at` the last 200 or 304, and it is the fact's `observed_at`. `next` is the next page's key.
 //! - `closed`: `{"OWNER/NAME#N": {merged, head_sha, observed_at}}`, pull requests `grove do` read closed right after
-//!   a step merged or landed them (tiers note §5). Such a record outranks an open list the forge sent before it (a
+//!   a step merged or landed them (tiers note §5). A merged one outranks an open list the forge sent before it (a
 //!   304 sends nothing new), so the item ends at once. It is dropped when a list fetched after it no longer has the
 //!   pull request, or after a day.
 //! - Writes are atomic (a temporary file, then a rename). A refresh holds `forge/NAME.lock` (created exclusively);
@@ -52,6 +52,13 @@ const CLOSED_FOR: Duration = Duration::from_secs(86_400);
 impl Closed {
     pub fn observed_at(&self) -> Option<SystemTime> {
         crate::output::parse_timestamp(&self.observed_at)
+    }
+
+    /// Still kept as of `now`: observed less than a day ago, and not in the future (a clock stepped back makes a
+    /// record expired, not eternal).
+    fn live(&self, now: SystemTime) -> bool {
+        self.observed_at()
+            .is_some_and(|at| at <= now && now.duration_since(at).unwrap_or_default() < CLOSED_FOR)
     }
 }
 
@@ -128,11 +135,19 @@ impl Cache {
     }
 
     /// The numbers of `slug`'s pull requests whose closed record outranks an open list the forge sent at
-    /// `fetched_at`: the record was observed then or later.
-    pub fn closed_since(&self, slug: &str, fetched_at: SystemTime) -> std::collections::BTreeSet<u64> {
+    /// `fetched_at`: the record was observed then or later, it says merged (a pull request closed unmerged can be
+    /// reopened, so only a list says whether it is open), and it is live as of `now` (a day at most, so reads of the
+    /// cache alone honour it too).
+    pub fn closed_since(
+        &self,
+        slug: &str,
+        fetched_at: SystemTime,
+        now: SystemTime,
+    ) -> std::collections::BTreeSet<u64> {
         let prefix = format!("{slug}#");
         self.closed
             .iter()
+            .filter(|(_, record)| record.merged && record.live(now))
             .filter_map(|(key, record)| {
                 let number = key.strip_prefix(&prefix)?.parse().ok()?;
                 (secs(record.observed_at()?) >= secs(fetched_at)).then_some(number)
@@ -156,13 +171,9 @@ impl Cache {
         });
     }
 
-    /// Drop the closed records older than a day.
+    /// Drop the closed records older than a day, or observed in the future.
     pub fn expire_closed(&mut self, now: SystemTime) {
-        self.closed.retain(|_, record| {
-            record
-                .observed_at()
-                .is_some_and(|at| now.duration_since(at).unwrap_or_default() < CLOSED_FOR)
-        });
+        self.closed.retain(|_, record| record.live(now));
     }
 
     pub fn blocked_until(&self) -> Option<SystemTime> {

@@ -50,9 +50,10 @@ of its `short`.
 
    After a step that merges or lands a pull request exits 0 (a pull request's Merge, Land or Land and tag, as
    `next` or `--alt`; a landing plan's Land, for each of its `merge` entries), grove also reads that pull request
-   by number, past the cache ([tiers](../../concepts/tiers.md) §5). Read closed, it is recorded in the forge cache,
-   and that record outranks an open list the forge sent before it (GitHub's 304 included), so the item ends at once
-   here, in the saved inbox and in every later read of the cache, until a list fetched after it decides again. A
+   by number, past the cache ([tiers](../../concepts/tiers.md) §5). Read closed, it is recorded in the forge cache;
+   a merged one's record outranks an open list the forge sent before it (GitHub's 304 included), so the item ends
+   at once here, in the saved inbox and in every later read of the cache, until a list fetched after it decides
+   again, for a day at most (one closed unmerged can be reopened, so only a list ends it). A
    landed pull request the forge still has open is read at most twice more, 1 s and then 2 s later; if it is still
    open, grove says so, and the saved inbox keeps the item, marked **done N ago · confirming**:
 
@@ -63,9 +64,17 @@ of its `short`.
    When that read fails, nothing is recorded, the item stays marked the same way, and grove says why:
 
    ```text
-   could not read daniel/alpha#4 again (status 500): it stays in the inbox, done and confirming
+   could not read daniel/alpha#4 again (forge error (500)): it stays in the inbox, done and confirming
      try: grove forge --refresh
    ```
+
+   Read closed but not recorded (another grove held the forge cache's lock past the deadline), it says `read
+   daniel/alpha#4 closed but could not record it (…)`, with the same `try:`.
+
+   Only the saved inbox (Rex's picker, `grove inbox --cached`) shows that mark after a still-open or failed re-read.
+   The dashboard and a live `grove inbox` derive the item from the forge facts the re-read refreshed, which are
+   newer than the step, so they show it without the mark; marking it there needs a change to how the mark is
+   judged, left for later.
 
    The steps' own exit still decides `grove do`'s. While another grove's refresh holds the forge cache's lock,
    grove waits for it, and takes its facts only when that refresh started after the steps ended; otherwise it reads
@@ -209,7 +218,7 @@ grove: no item run:testhost:ffff:2026-11-01T00:00:00 in the inbox (it may have e
 `--json` prints the results; the steps' own output goes to stderr (shown first here), so stdout stays one JSON
 document. A result whose steps merged or landed pull requests adds `reread`, one entry per pull request: `{"pull":
 "HOST/OWNER/NAME#N", "state": "closed", "merged": true, "observed_at": …}`, or `{"pull": …, "unknown": WHY}` when it
-could not be read.
+could not be read. A pull request read closed but not recorded has `state` and `merged` beside `unknown`.
 
 ```console
 $ grove do 40c7 --execute --json

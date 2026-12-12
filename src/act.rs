@@ -447,6 +447,16 @@ impl Again {
         }
         let reread = self.reread.get(n).map_or(&[][..], Vec::as_slice);
         if let Some(failed) = reread.iter().find(|r| r.unknown.is_some()) {
+            if failed.state.as_deref() == Some("closed") {
+                return vec![
+                    format!(
+                        "read {} closed but could not record it ({}): it stays in the inbox, done and confirming",
+                        failed.slug_number(),
+                        failed.unknown.as_deref().unwrap_or_default()
+                    ),
+                    "  try: grove forge --refresh".into(),
+                ];
+            }
             return vec![
                 format!(
                     "could not read {} again ({}): it stays in the inbox, done and confirming",
@@ -467,7 +477,8 @@ impl Again {
 }
 
 /// A pull request read again after a step merged or landed it (tiers note §5): its state, or why it could not be
-/// read. `grove do --json`'s `reread`.
+/// read (`unknown` alone), or its state and why it was not recorded (`unknown` beside `state`: read closed, but the
+/// forge cache's lock stayed busy, say). `grove do --json`'s `reread`.
 #[derive(Debug, Clone, Serialize)]
 pub struct Reread {
     /// `HOST/OWNER/NAME#N`.
@@ -495,7 +506,7 @@ impl Reread {
 
     /// Read closed, and recorded so.
     pub fn closed(&self) -> bool {
-        self.state.as_deref() == Some("closed")
+        self.state.as_deref() == Some("closed") && self.unknown.is_none()
     }
 
     /// `OWNER/NAME#N`, for people.
@@ -577,17 +588,18 @@ pub fn reread_pulls(ctx: &Context, setup: &crate::commands::Setup, item: &Item) 
                     std::thread::sleep(*wait);
                     continue;
                 }
-                if check.pull.state != "open"
-                    && let Err(why) = crate::forge::read::record_closed(&now, setup, index, &check)
-                {
-                    return Reread::unknown(pull, format!("read closed, but not recorded: {why}"));
-                }
+                let recorded = if check.pull.state == "open" {
+                    None
+                } else {
+                    crate::forge::read::record_closed(&now, setup, index, &check).err()
+                };
                 return Reread {
                     pull,
                     state: Some(check.pull.state.clone()),
                     merged: Some(check.pull.merged),
                     observed_at: Some(check.observed_at),
-                    unknown: None,
+                    // Read closed, but not recorded (the cache's lock stayed busy, say): it may still be listed.
+                    unknown: recorded,
                 };
             }
         })

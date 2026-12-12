@@ -458,7 +458,7 @@ fn one_forge(
         .map(|(t, pulls)| {
             pulls
                 .as_ref()
-                .map(|seen| cache.closed_since(&t.slug, seen.fetched_at))
+                .map(|seen| cache.closed_since(&t.slug, seen.fetched_at, now))
                 .unwrap_or_default()
         })
         .collect();

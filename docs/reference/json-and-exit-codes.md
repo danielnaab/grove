@@ -60,7 +60,8 @@ request has `merge` (`protection`, `approvals`, `allow_merge_commits`, `mergeabl
 
 **Re-read after `grove do`** ([tiers](../concepts/tiers.md) §5, an added field): a `grove do --json` result whose
 steps merged or landed pull requests has `reread`, one entry per pull request read again past the cache: `{ pull:
-"HOST/OWNER/NAME#N", state, merged, observed_at }`, or `{ pull, unknown: WHY }` when it could not be read. It is
+"HOST/OWNER/NAME#N", state, merged, observed_at }`, or `{ pull, unknown: WHY }` when it could not be read; read closed but not recorded in the forge
+cache, it has `state` and `merged` beside `unknown`. It is
 absent when the steps merged or landed none. The forge cache's closed records are grove's state, not `grove/1`.
 
 An **ask** (`grove ask add`, [`cli/ask.md`](cli/ask.md)) is an item of kind `ask`, group `asks`, id

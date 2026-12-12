@@ -1273,6 +1273,25 @@ fn a_closed_record_outranks_an_older_open_list_until_a_newer_list() {
     });
     assert!(!has_item(&fw, &id), "the closed record ends it");
 
+    // Closed unmerged: it may be reopened, so only a list ends it. A record from the future (a clock stepped back)
+    // or more than a day old hides nothing, even in a read of the cache alone.
+    for (merged, at) in [
+        (false, now),
+        (true, now + Duration::from_secs(3600)),
+        (true, now - Duration::from_secs(2 * 86_400)),
+    ] {
+        edit_cache(&fw, "github", |c| {
+            c["closed"]["danielnaab/lib#9"] = serde_json::json!({
+                "merged": merged, "head_sha": "f".repeat(40), "observed_at": rfc3339(at)
+            });
+        });
+        assert!(has_item(&fw, &id), "merged {merged}, observed {}", rfc3339(at));
+    }
+    edit_cache(&fw, "github", |c| {
+        c["closed"]["danielnaab/lib#9"]["observed_at"] = rfc3339(now).into();
+    });
+    assert!(!has_item(&fw, &id));
+
     // GitHub still answers the list with a 304 (its ETag has not moved): the record still outranks it.
     fw.github.take_log();
     assert_eq!(fw.grove(&["forge", "--refresh"]).code, 0);

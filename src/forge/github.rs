@@ -232,6 +232,7 @@ impl Forge for GitHub {
     fn review_requests(&self, cx: &Call, owners: &[String]) -> Read<Vec<PullRef>> {
         let mut all = Vec::new();
         let mut observed_at = cx.now;
+        let mut fetched_at = cx.now;
         for owner in owners {
             let key = format!(
                 "/search/issues?q=is:pr+is:open+review-requested:@me+user:{}&per_page=100",
@@ -263,11 +264,12 @@ impl Forge for GitHub {
             })?;
             all.extend(seen.value);
             observed_at = observed_at.min(seen.observed_at);
+            fetched_at = fetched_at.min(seen.fetched_at);
         }
         Ok(Seen {
             value: all,
             observed_at,
-            fetched_at: observed_at,
+            fetched_at,
         })
     }
 

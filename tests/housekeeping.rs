@@ -315,6 +315,21 @@ fn a_worktree_under_a_temporary_directory_is_hidden_as_scratch_and_not_folded() 
         "{json:#}"
     );
     assert_eq!(json["hidden"]["scratch"], 2, "{:#}", json["hidden"]);
+    // Hidden, so no tier's line lists or counts them (tiers note §1, §6.2).
+    for tier in ["housekeeping", "agents", "elsewhere"] {
+        assert!(
+            !json[tier].to_string().contains(&temporary),
+            "{tier}: {:#}",
+            json[tier]
+        );
+    }
+    let counted: usize = json["housekeeping"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| l["items"].as_array().unwrap().len())
+        .sum();
+    assert_eq!(json["summary"]["housekeeping"], serde_json::json!(counted));
     // Not folded: the cleanup item names the old worktrees under home, not this one.
     let cleanup = cleanup(&json, &trees);
     assert_eq!(cleanup["title"], "alpha: 22 old worktrees");

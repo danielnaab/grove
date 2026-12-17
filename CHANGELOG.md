@@ -18,6 +18,9 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   1 pin behind`. A pin at a bare commit or off release stays housekeeping (`tuteur upgrade` leaves it alone).
   Flake inputs do not fold: the ones tuteur moves besides its own follow a branch, to its newest signed commit,
   not to a release. Which pins the branch moves is not read: a pin the upgrade held back folds too.
+- **`[inbox] upgrade_branches`** in grove.toml (Daniel, 2026-12-17): other upgrade bots' head branches, added to
+  tuteur's built-in `patterns/upgrade`. Their pull requests are upgrades too, for agents, and fold no pins.
+  `grove config check` rejects a value that is no git branch name, `patterns/upgrade` itself, and `agent/*`.
 - `grove/1` (added fields): the `pull` fact's and `grove forge --json`'s `upgrade`; a `forge.pr`'s `pins` fact.
 
 ## 0.12.0

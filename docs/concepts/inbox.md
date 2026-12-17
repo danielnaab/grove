@@ -53,7 +53,7 @@ each step its action class, so grove never guesses a class from a command line.
 | `release.unreleased` | git: latest signed `vX.Y.Z`, `origin/main`, remote `agent/release-*` | provider with non-merge commits on `origin/main` after its latest release and no open plan (merge commits are not counted, so only merges since the tag is no item; Daniel, 2026-12-10) | `release-prepare` on Daniel's key (push; Decision 3) | a plan for it exists, or the tag lands (a plan's outcome says so before a fetch brings the tag, 2026-12-09) |
 | `plan.sign` | landing records (`landing-plan/1`) | plan with no `.sig`, not expired | `ssh-keygen -Y sign …` then `asst land --plan … --dry-run --sign-tags --json` (sign) | a valid `.sig` exists, or every entry is settled ([tiers](tiers.md) §4) |
 | `plan.land` | landing records, `.sig`, `.outcome.json` | signed plan with no outcome, or a stopped one, not expired | `asst land --plan ID.md --sign-tags` in the plan's folder (merge) | outcome: every entry done; or every entry is settled, whoever settled it ([tiers](tiers.md) §4, v0.12) |
-| `forge.pr` | forge facts | open PR requesting Daniel's review, his own, an agent's `agent/*` PR, or an upgrade bot's (`patterns/upgrade`, [tiers note](tiers.md) §2.4) | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14); Merge (merge) when it is yours and merge-ready ([reserved steps](reserved-steps.md) §1) | closed or merged |
+| `forge.pr` | forge facts | open PR requesting Daniel's review, his own, an agent's `agent/*` PR, or an upgrade bot's (`patterns/upgrade`, or a branch in `[inbox] upgrade_branches`; [tiers note](tiers.md) §2.4) | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14); Merge (merge) when it is yours and merge-ready ([reserved steps](reserved-steps.md) §1) | closed or merged |
 | `forge.credential` | the forge's credential command | forge whose read credential is missing | how to make and save a read token (manual, §14) | the command prints a token |
 | `forge.ci` | forge facts | red CI on a default branch | `grove open REPO --ci` (read) | green, or a newer commit |
 | `ask` | asks in grove's state (`grove ask add`, [reserved steps](reserved-steps.md) §3) | open ask | its steps as filed, each `max(declared, push)`, `argv[0]` resolved to an absolute path | its `ends_when` holds (a logged run, another item's end, a path), it expires (within 7 days), or `grove ask rm` |
@@ -456,7 +456,8 @@ decided (2026-12-01) that the inbox gets two tiers; v0.12 made them four (2026-1
   branch to land through its plan, his merge, or no merge facts). Listed in full.
 - **`agents`**: `release.unreleased`, `forge.ci`, and an agent's `forge.pr` whose next step is the agent's (a
   draft, CI pending or red, a conflict, a release branch to rebase, or a merge an agent may do), and an upgrade
-  bot's, with the repository's behind, tagged pattern and tuteur `pin.behind` items folded under it ([tiers note](tiers.md) §2.4,
+  bot's (tuteur's, with the repository's behind, tagged pattern and tuteur `pin.behind` items folded under it; or
+  another bot's, from `[inbox] upgrade_branches`, folding none) ([tiers note](tiers.md) §2.4,
   Daniel, 2026-12-16). One line per repository (`notebook-app · 1 red CI · 1 pull request`, `app · 1 upgrade · 1
   pin behind`); `grove inbox` exits 11 when they are all that is visible.
 - **`elsewhere`**: every item that runs on another host, decided first. One line per host (`mac · 1 switch · 3

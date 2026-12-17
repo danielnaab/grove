@@ -132,6 +132,12 @@ pub struct CiView {
 /// repository's `TUTEUR_PR_TOKEN`, which varies, so the branch is what grove recognises.
 pub const UPGRADE_BRANCH: &str = "patterns/upgrade";
 
+/// Whether `head` is an upgrade bot's branch: tuteur's ([`UPGRADE_BRANCH`]), or one grove.toml names in `[inbox]
+/// upgrade_branches` (another bot's; tiers note §2.4).
+pub fn is_upgrade(config: &crate::config::Config, head: &str) -> bool {
+    head == UPGRADE_BRANCH || config.upgrade_branches.iter().any(|b| b == head)
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[allow(clippy::struct_excessive_bools)] // independent facts about whose it is, each a `grove forge --json` field
 pub struct PullView {
@@ -141,7 +147,7 @@ pub struct PullView {
     pub mine: bool,
     /// The head branch starts with `agent/`.
     pub agent: bool,
-    /// The head branch is tuteur's upgrade branch ([`UPGRADE_BRANCH`]): an upgrade bot's pull request.
+    /// The head branch is an upgrade bot's ([`is_upgrade`]): tuteur's, or one grove.toml names.
     pub upgrade: bool,
     /// You are a requested reviewer, or the review search found it.
     pub review_requested: bool,
@@ -454,7 +460,7 @@ fn one_forge(
         ForgeKind::Forgejo => Box::new(Forgejo),
         ForgeKind::GitHub => Box::new(GitHub { api: cx.api.clone() }),
     };
-    let gathered = gather(adapter.as_ref(), &cx, forge, targets);
+    let gathered = gather(adapter.as_ref(), &cx, forge, targets, &setup.config);
 
     // What the refresh was, and how the cache records it.
     let failures = cx.failures.lock().expect("failures lock").clone();
@@ -643,7 +649,13 @@ enum Out {
 }
 
 #[allow(clippy::too_many_lines)] // the refresh's reads, in the order they depend on each other
-fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[Target]) -> Gathered {
+fn gather(
+    adapter: &dyn api::Forge,
+    cx: &Call,
+    forge: &ForgeConfig,
+    targets: &[Target],
+    config: &crate::config::Config,
+) -> Gathered {
     let owners: BTreeSet<String> = targets
         .iter()
         .map(|t| t.slug.split('/').next().unwrap_or_default().to_ascii_lowercase())
@@ -739,8 +751,9 @@ fn gather(adapter: &dyn api::Forge, cx: &Call, forge: &ForgeConfig, targets: &[T
         .map(|((slug, sha), r)| (format!("{slug}@{sha}"), r))
         .collect();
 
-    let (protections, candidates) =
-        merge_reads(adapter, cx, targets, &me, &reviews, &pulls, &pull_ci, &mut info);
+    let (protections, candidates) = merge_reads(
+        adapter, cx, targets, &me, &reviews, &pulls, &pull_ci, &mut info, config,
+    );
     Gathered {
         me,
         reviews,
@@ -773,6 +786,7 @@ fn merge_reads(
     pulls: &[Read<Vec<Pull>>],
     pull_ci: &BTreeMap<String, Read<api::Ci>>,
     info: &mut [Option<Read<api::RepoInfo>>],
+    config: &crate::config::Config,
 ) -> MergeReads {
     let login = me.as_ref().ok().map(|m| m.value.to_ascii_lowercase());
     let requested: BTreeSet<(String, u64)> = reviews
@@ -798,7 +812,7 @@ fn merge_reads(
             let me = |name: &str| login.as_deref() == Some(name.to_ascii_lowercase().as_str());
             let whose = me(&pull.author)
                 || pull.head.starts_with("agent/")
-                || pull.head == UPGRADE_BRANCH
+                || is_upgrade(config, &pull.head)
                 || pull.requested_reviewers.iter().any(|r| me(r))
                 || requested.contains(&(t.slug.to_ascii_lowercase(), pull.number));
             whose && !pull.draft && !pull.head_sha.is_empty() && ci_green
@@ -956,7 +970,7 @@ fn assemble(
                     PullView {
                         mine: is_me(&pull.author),
                         agent: pull.head.starts_with("agent/"),
-                        upgrade: pull.head == UPGRADE_BRANCH,
+                        upgrade: is_upgrade(&setup.config, &pull.head),
                         review_requested: pull.requested_reviewers.iter().any(|r| is_me(r))
                             || review_keys.contains(&(t.slug.to_ascii_lowercase(), pull.number)),
                         ci,

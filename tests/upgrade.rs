@@ -68,12 +68,12 @@ fn upgrade_world() -> (World, FakeForge) {
     (world, forgejo)
 }
 
-/// The forge lists app #7, opened by the steward on `head`, with CI green at its head.
+/// The forge lists app #7, opened by the upgrade-bot on `head`, with CI green at its head.
 fn open_pull(forgejo: &FakeForge, head: &str) {
     open_pull_with(forgejo, head, "success");
 }
 
-/// The forge lists app #7, opened by the steward on `head`, with CI `ci` at its head.
+/// The forge lists app #7, opened by the upgrade-bot on `head`, with CI `ci` at its head.
 fn open_pull_with(forgejo: &FakeForge, head: &str, ci: &str) {
     let sha = "7777777777777777777777777777777777777777";
     forgejo.put(
@@ -83,7 +83,7 @@ fn open_pull_with(forgejo: &FakeForge, head: &str, ci: &str) {
                  "html_url": "https://git.example.org/daniel/app/pulls/7", "id": 207, "mergeable": true,
                  "number": 7, "requested_reviewers": null, "state": "open", "title": "tuteur: upgrade",
                  "updated_at": "2026-12-14T06:00:00Z",
-                 "user": {"avatar_url": "", "full_name": "", "id": 9, "login": "steward"}}]),
+                 "user": {"avatar_url": "", "full_name": "", "id": 9, "login": "upgrade-bot"}}]),
     );
     // The owner's search, which says which repositories have open pull requests: the fixture's, and app #7.
     let search = "/api/v1/repos/issues/search?type=pulls&state=open&owner=daniel&limit=50";
@@ -93,7 +93,7 @@ fn open_pull_with(forgejo: &FakeForge, head: &str, ci: &str) {
         "number": 7, "pull_request": {"draft": false, "merged": false},
         "repository": {"full_name": "daniel/app", "id": 17, "name": "app", "owner": "daniel"}, "state": "open",
         "title": "tuteur: upgrade", "updated_at": "2026-12-14T06:00:00Z",
-        "user": {"avatar_url": "", "full_name": "", "id": 9, "login": "steward"}}));
+        "user": {"avatar_url": "", "full_name": "", "id": 9, "login": "upgrade-bot"}}));
     forgejo.put(search, &hits);
     forgejo.put(
         &format!("/api/v1/repos/daniel/app/commits/{sha}/status"),
@@ -142,7 +142,7 @@ fn an_upgrade_pull_request_is_for_agents_and_folds_the_repositorys_pins() {
     assert_eq!(pin["tier"], "housekeeping");
     assert!(pin.get("folded_into").is_none(), "{pin:#}");
 
-    // The steward's upgrade pull request: an inbox item for agents, whoever opened it.
+    // The upgrade-bot's upgrade pull request: an inbox item for agents, whoever opened it.
     open_pull(&forgejo, "patterns/upgrade");
     let json = refreshed(&world);
     let id = format!("pr:{}/daniel/app#7", forgejo.host());
@@ -205,7 +205,7 @@ fn an_upgrade_pull_request_is_for_agents_and_folds_the_repositorys_pins() {
     let out = inbox(&world, &["forge"]);
     assert!(
         out.stdout
-            .contains("app    #7  patterns/upgrade   steward  success  upgrade\n"),
+            .contains("app    #7  patterns/upgrade   upgrade-bot  success  upgrade\n"),
         "{}",
         out.stdout
     );
@@ -227,8 +227,8 @@ fn an_upgrade_pull_request_is_for_agents_and_folds_the_repositorys_pins() {
         out.stdout
     );
 
-    // Another branch of the steward's is no upgrade: not in the inbox, and the pin stays housekeeping.
-    open_pull(&forgejo, "steward/other");
+    // Another branch of the upgrade-bot's is no upgrade: not in the inbox, and the pin stays housekeeping.
+    open_pull(&forgejo, "upgrade-bot/other");
     let json = refreshed(&world);
     assert!(find(&json, |i| i["id"] == id.as_str()).is_none(), "{json:#}");
     assert!(app_pin(&json).get("folded_into").is_none());
@@ -286,4 +286,90 @@ fn only_a_tagged_pin_behind_folds_and_a_red_upgrade_stays_for_agents() {
     assert_eq!(pin["facts"]["state"]["value"], "off_release", "{pin:#}");
     assert!(pin.get("folded_into").is_none(), "off release: {pin:#}");
     assert_eq!(pin["tier"], "housekeeping");
+}
+
+/// Commit `text` at the end of the world's grove.toml (grove reads it at HEAD).
+fn configure(world: &World, text: &str) {
+    let ws = world.home.join(".workstation");
+    let toml = ws.join("grove/grove.toml");
+    let mut config = std::fs::read_to_string(&toml).unwrap();
+    config.push_str(text);
+    std::fs::write(&toml, config).unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "grove: inbox"]);
+}
+
+/// Another upgrade bot's branch is an upgrade only when grove.toml names it (`[inbox] upgrade_branches`); then its
+/// pull request is for agents as tuteur's is, and folds no pins: they are tuteur's to move.
+#[test]
+fn a_configured_upgrade_branch_is_for_agents_and_folds_no_pins() {
+    let (world, forgejo) = upgrade_world();
+    open_pull(&forgejo, "example-kit/upgrade");
+    let id = format!("pr:{}/daniel/app#7", forgejo.host());
+
+    // Not configured: no item, and the pin stays housekeeping.
+    let json = refreshed(&world);
+    assert!(find(&json, |i| i["id"] == id.as_str()).is_none(), "{json:#}");
+    assert!(app_pin(&json).get("folded_into").is_none());
+
+    configure(
+        &world,
+        "\n[inbox]\nupgrade_branches = [\"example-kit/upgrade\"]\n",
+    );
+    let json = refreshed(&world);
+    let pull = find(&json, |i| i["id"] == id.as_str()).unwrap_or_else(|| panic!("no {id}: {json:#}"));
+    assert_eq!(pull["tier"], "agents", "{pull:#}");
+    assert_eq!(
+        pull["title"],
+        "app #7: tuteur: upgrade (an upgrade bot's, CI success)"
+    );
+    assert_eq!(pull["facts"]["pull"]["value"]["upgrade"], true);
+    assert!(
+        pull["facts"]["merge"]["value"]["why"]
+            .as_array()
+            .unwrap()
+            .contains(&json!("an upgrade bot's pull request")),
+        "{pull:#}"
+    );
+    assert!(pull["facts"].get("pins").is_none(), "{pull:#}");
+    let pin = app_pin(&json);
+    assert!(pin.get("folded_into").is_none(), "{pin:#}");
+    assert_eq!(pin["tier"], "housekeeping");
+    let line = json["agents"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|l| l["name"] == "app")
+        .expect("an agents line for app");
+    assert_eq!(line["summary"], "1 upgrade");
+    let out = inbox(&world, &["forge"]);
+    assert!(
+        out.stdout
+            .contains("app    #7  example-kit/upgrade  upgrade-bot  success  upgrade\n"),
+        "{}",
+        out.stdout
+    );
+}
+
+/// A value that is no branch name is a config error that names the fix; grove reads nothing with it.
+#[test]
+fn an_invalid_upgrade_branch_is_a_config_error() {
+    let (world, _forgejo) = upgrade_world();
+    configure(
+        &world,
+        "\n[inbox]\nupgrade_branches = [\"example kit/upgrade\"]\n",
+    );
+    let out = inbox(&world, &["inbox"]);
+    assert_eq!(out.code, 1, "{}\n{}", out.stdout, out.stderr);
+    assert!(
+        out.stderr.contains(
+            "inbox.upgrade_branches: \"example kit/upgrade\" is not a branch name (write it as git does, such as \
+             \"example-kit/upgrade\")"
+        ),
+        "{}",
+        out.stderr
+    );
+    assert!(out.stderr.contains("  fix: $EDITOR "), "{}", out.stderr);
+    let out = inbox(&world, &["config", "check"]);
+    assert_eq!(out.code, 1, "{}", out.stderr);
+    assert!(out.stderr.contains("upgrade_branches"), "{}", out.stderr);
 }

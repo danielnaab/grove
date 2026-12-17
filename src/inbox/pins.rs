@@ -96,7 +96,8 @@ pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
 }
 
 /// Fold each repository's pins that tuteur's upgrade moves to a newer release under its open upgrade pull request
-/// (a `forge.pr` whose head is `patterns/upgrade`), so they are listed and counted there, not as housekeeping of
+/// (a `forge.pr` whose head is tuteur's `patterns/upgrade`; another bot's, from `[inbox] upgrade_branches`, folds
+/// none: the pins are tuteur's to move), so they are listed and counted there, not as housekeeping of
 /// their own (Daniel, 2026-12-16; tiers note §2.4). Those are its pattern pins (`pattern NAME`) and tuteur's own
 /// (`tuteur`) that are `behind` and pinned at a tag: `tuteur upgrade` moves a tagged pin to a newer tag, and leaves
 /// a pattern pinned at a bare commit alone; a pin off release is at no release to move on from. Flake inputs (`flake
@@ -113,7 +114,7 @@ pub fn fold(items: &mut [Item]) {
                 .facts
                 .get("pull")
                 .and_then(|f| f.value.as_ref().ok())
-                .is_some_and(|p| p["upgrade"] == true);
+                .is_some_and(|p| p["upgrade"] == true && p["head"] == crate::forge::read::UPGRADE_BRANCH);
         if let (true, Some(repo)) = (upgrade, &item.repo) {
             // tuteur pushes one branch per repository, so one pull request; the first read, if ever more.
             upgrades.entry(repo.clone()).or_insert(i);

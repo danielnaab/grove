@@ -2,8 +2,9 @@
 //! by parsing `grove forge` output.
 //!
 //! - `forge.pr`, `pr:FORGE_HOST/OWNER/NAME#N`: an open pull request that is yours, an agent's (`agent/*`), an
-//!   upgrade bot's (tuteur's `patterns/upgrade`), or requests your review; also a review request in a repository
-//!   grove has no checkout of. An upgrade bot's carries the `pin.behind` items it fixes (`pins::fold`). Next: `grove open . --pr
+//!   upgrade bot's (tuteur's `patterns/upgrade`, or a branch in `[inbox] upgrade_branches`), or requests your
+//!   review; also a review request in a repository grove has no checkout of. tuteur's carries the `pin.behind`
+//!   items it fixes (`pins::fold`). Next: `grove open . --pr
 //!   N` in the checkout (read); without a checkout, opening its URL is for you to do (manual).
 //! - `forge.ci`, `ci:FORGE_HOST/OWNER/NAME@BRANCH`: red CI on a default branch. Next: `grove open . --ci` (read).
 //! - The ids use the canonical forge identity (decision 6), so they are the same on every host and whatever a

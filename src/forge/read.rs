@@ -127,7 +127,13 @@ pub struct CiView {
     pub contexts: Vec<api::Context>,
 }
 
+/// The branch tuteur's weekly upgrade workflow force-pushes and opens its pull request from (`BRANCH:
+/// patterns/upgrade` in tuteur's `tuteur-upgrade.yaml`, since tuteur 0.3.0). Who opens it is the owner of the
+/// repository's `TUTEUR_PR_TOKEN`, which varies, so the branch is what grove recognises.
+pub const UPGRADE_BRANCH: &str = "patterns/upgrade";
+
 #[derive(Debug, Clone, Serialize)]
+#[allow(clippy::struct_excessive_bools)] // independent facts about whose it is, each a `grove forge --json` field
 pub struct PullView {
     #[serde(flatten)]
     pub pull: Pull,
@@ -135,11 +141,14 @@ pub struct PullView {
     pub mine: bool,
     /// The head branch starts with `agent/`.
     pub agent: bool,
+    /// The head branch is tuteur's upgrade branch ([`UPGRADE_BRANCH`]): an upgrade bot's pull request.
+    pub upgrade: bool,
     /// You are a requested reviewer, or the review search found it.
     pub review_requested: bool,
     pub ci: PullCi,
     /// What a merge needs, read only for a merge candidate (reserved-steps note §1.2): an open pull request that is
-    /// yours, an agent's or requests your review, no draft, with CI `success` at its head. Absent otherwise.
+    /// yours, an agent's, an upgrade bot's or requests your review, no draft, with CI `success` at its head. Absent
+    /// otherwise.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub merge: Option<MergeView>,
 }
@@ -751,9 +760,9 @@ type MergeReads = (
 );
 
 /// The merge reads of the merge candidates (reserved-steps note §1.2): an open pull request that is yours, an
-/// agent's or requests your review, no draft, with CI `success` at its head. Only they cost these reads: the
-/// repository (when not read already), its branch protection, and per candidate the pull request itself (GitHub)
-/// or its reviews (Forgejo, when the base's rule requires approvals).
+/// agent's, an upgrade bot's or requests your review, no draft, with CI `success` at its head. Only they cost these
+/// reads: the repository (when not read already), its branch protection, and per candidate the pull request itself
+/// (GitHub) or its reviews (Forgejo, when the base's rule requires approvals).
 #[allow(clippy::too_many_arguments)] // what the refresh read so far, by reference
 fn merge_reads(
     adapter: &dyn api::Forge,
@@ -789,6 +798,7 @@ fn merge_reads(
             let me = |name: &str| login.as_deref() == Some(name.to_ascii_lowercase().as_str());
             let whose = me(&pull.author)
                 || pull.head.starts_with("agent/")
+                || pull.head == UPGRADE_BRANCH
                 || pull.requested_reviewers.iter().any(|r| me(r))
                 || requested.contains(&(t.slug.to_ascii_lowercase(), pull.number));
             whose && !pull.draft && !pull.head_sha.is_empty() && ci_green
@@ -946,6 +956,7 @@ fn assemble(
                     PullView {
                         mine: is_me(&pull.author),
                         agent: pull.head.starts_with("agent/"),
+                        upgrade: pull.head == UPGRADE_BRANCH,
                         review_requested: pull.requested_reviewers.iter().any(|r| is_me(r))
                             || review_keys.contains(&(t.slug.to_ascii_lowercase(), pull.number)),
                         ci,

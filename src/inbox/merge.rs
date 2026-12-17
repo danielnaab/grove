@@ -1,9 +1,9 @@
 //! Merge on a pull request (`docs/concepts/reserved-steps.md` §1): whose merge it is, whether it is ready, and the
 //! steps that merge it through the forge's own tool, as argv.
 //!
-//! - **Whose** (`merger`, §1.1): `you` when the head is not `agent/*` (a person's pull request), the base's
-//!   protection requires approvals, its merge whitelist does not name the author, the head touches an authority path
-//!   (or which paths it touches is unknown), or the protection could not be read. Otherwise `agent`: the lead or the
+//! - **Whose** (`merger`, §1.1): `you` when the head is not `agent/*` (a person's or an upgrade bot's pull
+//!   request), the base's protection requires approvals, its merge whitelist does not name the author, the head
+//!   touches an authority path (or which paths it touches is unknown), or the protection could not be read. Otherwise `agent`: the lead or the
 //!   agent that opened it may merge it. GitHub has no such gate in grove's model, so only the first and the
 //!   authority rule apply there.
 //! - **Ready** (§1.2): open, no draft, head known, CI `success` at the head, the forge says it merges cleanly, the
@@ -27,6 +27,8 @@ use crate::step::{Class, Step};
 
 /// `why` words: the rules that make a merge yours.
 pub const PERSON: &str = "a person's pull request";
+/// An upgrade bot's (`patterns/upgrade`): not an agent's branch, so its merge is a person's, as `PERSON`'s.
+pub const UPGRADE: &str = "an upgrade bot's pull request";
 pub const PROTECTION_UNKNOWN: &str = "protection unknown";
 pub const AUTHORITY: &str = "touches authority paths";
 pub const AUTHORITY_UNKNOWN: &str = "authority paths unknown";
@@ -54,7 +56,9 @@ pub fn plan(
     let gate = p.merge.as_ref()?;
     let pull = &p.pull;
     let mut why: Vec<String> = Vec::new();
-    if !pull.head.starts_with("agent/") {
+    if p.upgrade {
+        why.push(UPGRADE.into());
+    } else if !pull.head.starts_with("agent/") {
         why.push(PERSON.into());
     }
     let mut required = 0;

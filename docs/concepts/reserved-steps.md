@@ -50,7 +50,7 @@ grove derives a new fact, **`merger`**: `you` or `agent`, with the reasons. It i
 
 | # | rule | read from |
 |---|---|---|
-| 1 | the head branch is not `agent/*`: a person's pull request, Daniel's own or one requesting his review | the `pull` fact |
+| 1 | the head branch is not `agent/*`: a person's pull request, Daniel's own or one requesting his review (an upgrade bot's, on `patterns/upgrade`, too: [tiers note](tiers.md) §2.4) | the `pull` fact |
 | 2 | the base branch's protection requires approvals (the approval-gated repositories) | Forgejo: `GET /repos/{o}/{r}/branch_protections`, the rule whose `rule_name` is the base, `required_approvals > 0` |
 | 3 | the protection has a merge whitelist that does not name the pull request's author (gardener outside `AGENT_LAND_REPOS`; hermes) | the same rule: `enable_merge_whitelist`, `merge_whitelist_usernames` |
 | 4 | the head touches an authority path, or which paths it touches is unknown | the `land` fact (§14 of the inbox note), read with git at the head |

@@ -29,7 +29,7 @@ held in memory for one refresh and never stored (§6, and the AGENTS.md rule in 
 
 | fact | per | why (inbox) |
 |---|---|---|
-| open pull requests: number, title, author, head branch and SHA, base, draft, requested reviewers, URL, updated | repository | `forge.pr`: Daniel's own, review requested of him, agents' `agent/*` |
+| open pull requests: number, title, author, head branch and SHA, base, draft, requested reviewers, URL, updated | repository | `forge.pr`: Daniel's own, review requested of him, agents' `agent/*`, an upgrade bot's `patterns/upgrade` ([tiers note](tiers.md) §2.4) |
 | review requests of Daniel in repositories grove has not checked out | forge | `forge.pr` |
 | CI state of each open PR's head SHA | PR | shown on `forge.pr`; red blocks a merge `next` |
 | CI state of the default branch's tip | repository | `forge.ci`: red CI on `main` |

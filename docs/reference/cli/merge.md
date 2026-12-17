@@ -16,7 +16,8 @@ terminal, never without one.
 **Whose merge it is** (`merger` in the item's `merge` fact) is derived, not configured. It is `you` when any of
 these holds, else `agent` (the lead or the agent that opened it may merge it):
 
-1. the head branch is not `agent/*`: a person's pull request;
+1. the head branch is not `agent/*`: a person's pull request (or, on `patterns/upgrade`, an upgrade bot's pull
+   request);
 2. the base branch's protection requires approvals (Forgejo `branch_protections`: the rule named for the base,
    else the first whose glob name matches it; a repository with rules none of which matches the base is yours);
 3. that rule's merge whitelist does not name the pull request's author;

@@ -214,8 +214,8 @@ fn merged_worktrees_fold_into_one_cleanup_item_per_repository() {
 }
 
 /// A landed worktree is old even when it has no item of its own: clean, with a commit of its own merged into the
-/// default branch by a merge commit, and behind it, with an upstream (`pushed`) or without one (`landed`, as
-/// homelab's nix-min-free was on 2026-12-16). Without an upstream it is not also unpushed: its commits are on the
+/// default branch by a merge commit, and behind it, with an upstream (`pushed`) or without one (`landed`, as a
+/// real worktree was on 2026-12-16). Without an upstream it is not also unpushed: its commits are on the
 /// remote's default branch, so there is nothing to push. Not old: a clean worktree with work of its own (`open`);
 /// one with no commits of its own, made before the default branch moved on (`idle`: an agent may still be reading),
 /// or level with it (`new`, just made).

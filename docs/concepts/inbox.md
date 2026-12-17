@@ -11,7 +11,7 @@ sources:
   - "grove 0.3.0 source and transcripts; real output of grove ls/status/rollout/here, pot runs --json, pot doctor --json, tuteur status --json on platform-vm, 2026-12-01"
   - "Daniel's decision, 2026-12-16 (potting-shed: task grove-backlog, item 1): upgrade-bot pull requests are for agents, and their pins fold under them (§12; tiers note §2.4)"
   - "G2.1 UX pass (potting-shed: task grove-ux-pass and session record 2026-12-01): Daniel decided the inbox gets two tiers, 2026-12-01; real grove inbox on platform-vm, 103 items (§12)"
-  - "potting-shed: task grove-backlog (notebook/tasks/2026-12/grove-backlog.md), item 2, 2026-12-16: four clean landed worktrees out of view, and homelab's nix-min-free reported as unpushed and as old (§12)"
+  - "potting-shed: task grove-backlog (notebook/tasks/2026-12/grove-backlog.md), item 2, 2026-12-16: four clean landed worktrees out of view, and a landed worktree reported as unpushed and as old (§12)"
   - "G2.1 UX pass, slice 2 (potting-shed: task grove-ux-pass, Decisions 2026-12-01/02): a plain detail pane, a verb per item, item menus drawn from the owning tool's commands, grove --help grouped (§13)"
   - "pot's docs/reference/pot.md (pot review RUN, --fetch, --discard; pot runs ID): the commands a run's menu offers"
   - "potting-shed tasks grove-ux-pass (No lander; Land is plain git, 2026-12-02), tuteur-release-check and release-tags-yubikey: Land, Land and tag, the signing key (§14)"
@@ -488,7 +488,7 @@ carry `folded_into`; they are not listed or counted on their own.
 
 Through 0.12.0 only a worktree with items could be old, so that only those paid for the merged test; a clean landed
 worktree whose branch has an upstream produced nothing and stayed out of view (four of them on 2026-12-16), while
-one without an upstream was reported twice, as unpushed (`push -u`) and as old (homelab's `nix-min-free`: one
+one without an upstream was reported twice, as unpushed (`push -u`) and as old (a real worktree: one
 commit of its own, merged by a merge commit). Since then every worktree under the rule is tested (grove backlog
 item 2, 2026-12-16), and an old worktree's branch with no upstream is not `git.unpushed`: its commits are on the
 default branch, so the one item about it is the cleanup.
@@ -499,8 +499,8 @@ behind, though an agent may still be reading there (0.12.0 folded such a worktre
 item). So `HEAD` must also be off the default branch's first-parent history: a fresh worktree sits on it, and a
 branch merged by a merge commit is the merge's second parent, off it. A branch merged by fast-forward sits on it
 too and cannot be told from a fresh one, so it is not old: its items stay, unfolded, and a clean one is out of view
-as it was before. That is rare here: 39-50 of the last 50 commits on `main` are merges in grove, tuteur, homelab,
-pot, potting-shed and notebook-app (independent review of this change, 2026-12-16). A squash or rebase merge leaves
+as it was before. That is rare here: most of the last 50 commits on `main` in the repositories checked were merges
+(independent review of this change, 2026-12-16). A squash or rebase merge leaves
 `HEAD` no ancestor at all, so it is not detected either, as before.
 
 *Cost.* Per worktree under the rule, each read about 1 ms against the 6 ms of the `git status` every checkout

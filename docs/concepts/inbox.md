@@ -9,6 +9,7 @@ sources:
   - "grove forge adapters note, docs/concepts/forge.md (grove#5): canonical forge identity and the forge facts' shape"
   - "pot contracts/runs-1.md and doctor-1.md (pot 0.8.0); tuteur release/1 (0.3.1); asst land --plan and its outcome files (assistant f1fc5a1 and later)"
   - "grove 0.3.0 source and transcripts; real output of grove ls/status/rollout/here, pot runs --json, pot doctor --json, tuteur status --json on platform-vm, 2026-12-01"
+  - "Daniel's decision, 2026-12-16 (potting-shed: task grove-backlog, item 1): upgrade-bot pull requests are for agents, and their pins fold under them (§12; tiers note §2.4)"
   - "G2.1 UX pass (potting-shed: task grove-ux-pass and session record 2026-12-01): Daniel decided the inbox gets two tiers, 2026-12-01; real grove inbox on platform-vm, 103 items (§12)"
   - "G2.1 UX pass, slice 2 (potting-shed: task grove-ux-pass, Decisions 2026-12-01/02): a plain detail pane, a verb per item, item menus drawn from the owning tool's commands, grove --help grouped (§13)"
   - "pot's docs/reference/pot.md (pot review RUN, --fetch, --discard; pot runs ID): the commands a run's menu offers"
@@ -52,7 +53,7 @@ each step its action class, so grove never guesses a class from a command line.
 | `release.unreleased` | git: latest signed `vX.Y.Z`, `origin/main`, remote `agent/release-*` | provider with non-merge commits on `origin/main` after its latest release and no open plan (merge commits are not counted, so only merges since the tag is no item; Daniel, 2026-12-10) | `release-prepare` on Daniel's key (push; Decision 3) | a plan for it exists, or the tag lands (a plan's outcome says so before a fetch brings the tag, 2026-12-09) |
 | `plan.sign` | landing records (`landing-plan/1`) | plan with no `.sig`, not expired | `ssh-keygen -Y sign …` then `asst land --plan … --dry-run --sign-tags --json` (sign) | a valid `.sig` exists, or every entry is settled ([tiers](tiers.md) §4) |
 | `plan.land` | landing records, `.sig`, `.outcome.json` | signed plan with no outcome, or a stopped one, not expired | `asst land --plan ID.md --sign-tags` in the plan's folder (merge) | outcome: every entry done; or every entry is settled, whoever settled it ([tiers](tiers.md) §4, v0.12) |
-| `forge.pr` | forge facts | open PR requesting Daniel's review, his own, or an agent's `agent/*` PR | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14); Merge (merge) when it is yours and merge-ready ([reserved steps](reserved-steps.md) §1) | closed or merged |
+| `forge.pr` | forge facts | open PR requesting Daniel's review, his own, an agent's `agent/*` PR, or an upgrade bot's (`patterns/upgrade`, [tiers note](tiers.md) §2.4) | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14); Merge (merge) when it is yours and merge-ready ([reserved steps](reserved-steps.md) §1) | closed or merged |
 | `forge.credential` | the forge's credential command | forge whose read credential is missing | how to make and save a read token (manual, §14) | the command prints a token |
 | `forge.ci` | forge facts | red CI on a default branch | `grove open REPO --ci` (read) | green, or a newer commit |
 | `ask` | asks in grove's state (`grove ask add`, [reserved steps](reserved-steps.md) §3) | open ask | its steps as filed, each `max(declared, push)`, `argv[0]` resolved to an absolute path | its `ends_when` holds (a logged run, another item's end, a path), it expires (within 7 days), or `grove ask rm` |
@@ -73,7 +74,7 @@ Notes on the choices:
   `release.unreleased` does not wait on a plan that ended.
 - **Forge facts** arrive as the forge note's library structs (its §12), never by parsing `grove forge` output.
   `forge.pr`: `forge`, `repo` (the canonical id), `number`, `title`, `author`, `head`, `head_sha`, `base`,
-  `draft`, `review_requested`, `mine`, `agent`, `ci.state`, `url`, `mergeable`, `source`, `observed_at`; a merge
+  `draft`, `review_requested`, `mine`, `agent`, `upgrade`, `ci.state`, `url`, `mergeable`, `source`, `observed_at`; a merge
   candidate also has a `merge` fact (reserved steps §1.6). `forge.ci`: `forge`,
   `repo`, `branch`, `sha`, `state`, the failing contexts (name, URL), `source`, `observed_at`. Forge writes stay
   `next` commands of `fj`, `gh` and `asst land --plan`.
@@ -454,9 +455,10 @@ decided (2026-12-01) that the inbox gets two tiers; v0.12 made them four (2026-1
   this host, `forge.credential`, asks, and a `forge.pr` whose next step is Daniel's (his review, his own, a release
   branch to land through its plan, his merge, or no merge facts). Listed in full.
 - **`agents`**: `release.unreleased`, `forge.ci`, and an agent's `forge.pr` whose next step is the agent's (a
-  draft, CI pending or red, a conflict, a release branch to rebase, or a merge an agent may do). One line per
-  repository (`notebook-app · 1 red CI · 1 pull request`); `grove inbox` exits 11 when they are all that is
-  visible.
+  draft, CI pending or red, a conflict, a release branch to rebase, or a merge an agent may do), and an upgrade
+  bot's, with the repository's pattern and tuteur `pin.behind` items folded under it ([tiers note](tiers.md) §2.4,
+  Daniel, 2026-12-16). One line per repository (`notebook-app · 1 red CI · 1 pull request`, `app · 1 upgrade · 1
+  pin behind`); `grove inbox` exits 11 when they are all that is visible.
 - **`elsewhere`**: every item that runs on another host, decided first. One line per host (`mac · 1 switch · 3
   doctor`); on that host the same items are listed in full.
 - **`housekeeping`**: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind` and `git.worktrees`, and an item

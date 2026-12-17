@@ -3,10 +3,11 @@
 //! repository pins, so a host owes a switch (`host.step`), not a pin item. No tuteur on `PATH` leaves only flake inputs; a tuteur that fails makes it `failed`.
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
-use serde_json::json;
+use serde_json::{Value, json};
 
-use super::{Alt, Draft, repo_identity};
+use super::{Alt, Draft, Item, repo_identity};
 use crate::commands::Setup;
 use crate::context::Context;
 use crate::error::Result;
@@ -92,4 +93,71 @@ pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
         })
         .collect();
     Ok((drafts, tuteur))
+}
+
+/// Fold each repository's pins that tuteur upgrades (a pattern's, tuteur's own) under its open upgrade pull request
+/// (a `forge.pr` whose head is `patterns/upgrade`): the pull request moves them, so they are listed and counted
+/// there, not as housekeeping of their own (Daniel, 2026-12-16; tiers note §2.4). Which of them the pull request
+/// moves is not read: tuteur's `ci pr` opens one only when the branch changes nothing but the flake, the pattern
+/// gitlinks and the patterns README, so every such pin behind is one it moves unless the upgrade held it back (a
+/// breaking version). The pull request gains a `pins` fact (`[{ id, title }]`) and says so in its sentence; each
+/// pin gets `folded_into`, the pull request's id. Pins already folded, and flake inputs (`flake input NAME`, which
+/// tuteur does not move), stay as they are.
+pub fn fold(items: &mut [Item]) {
+    let mut upgrades: BTreeMap<String, usize> = BTreeMap::new();
+    for (i, item) in items.iter().enumerate() {
+        let upgrade = item.kind == "forge.pr"
+            && item
+                .facts
+                .get("pull")
+                .and_then(|f| f.value.as_ref().ok())
+                .is_some_and(|p| p["upgrade"] == true);
+        if let (true, Some(repo)) = (upgrade, &item.repo) {
+            // tuteur pushes one branch per repository, so one pull request; the first read, if ever more.
+            upgrades.entry(repo.clone()).or_insert(i);
+        }
+    }
+    let mut folded: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
+    for item in items.iter_mut() {
+        let tuteurs = item
+            .facts
+            .get("pin")
+            .and_then(|f| f.value.as_ref().ok())
+            .and_then(|p| p["via"].as_str())
+            .is_some_and(|via| via == "tuteur" || via.starts_with("pattern "));
+        if item.kind != "pin.behind" || !tuteurs || item.folded_into.is_some() {
+            continue;
+        }
+        let Some(&pull) = item.repo.as_ref().and_then(|r| upgrades.get(r)) else {
+            continue;
+        };
+        folded
+            .entry(pull)
+            .or_default()
+            .push(json!({ "id": item.id, "title": item.title }));
+    }
+    for (pull, pins) in folded {
+        let id = items[pull].id.clone();
+        for pin in &pins {
+            if let Some(item) = items.iter_mut().find(|i| i.id == pin["id"]) {
+                item.folded_into = Some(id.clone());
+            }
+        }
+        let item = &mut items[pull];
+        let observed_at = item.facts["pull"].observed_at;
+        let n = pins.len();
+        let _ = write!(
+            item.sentence,
+            " {} in this repository {} folded under it: tuteur's upgrade moves {}, unless it held one back.",
+            if n == 1 {
+                "1 pin behind".to_string()
+            } else {
+                format!("{n} pins behind")
+            },
+            if n == 1 { "is" } else { "are" },
+            if n == 1 { "it" } else { "them" },
+        );
+        item.facts
+            .insert("pins".into(), Draft::fact(pins, "grove", observed_at));
+    }
 }

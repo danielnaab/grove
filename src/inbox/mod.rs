@@ -562,7 +562,7 @@ pub fn lines<'a>(tier: &str, items: impl IntoIterator<Item = &'a Item>) -> Vec<(
             }
             let parts = match tier {
                 ELSEWHERE => elsewhere_parts(&items),
-                AGENTS => agents_parts(&counts),
+                AGENTS => agents_parts(&items, &counts),
                 _ => housekeeping_parts(&items, &counts),
             };
             let key = if tier == ELSEWHERE {
@@ -623,16 +623,37 @@ fn housekeeping_parts(items: &[&Item], counts: &BTreeMap<&'static str, usize>) -
     ])
 }
 
-/// `1 release · 1 red CI · 2 pull requests` (tiers note §7.2).
-fn agents_parts(counts: &BTreeMap<&'static str, usize>) -> Vec<String> {
+/// `1 release · 1 red CI · 2 pull requests · 1 upgrade · 3 pins behind` (tiers note §7.2, §2.4).
+fn agents_parts(items: &[&Item], counts: &BTreeMap<&'static str, usize>) -> Vec<String> {
     let n = |kind: &str| counts.get(kind).copied().unwrap_or(0);
+    let fact = |item: &&&Item, name: &str| item.facts.get(name).and_then(|f| f.value.clone().ok());
+    // An upgrade bot's pull request is an upgrade, and the pins folded under it are counted after it (§2.4).
+    let upgrades: Vec<_> = items
+        .iter()
+        .filter(|i| i.kind == "forge.pr" && fact(i, "pull").is_some_and(|p| p["upgrade"] == true))
+        .collect();
+    let pins: usize = upgrades
+        .iter()
+        .filter_map(|i| fact(i, "pins"))
+        .map(|p| p.as_array().map_or(0, Vec::len))
+        .sum();
+    let pulls = n("forge.pr") - upgrades.len();
     nonzero([
         (
             n("release.unreleased"),
             format!("{} release", n("release.unreleased")),
         ),
         (n("forge.ci"), format!("{} red CI", n("forge.ci"))),
-        (n("forge.pr"), output::plural(n("forge.pr"), "pull request")),
+        (pulls, output::plural(pulls, "pull request")),
+        (upgrades.len(), output::plural(upgrades.len(), "upgrade")),
+        (
+            pins,
+            if pins == 1 {
+                "1 pin behind".to_string()
+            } else {
+                format!("{pins} pins behind")
+            },
+        ),
     ])
 }
 
@@ -1040,6 +1061,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
         item.folded_into = folds.get(&item.id).cloned();
         item.repo_name = item.repo.as_ref().and_then(|r| names.get(r)).cloned();
     }
+    pins::fold(&mut items);
     assign_shorts(&mut items);
     sort(&mut items);
 

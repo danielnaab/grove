@@ -238,6 +238,7 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
             let ci = pull.and_then(|p| p["ci"]["state"].as_str()).unwrap_or("unknown");
             let whose = match pull {
                 Some(p) if p["review_requested"] == Value::Bool(true) => "requests your review",
+                Some(p) if p["upgrade"] == Value::Bool(true) => "is an upgrade bot's",
                 Some(p) if p["mine"] == Value::Bool(true) => "is yours",
                 Some(p) if p["agent"] == Value::Bool(true) => "is an agent's",
                 _ => "is open",

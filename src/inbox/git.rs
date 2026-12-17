@@ -2,7 +2,7 @@
 //! and `git.worktrees`, one per repository whose old worktrees fold into it (`docs/concepts/inbox.md` §12).
 //!
 //! One `git status` per checkout, plus `git log -1` of HEAD and the upstream for a checkout that has an item, and
-//! for each worktree the merged test of [`landed`] (two reads, three when merged).
+//! for each worktree the landed test of [`landed`] (two to four reads, three more when merged; see there).
 //! A checkout git cannot read gives no items and makes the git source `failed` (exit 3).
 
 use std::collections::BTreeMap;
@@ -39,7 +39,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State, Vec<Fold>) {
         // is old all the same. The main checkout is never old. A worktree under a temporary directory is a job's
         // own, which removes it: it is hidden as scratch, not folded (tiers note §6.2).
         let landed = (checkout.worktree && path != setup.repos[i].path && !super::under_temporary(ctx, path))
-            .then(|| landed(setup, i, path))
+            .then(|| landed(setup, i, path, &status))
             .flatten();
         let drafts = checkout_items(ctx, setup, i, path, &status, landed.is_some());
         let old = landed.map(|behind| old_worktree(ctx, path, &status, &drafts, behind));
@@ -112,15 +112,26 @@ fn default_branch(setup: &Setup, i: usize, path: &Path) -> Option<String> {
         })
 }
 
-/// How far behind the default branch a worktree's `HEAD` is, when it landed: an ancestor of the default branch, and
-/// behind it. A worktree level with it (just made) has not landed. `merge-base --is-ancestor` first (about a
-/// millisecond, a fifth of the `git status` every checkout pays), then the count only for a merged one.
-fn landed(setup: &Setup, i: usize, path: &Path) -> Option<u64> {
+/// How far behind the default branch a worktree's `HEAD` is, when its work landed: `HEAD` is an ancestor of the
+/// default branch and behind it, and is not on its first-parent history. A worktree with no commits of its own
+/// sits on that history (made from the default branch, before it moved on or level with it: an agent may still
+/// be reading there), and so does a branch merged by fast-forward, which grove cannot tell from it: neither has
+/// landed. A branch merged by a merge commit is its second parent, so not on it. A squash or rebase merge leaves
+/// `HEAD` no ancestor at all: not landed either.
+///
+/// Reads, each about a millisecond (the `git status` every checkout pays is about 6): the default branch
+/// (`symbolic-ref`, and up to two `rev-parse` when the remote has no `HEAD`), `merge-base --is-ancestor`; for an
+/// ancestor, the first-parent walk and the count; for a landed one, the submodule check of [`submodules`].
+fn landed(setup: &Setup, i: usize, path: &Path, status: &Status) -> Option<u64> {
+    let oid = status.oid.as_deref()?;
     let default = default_branch(setup, i, path)?;
-    if !git::is_ancestor(path, "HEAD", &default).ok()? {
+    if !git::is_ancestor(path, oid, &default).ok()? {
         return None;
     }
-    let behind = git::count(path, &format!("HEAD..{default}")).ok().flatten()?;
+    if git::on_first_parent(path, oid, &default).ok().flatten()? {
+        return None;
+    }
+    let behind = git::count(path, &format!("{oid}..{default}")).ok().flatten()?;
     (behind > 0).then_some(behind)
 }
 

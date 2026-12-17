@@ -262,7 +262,7 @@ fn the_cleanup_item_is_new_when_force_changes() {
 fn a_worktree_without_submodules_keeps_its_plain_step() {
     let world = World::build();
     let trees = submodules::build(&world);
-    // A worktree of alpha from before the submodule: merged, behind, with an item.
+    // A worktree of alpha from before the submodule, with a commit of its own merged by a merge commit: landed.
     let plain = trees.dir.join("plain");
     world.git(
         &trees.alpha,
@@ -277,6 +277,19 @@ fn a_worktree_without_submodules_keeps_its_plain_step() {
             "main",
         ],
     );
+    world.git(
+        &plain,
+        &["commit", "-q", "--allow-empty", "-m", "alpha: plain work"],
+    );
+    world.git(&trees.alpha, &["push", "-q", "origin", "plain"]);
+    let seed = world.root.join("seed-alpha");
+    world.git(&seed, &["fetch", "-q", "origin"]);
+    world.git(
+        &seed,
+        &["merge", "-q", "--no-ff", "-m", "Merge plain", "origin/plain"],
+    );
+    world.git(&seed, &["push", "-q", "origin", "main"]);
+    world.git(&trees.alpha, &["fetch", "-q", "origin"]);
     let json = run(grove(&world, &["inbox", "--json"])).json();
     let cleanup = cleanup(&json, &trees);
     let step = format!(

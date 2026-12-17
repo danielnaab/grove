@@ -319,6 +319,21 @@ pub fn is_ancestor(dir: &Path, ancestor: &str, of: &str) -> Result<bool> {
     Ok(read(dir, &["merge-base", "--is-ancestor", ancestor, of])?.is_some())
 }
 
+/// Whether commit `oid`, an ancestor of `of`, is on `of`'s first-parent history: `git rev-list --first-parent
+/// --parents OF ^OID` walks that history down to the first commit `oid` reaches, and `oid` is on it when it is the
+/// first parent of the last commit listed. Its cost is that walk's length: the default branch's commits since `oid`.
+pub fn on_first_parent(dir: &Path, oid: &str, of: &str) -> Result<Option<bool>> {
+    let not = format!("^{oid}");
+    Ok(
+        read(dir, &["rev-list", "--first-parent", "--parents", of, &not, "--"])?.map(|out| {
+            out.lines()
+                .last()
+                .and_then(|line| line.split_whitespace().nth(1))
+                .is_some_and(|parent| parent == oid)
+        }),
+    )
+}
+
 /// Whether `rev` names a commit this repository has (`git rev-parse --verify REV^{commit}`).
 pub fn has_commit(dir: &Path, rev: &str) -> Result<bool> {
     Ok(rev_parse(dir, &format!("{rev}^{{commit}}"))?.is_some())

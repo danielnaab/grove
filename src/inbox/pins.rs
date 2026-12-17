@@ -95,14 +95,16 @@ pub fn items(ctx: &Context, setup: &Setup) -> Result<(Vec<Draft>, State)> {
     Ok((drafts, tuteur))
 }
 
-/// Fold each repository's pins that tuteur upgrades (a pattern's, tuteur's own) under its open upgrade pull request
-/// (a `forge.pr` whose head is `patterns/upgrade`): the pull request moves them, so they are listed and counted
-/// there, not as housekeeping of their own (Daniel, 2026-12-16; tiers note §2.4). Which of them the pull request
-/// moves is not read: tuteur's `ci pr` opens one only when the branch changes nothing but the flake, the pattern
-/// gitlinks and the patterns README, so every such pin behind is one it moves unless the upgrade held it back (a
-/// breaking version). The pull request gains a `pins` fact (`[{ id, title }]`) and says so in its sentence; each
-/// pin gets `folded_into`, the pull request's id. Pins already folded, and flake inputs (`flake input NAME`, which
-/// tuteur does not move), stay as they are.
+/// Fold each repository's pins that tuteur's upgrade moves to a newer release under its open upgrade pull request
+/// (a `forge.pr` whose head is `patterns/upgrade`), so they are listed and counted there, not as housekeeping of
+/// their own (Daniel, 2026-12-16; tiers note §2.4). Those are its pattern pins (`pattern NAME`) and tuteur's own
+/// (`tuteur`) that are `behind` and pinned at a tag: `tuteur upgrade` moves a tagged pin to a newer tag, and leaves
+/// a pattern pinned at a bare commit alone; a pin off release is at no release to move on from. Flake inputs (`flake
+/// input NAME`) do not fold: the inputs tuteur moves are its own, which is the `tuteur` pin, and inputs that follow
+/// a branch (pot), which it moves to the branch's newest signed commit, not to the release grove compares with.
+/// Which pins the branch actually moves is not read, so a pin the upgrade held back (a breaking version) folds too.
+/// The pull request gains a `pins` fact (`[{ id, title }]`) and says so in its sentence; each pin gets
+/// `folded_into`, the pull request's id. Pins already folded stay as they are.
 pub fn fold(items: &mut [Item]) {
     let mut upgrades: BTreeMap<String, usize> = BTreeMap::new();
     for (i, item) in items.iter().enumerate() {
@@ -119,13 +121,15 @@ pub fn fold(items: &mut [Item]) {
     }
     let mut folded: BTreeMap<usize, Vec<Value>> = BTreeMap::new();
     for item in items.iter_mut() {
-        let tuteurs = item
-            .facts
-            .get("pin")
-            .and_then(|f| f.value.as_ref().ok())
-            .and_then(|p| p["via"].as_str())
-            .is_some_and(|via| via == "tuteur" || via.starts_with("pattern "));
-        if item.kind != "pin.behind" || !tuteurs || item.folded_into.is_some() {
+        let value = |name: &str| item.facts.get(name).and_then(|f| f.value.as_ref().ok());
+        let moves = value("state").is_some_and(|s| s == "behind")
+            && value("pin").is_some_and(|p| {
+                p["tag"].is_string()
+                    && p["via"]
+                        .as_str()
+                        .is_some_and(|via| via == "tuteur" || via.starts_with("pattern "))
+            });
+        if item.kind != "pin.behind" || !moves || item.folded_into.is_some() {
             continue;
         }
         let Some(&pull) = item.repo.as_ref().and_then(|r| upgrades.get(r)) else {

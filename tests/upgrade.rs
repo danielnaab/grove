@@ -70,6 +70,11 @@ fn upgrade_world() -> (World, FakeForge) {
 
 /// The forge lists app #7, opened by the steward on `head`, with CI green at its head.
 fn open_pull(forgejo: &FakeForge, head: &str) {
+    open_pull_with(forgejo, head, "success");
+}
+
+/// The forge lists app #7, opened by the steward on `head`, with CI `ci` at its head.
+fn open_pull_with(forgejo: &FakeForge, head: &str, ci: &str) {
     let sha = "7777777777777777777777777777777777777777";
     forgejo.put(
         "/api/v1/repos/daniel/app/pulls?state=open&limit=50",
@@ -92,8 +97,8 @@ fn open_pull(forgejo: &FakeForge, head: &str) {
     forgejo.put(search, &hits);
     forgejo.put(
         &format!("/api/v1/repos/daniel/app/commits/{sha}/status"),
-        &json!({"sha": sha, "state": "success", "statuses": [{"context": "check / test (pull_request)",
-                "description": "", "id": 0, "status": "success",
+        &json!({"sha": sha, "state": ci, "statuses": [{"context": "check / test (pull_request)",
+                "description": "", "id": 0, "status": ci,
                 "target_url": "https://git.example.org/daniel/app/actions/runs/7"}], "total_count": 1}),
     );
     forgejo.put(
@@ -227,4 +232,58 @@ fn an_upgrade_pull_request_is_for_agents_and_folds_the_repositorys_pins() {
     let json = refreshed(&world);
     assert!(find(&json, |i| i["id"] == id.as_str()).is_none(), "{json:#}");
     assert!(app_pin(&json).get("folded_into").is_none());
+}
+
+/// tuteur's status of app says `edit` of its pattern kit (stubs/status/app.json, as `tuteur status --json` prints).
+fn app_scion(world: &World, edit: impl Fn(&mut Value)) {
+    let file = world.root.join("stubs/status/app.json");
+    let mut status: Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    edit(&mut status["scions"][0]);
+    std::fs::write(&file, status.to_string()).unwrap();
+}
+
+/// `tuteur upgrade` moves tagged pins to newer tags; it leaves a pattern pinned at a bare commit alone, and a pin
+/// off release is no step behind a release. Such pins stay housekeeping under an open upgrade pull request.
+#[test]
+fn only_a_tagged_pin_behind_folds_and_a_red_upgrade_stays_for_agents() {
+    let (world, forgejo) = upgrade_world();
+    open_pull_with(&forgejo, "patterns/upgrade", "failure");
+    let id = format!("pr:{}/daniel/app#7", forgejo.host());
+
+    // Red CI: still visible, for agents, and the tagged pin behind folds under it.
+    let json = refreshed(&world);
+    let pull = find(&json, |i| i["id"] == id.as_str()).unwrap_or_else(|| panic!("no {id}: {json:#}"));
+    assert_eq!(pull["tier"], "agents", "{pull:#}");
+    assert!(pull["hidden"].is_null(), "{pull:#}");
+    assert_eq!(
+        pull["title"],
+        "app #7: tuteur: upgrade (an upgrade bot's, CI failure)"
+    );
+    assert_eq!(app_pin(&json)["folded_into"], id.as_str());
+
+    // At a release commit with no tag (a pattern pinned by commit): behind, but not tuteur upgrade's to move.
+    let commit = world
+        .git(&world.src("kit"), &["rev-parse", "v1.0.0^{commit}"])
+        .trim()
+        .to_string();
+    app_scion(&world, |s| s["tag"] = Value::Null);
+    let json = refreshed(&world);
+    let pin = app_pin(&json);
+    assert_eq!(pin["facts"]["state"]["value"], "behind", "{pin:#}");
+    assert_eq!(pin["facts"]["pin"]["value"]["commit"], commit.as_str());
+    assert!(pin.get("folded_into").is_none(), "untagged: {pin:#}");
+    assert_eq!(pin["tier"], "housekeeping");
+    let pull = find(&json, |i| i["id"] == id.as_str()).unwrap();
+    assert!(pull["facts"].get("pins").is_none(), "{pull:#}");
+
+    // Off release: a tag that is no release of kit.
+    app_scion(&world, |s| {
+        s["tag"] = json!("v0.9.9");
+        s["commit"] = json!("0123456789abcdef0123456789abcdef01234567");
+    });
+    let json = refreshed(&world);
+    let pin = app_pin(&json);
+    assert_eq!(pin["facts"]["state"]["value"], "off_release", "{pin:#}");
+    assert!(pin.get("folded_into").is_none(), "off release: {pin:#}");
+    assert_eq!(pin["tier"], "housekeeping");
 }

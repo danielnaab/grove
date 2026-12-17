@@ -23,6 +23,18 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   `grove config check` rejects a value that is no git branch name, `patterns/upgrade` itself, and `agent/*`.
 - `grove/1` (added fields): the `pull` fact's and `grove forge --json`'s `upgrade`; a `forge.pr`'s `pins` fact.
 
+### Fixed
+
+- **A clean landed worktree is in view.** A worktree (not the main checkout, nor one under a temporary directory)
+  whose `HEAD` is merged into the default branch and behind it is old, and listed in its repository's
+  `git.worktrees` item, even with no item of its own; before, only a worktree with items was tested, so a clean
+  one with an upstream was out of view. Each worktree now pays for `merge-base --is-ancestor` (about 1 ms), and
+  a merged one for the count ([inbox note](docs/concepts/inbox.md) §12). The cleanup item now ends when the
+  repository has no old worktree.
+- **A landed worktree is not also unpushed.** An old worktree's branch with no upstream no longer gives a
+  `git.unpushed` item (`push -u`) folded into the cleanup: its commits are on the default branch, so the
+  cleanup is the one item about it.
+
 ## 0.12.0
 
 ### Added

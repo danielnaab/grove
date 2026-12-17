@@ -11,6 +11,7 @@ sources:
   - "Superseded plans end (docs/concepts/tiers.md §4, D14 and D15), accepted by Daniel 2026-12-12"
   - "Housekeeping: old worktrees with submodules and worktrees under a temporary directory (docs/concepts/tiers.md §6, D17 and D18, accepted by Daniel 2026-12-12)"
   - "Who acts first (docs/concepts/tiers.md §1-3, §7): the agents and elsewhere tiers, exit 11, --tier; Daniel accepted D1-D18 2026-12-12"
+  - "Landed worktrees without items, and no 'no upstream' for them (docs/concepts/inbox.md §12; grove backlog item 2, 2026-12-16)"
 ---
 
 # grove inbox
@@ -23,10 +24,10 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 
 | kind | from | one item per | next (class) |
 |---|---|---|---|
-| `git.unpushed` | git | branch ahead of its upstream, or with no upstream while the repository has a remote | `git -C PATH push` (push); with no upstream, `git -C PATH push -u REMOTE BRANCH` (push) |
+| `git.unpushed` | git | branch ahead of its upstream, or with no upstream while the repository has a remote (not in an old worktree, whose commits are on the default branch) | `git -C PATH push` (push); with no upstream, `git -C PATH push -u REMOTE BRANCH` (push) |
 | `git.behind` | git, as of the last fetch | clean branch behind its upstream, not ahead | `git -C PATH merge --ff-only @{u}` (local) |
 | `git.dirty` | git | checkout with uncommitted changes | none: committing is yours |
-| `git.worktrees` | git | repository with old worktrees that have items (below) | `git -C MAIN worktree remove PATH` per worktree, as text (manual): removing a checkout is yours; `--force` only for a worktree whose submodules are each clean and on a remote or a tag (below) |
+| `git.worktrees` | git | repository with old worktrees, with items or none (below) | `git -C MAIN worktree remove PATH` per worktree, as text (manual): removing a checkout is yours; `--force` only for a worktree whose submodules are each clean and on a remote or a tag (below) |
 | `run.review` | `pot runs --json` (runs/1 or runs/2) | pot run in `review` | `pot review ID --fetch` in its workspace (read) |
 | `run.stopped` | `pot runs --json` (runs/1 or runs/2) | workspace whose newest run is a stop not granted since, in a checkout that is still there | pot's `fix`, when it is `pot grant …` (sign); otherwise its text (manual) |
 | `runner.stopped` | a pot runner's status file, `pot-runner-status/1` (homelab's), from `hosts.HOST.runners` | repository whose runner's newest run is a grant stop not granted since | `pot-runner-grant grant NAME --from CHECKOUT --commit SHA` in `~` (sign); see [runner.md](runner.md) |
@@ -177,9 +178,12 @@ housekeeping again.
 `--tier TIER` lists one tier in full, grouped by its lines, instead (`needs_you`, `agents`, `elsewhere`,
 `housekeeping`); `--housekeeping` is `--tier housekeeping`.
 
-**Old worktrees fold.** A worktree (not a repository's main checkout) with items is *old* when its `HEAD` is
+**Old worktrees fold.** A worktree (not a repository's main checkout) is *old* when its `HEAD` is
 merged into the repository's default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
-last fetch) and behind it; unmerged work never folds. A repository's old worktrees become one
+last fetch) and behind it; unmerged work never folds, and a worktree level with the default branch (just made) is
+not old. A clean old worktree with no item of its own is listed too, and an old worktree's branch with no upstream
+is not also unpushed: its commits are on the default branch, so there is nothing to push. A repository's old
+worktrees become one
 `git.worktrees` item, whose steps are `git -C MAIN worktree remove PATH`, one per worktree, as text: grove never
 removes a checkout (a dirty one says so: git refuses to remove it until you look). git refuses a worktree with
 submodules too, and `--force` deletes the worktree's admin dir (`.git/worktrees/NAME`) with every submodule git dir

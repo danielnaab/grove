@@ -12,8 +12,8 @@
 //!   `owners`, `skip`, `credential`; forge note §5 and §6), and `[theme]` (the dashboard's colors by role: `ROLE`
 //!   and `class.CLASS` = a paint, `theme` module; inbox note §15), and `[sources] timeout` (seconds one run of a
 //!   tool grove reads may take, default 20), and `[watch] interval` (seconds between `grove watch`'s full reads,
-//!   default 300). Unknown keys are errors that name the key and its
-//!   line.
+//!   default 300), and `[inbox] upgrade_branches` (other upgrade bots' head branches, beside tuteur's built-in
+//!   `patterns/upgrade`; tiers note §2.4). Unknown keys are errors that name the key and its line.
 //! - Every value keeps its line, so `config check` can say which file and line set it.
 //! - Order: TOML syntax, then the secret scan (`secrets`), then the schema. A secret is reported even inside an
 //!   unknown key, and its value is never printed.
@@ -170,6 +170,8 @@ pub struct Config {
     pub tool_timeout: std::time::Duration,
     /// `watch.interval`: how long `grove watch` waits between full reads.
     pub watch_interval: std::time::Duration,
+    /// `inbox.upgrade_branches`: other upgrade bots' head branches, beside tuteur's built-in one.
+    pub upgrade_branches: Vec<String>,
     /// Every value, in file order, for `config check`.
     pub entries: Vec<Entry>,
 }
@@ -236,6 +238,7 @@ impl Config {
             theme: Theme::default(),
             tool_timeout: DEFAULT_TOOL_TIMEOUT,
             watch_interval: DEFAULT_WATCH_INTERVAL,
+            upgrade_branches: Vec::new(),
             entries: Vec::new(),
         }
     }
@@ -319,6 +322,26 @@ fn parse(text: &str, label: &str, fix: &str, origin: Origin) -> Result<Config> {
                 .fix(fix))
         }
     }
+}
+
+/// Whether `name` is a branch name git accepts (`git check-ref-format --branch`'s rules, without running git): no
+/// control character, space, `~`, `^`, `:`, `?`, `*`, `[` or `\`; no `..`, `@{` or `//`; no part that starts with
+/// `.` or ends with `.lock`; not `@`, and not starting with `-` or `/` or ending with `/` or `.`.
+fn branch_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "@"
+        && !name.starts_with(['-', '/'])
+        && !name.ends_with(['/', '.'])
+        && !name.contains("..")
+        && !name.contains("@{")
+        && !name.contains("//")
+        && !name
+            .chars()
+            .any(|c| c.is_ascii_control() || c == ' ' || "~^:?*[\\".contains(c))
+        && name
+            .split('/')
+            // git's rule is case-sensitive: `x.LOCK` is a valid name.
+            .all(|part| !part.starts_with('.') && part.strip_suffix(".lock").is_none())
 }
 
 fn join(path: &str, key: &str) -> String {
@@ -489,13 +512,14 @@ impl Schema<'_> {
                 "theme" => self.theme(value),
                 "sources" => self.sources(value),
                 "watch" => self.watch(value),
+                "inbox" => self.inbox(value),
                 other => self.unknown(
                     &key.span(),
                     "",
                     other,
                     &[
                         "version", "discover", "tags", "hosts", "aliases", "release", "forges", "theme",
-                        "sources", "watch",
+                        "sources", "watch", "inbox",
                     ],
                 ),
             }
@@ -753,6 +777,47 @@ impl Schema<'_> {
             };
             self.entry("sources.timeout".into(), json!(seconds), line);
             self.config.tool_timeout = std::time::Duration::from_secs(seconds);
+        }
+    }
+
+    /// `inbox`: `upgrade_branches = [BRANCH, ...]`, other upgrade bots' head branches (tiers note §2.4). Each is a
+    /// branch name as git writes it, not tuteur's (built in) and not an agent's (`agent/*`).
+    fn inbox(&mut self, value: &Spanned<DeValue<'_>>) {
+        let Some(table) = self.table(value, "inbox") else {
+            return;
+        };
+        for (key, value) in in_order(table) {
+            let line = self.line(&key.span());
+            if key.get_ref() != "upgrade_branches" {
+                self.unknown(&key.span(), "inbox", key.get_ref(), &["upgrade_branches"]);
+                continue;
+            }
+            let Some(branches) = self.strings(value, "inbox.upgrade_branches") else {
+                continue;
+            };
+            let mut ok = true;
+            for branch in &branches {
+                let problem = if !branch_name(branch) {
+                    format!(
+                        "inbox.upgrade_branches: \"{branch}\" is not a branch name (write it as git does, such as \
+                         \"example-kit/upgrade\")"
+                    )
+                } else if branch == crate::forge::read::UPGRADE_BRANCH {
+                    format!("inbox.upgrade_branches: \"{branch}\" is tuteur's, built in: leave it out")
+                } else if branch.starts_with("agent/") {
+                    format!(
+                        "inbox.upgrade_branches: \"{branch}\" is an agent's branch (agent/*), not an upgrade bot's"
+                    )
+                } else {
+                    continue;
+                };
+                ok = false;
+                self.problem(&value.span(), problem);
+            }
+            if ok {
+                self.entry("inbox.upgrade_branches".into(), json!(branches), line);
+                self.config.upgrade_branches = branches;
+            }
         }
     }
 

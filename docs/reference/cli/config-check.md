@@ -65,6 +65,17 @@ ok: theme.toml (a draft: grove reads ~/.workstation/grove/grove.toml at HEAD)
 
 ```
 
+`[inbox] upgrade_branches` names the branches of other upgrade bots, whose pull requests are for agents as
+tuteur's `patterns/upgrade` is (built in; see [the config reference](../config.md#upgrade-bots)):
+
+```console
+$ grove config check --file inbox.toml
+ok: inbox.toml (a draft: grove reads ~/.workstation/grove/grove.toml at HEAD)
+  version                 1                                 inbox.toml:1
+  inbox.upgrade_branches  example-kit/upgrade, deps/weekly  inbox.toml:4
+
+```
+
 ## Problems
 
 Unknown keys are errors, with their line:
@@ -99,6 +110,21 @@ grove: theme-typo.toml has 3 problems
   theme-typo.toml:5: theme.warning: unknown word "orange" (a color is default, black, red, green, yellow, blue, magenta, cyan, white, bright-NAME or #rrggbb; modifiers are bold, dim, italic, underline and reverse)
   theme-typo.toml:6: unknown key theme.class.deploy
   fix: $EDITOR theme-typo.toml
+
+```
+
+An upgrade branch must be a branch name as git writes it, not tuteur's (built in) and not an agent's:
+
+```console
+$ grove config check --file inbox-typo.toml
+? 1
+grove: inbox-typo.toml has 5 problems
+  inbox-typo.toml:4: inbox.upgrade_branches: "example kit/upgrade" is not a branch name (write it as git does, such as "example-kit/upgrade")
+  inbox-typo.toml:4: inbox.upgrade_branches: "patterns/upgrade" is tuteur's, built in: leave it out
+  inbox-typo.toml:4: inbox.upgrade_branches: "agent/upgrade" is an agent's branch (agent/*), not an upgrade bot's
+  inbox-typo.toml:4: inbox.upgrade_branches: "deps..weekly" is not a branch name (write it as git does, such as "example-kit/upgrade")
+  inbox-typo.toml:5: unknown key inbox.upgrade_branch (did you mean inbox.upgrade_branches?)
+  fix: $EDITOR inbox-typo.toml
 
 ```
 

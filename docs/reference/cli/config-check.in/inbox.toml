@@ -1,0 +1,4 @@
+version = 1
+
+[inbox]
+upgrade_branches = ["example-kit/upgrade", "deps/weekly"]

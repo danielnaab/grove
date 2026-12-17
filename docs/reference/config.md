@@ -8,6 +8,7 @@ sources:
   - "sources.timeout: a tuteur status hung for minutes on platform-vm (2026-12-07, git remote-https to github);
     Daniel asked for a per-call timeout that kills the process group"
   - "watch.interval: grove watch's full reads every 5 minutes, configurable (Daniel, 2026-12-08)"
+  - "inbox.upgrade_branches: Daniel, 2026-12-17: grove is public, so its code names only the upgrade branch a public family tool documents (tuteur's patterns/upgrade); other upgrade bots' branches are config, and fold no pins (tiers note §2.4)"
   - "hosts.HOST.runners: grove reserved-steps note (docs/concepts/reserved-steps.md) §2.4, Decision 6 (Daniel, 2026-12-09)"
 ---
 
@@ -36,6 +37,7 @@ from the working tree. Unknown keys are errors.
 | `theme.ROLE`, `theme.class.CLASS` | string (a paint) | the dashboard's colors, by role: see [Theme](#theme) |
 | `forges.NAME.credential` | list of strings (an argv) | the command that prints a **read** credential, run without a shell (`~` expanded), stdin closed, 10 seconds, once per refresh: `["gh", "auth", "token"]`, `["cat", "~/.config/grove-forge/forgejo"]`. Its first line is held in memory and sent only in the `Authorization` header to the forge's API over HTTPS; it is never printed, logged or cached. Without it, or when the program is not installed, forge facts are unknown and the exit code stays 0. The key is not `token_command`: the secret scan rejects any key whose name contains `token` |
 | `sources.timeout` | integer, 1 to 600 | seconds one run of a tool grove reads may take: `tuteur status` (or `graft status`), `tuteur release verify` and `release check`, `pot runs`, `pot doctor`. Default `20`. Past it, grove kills the run with everything it started (its process group: a `git remote-https` waiting on the network too), and the source is `failed` with `TOOL did not finish in Ns`, so the command exits 3 (partial). git, the forge client (its own timeouts) and the steps `grove do` runs are not bound by it |
+| `inbox.upgrade_branches` | list of branch names | other upgrade bots' head branches, beside tuteur's `patterns/upgrade` (built in): an open pull request from one is an upgrade, for agents, and folds no pins. See [Upgrade bots](#upgrade-bots) |
 | `watch.interval` | integer, 5 to 86400 | seconds between [`grove watch`](cli/watch.md)'s full reads. Default `300`. Between them it looks at the saved inbox about every 30 seconds; `grove watch --interval` overrides it |
 
 A forge grove reads, as committed (the credential is a command, never a value):
@@ -144,6 +146,24 @@ no color.
 Beside grove.toml, `grove/allowed_signers` (an `ssh-keygen` allowed signers file, read from `HEAD`) lists the
 keys that sign host reports, one principal per host name, namespace `grove-report`
 ([setup](../guides/setup.md#host-reports)).
+
+## Upgrade bots
+
+An upgrade bot's pull request is an inbox item for agents whoever opened it ([tiers note](../concepts/tiers.md)
+§2.4). grove knows one bot's branch by itself, tuteur's `patterns/upgrade`, which tuteur's upgrade workflow
+documents; under it, the repository's behind, tagged pattern and tuteur pins fold. Name any other bot's branches
+in `[inbox]`:
+
+```toml
+[inbox]
+upgrade_branches = ["example-kit/upgrade", "deps/weekly"]
+```
+
+A pull request whose head is exactly one of them is an upgrade too (`pull.upgrade`, `grove forge` notes
+`upgrade`), in the agents tier, with its merge yours as an upgrade bot's; it folds no pins, which are tuteur's to
+move. The list adds to the built-in branch, and does not replace it. Each value must be a branch name as git
+writes it (no spaces, `~`, `^`, `:`, `?`, `*`, `[`, `\`, `..`, `@{`, …); `patterns/upgrade` (built in) and an
+agent's branch (`agent/*`) are errors. Without the key, only tuteur's branch is an upgrade.
 
 ## Secrets
 

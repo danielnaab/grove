@@ -1,0 +1,5 @@
+version = 1
+
+[inbox]
+upgrade_branches = ["example kit/upgrade", "patterns/upgrade", "agent/upgrade", "deps..weekly"]
+upgrade_branch = ["example-kit/upgrade"]

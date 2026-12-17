@@ -349,12 +349,14 @@ fn a_worktree_under_a_temporary_directory_is_hidden_as_scratch_and_not_folded() 
     }
 
     // A worktree under home is no scratch, and its checkout fact says it is not the main checkout.
-    let pub_ = trees.path("pub").display().to_string();
-    let item = by_id(&all, &format!("git.unpushed:testhost:{pub_}:pub")).expect("pub");
+    // (Its branch has no upstream but landed, so it is not unpushed: its one item is the tree's.)
+    let dirty = trees.path("dirty").display().to_string();
+    assert!(by_id(&all, &format!("git.unpushed:testhost:{dirty}:dirty")).is_none());
+    let item = by_id(&all, &format!("git.dirty:testhost:{dirty}")).expect("dirty");
     assert!(item.get("hidden").is_none_or(Value::is_null), "{item:#}");
     assert_eq!(
         item["facts"]["checkout"]["value"],
-        serde_json::json!({ "path": pub_, "main": false })
+        serde_json::json!({ "path": dirty, "main": false })
     );
     // The main checkout's item says it is the main one.
     let alpha = trees.alpha.display().to_string();

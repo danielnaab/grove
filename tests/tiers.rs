@@ -77,8 +77,9 @@ fn the_human_inbox_lists_what_needs_you_and_one_line_per_repository() {
     assert_eq!(items(&json).len(), 6);
 }
 
-/// Add worktrees of alpha: `done` (no commits of its own, so merged) and `wip` (merged too, and dirty), and
-/// `fresh`, with a commit of its own (not merged); then fetch alpha, whose remote has moved on, so all are behind.
+/// Add worktrees of alpha: `done` (no commits of its own, so merged; clean, so no item) and `wip` (merged too, and
+/// dirty), and `fresh`, with a commit of its own (not merged); then fetch alpha, whose remote has moved on, so all
+/// are behind.
 fn alpha_worktrees(world: &World) -> std::path::PathBuf {
     let alpha = world.src("alpha");
     let trees = world.home.join("src/worktrees/alpha");
@@ -145,10 +146,12 @@ fn merged_worktrees_fold_into_one_cleanup_item_per_repository() {
     assert_eq!(worktrees[0]["merged"], true);
     assert_eq!(worktrees[0]["behind"], 1);
 
+    // A landed branch with no upstream is not also unpushed: its commits are on the default branch.
+    assert!(by_id(&json, &format!("git.unpushed:testhost:{}:done", done.display())).is_none());
     // The folded items keep their ids (grove show and grove do still find them), and say where they went.
-    let done_item = by_id(&json, &format!("git.unpushed:testhost:{}:done", done.display())).unwrap();
-    assert_eq!(done_item["folded_into"], cleanup_id.as_str());
-    let shown = run(world.grove(&["show", done_item["short"].as_str().unwrap(), "--json"]));
+    let wip_item = by_id(&json, &format!("git.dirty:testhost:{}", wip.display())).unwrap();
+    assert_eq!(wip_item["folded_into"], cleanup_id.as_str());
+    let shown = run(world.grove(&["show", wip_item["short"].as_str().unwrap(), "--json"]));
     assert_eq!(shown.code, 0, "{}", shown.stderr);
     // A worktree with work of its own is not old: its items stay as they are.
     let fresh = by_id(
@@ -169,6 +172,104 @@ fn merged_worktrees_fold_into_one_cleanup_item_per_repository() {
     // Nothing was removed.
     assert!(done.exists() && wip.exists());
     assert_eq!(std::fs::read(alpha.join(".git/HEAD")).unwrap(), before);
+}
+
+/// A landed worktree is old even when it has no item of its own: clean, its branch merged into the default branch
+/// and behind it, with an upstream (`pushed`) or without one (`landed`). Without an upstream it is not also
+/// unpushed: its commits are on the remote's default branch, so there is nothing to push. A clean worktree with
+/// work of its own (`open`), or level with the default branch (`new`, just made), is not old.
+#[test]
+fn a_clean_landed_worktree_is_old_without_items_and_not_unpushed() {
+    let world = World::build();
+    let alpha = world.src("alpha");
+    let trees = world.home.join("src/worktrees/alpha");
+    let add = |name: &str, from: &str| {
+        let path = trees.join(name);
+        world.git(
+            &alpha,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--no-track",
+                "-b",
+                name,
+                path.to_str().unwrap(),
+                from,
+            ],
+        );
+        path
+    };
+    let landed = add("landed", "main");
+    let pushed = add("pushed", "main");
+    world.git(&pushed, &["push", "-q", "-u", "origin", "pushed"]);
+    let open = add("open", "main");
+    std::fs::write(open.join("open.txt"), "open\n").unwrap();
+    world.git(&open, &["add", "open.txt"]);
+    world.git(&open, &["commit", "-q", "-m", "alpha: open work"]);
+    world.git(&open, &["push", "-q", "-u", "origin", "open"]);
+    world.git(&alpha, &["fetch", "-q", "origin"]);
+    let new = add("new", "origin/main");
+    let heads = || -> Vec<String> {
+        [&landed, &pushed, &open, &new]
+            .iter()
+            .map(|p| world.git(p, &["rev-parse", "--symbolic-full-name", "HEAD", "HEAD"]))
+            .collect()
+    };
+    let before = heads();
+
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let cleanup_id = format!("git.worktrees:testhost:{}", alpha.display());
+    let cleanup = by_id(&json, &cleanup_id).unwrap_or_else(|| panic!("no cleanup item: {json:#}"));
+    assert_eq!(cleanup["title"], "alpha: 2 old worktrees", "{cleanup:#}");
+    assert_eq!(cleanup["tier"], "housekeeping");
+    let steps: Vec<&str> = cleanup["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["manual"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            format!("git -C {} worktree remove {}", alpha.display(), landed.display()),
+            format!("git -C {} worktree remove {}", alpha.display(), pushed.display()),
+        ]
+    );
+    let worktrees = cleanup["facts"]["worktrees"]["value"].as_array().unwrap();
+    assert_eq!(worktrees[0]["branch"], "landed");
+    assert_eq!(worktrees[0]["merged"], true);
+    assert_eq!(worktrees[0]["behind"], 1);
+    assert_eq!(worktrees[1]["branch"], "pushed");
+
+    // No item about a landed worktree but the cleanup item: no "has no upstream", nothing folded.
+    for path in [&landed, &pushed] {
+        let path = path.display().to_string();
+        let about: Vec<&Value> = items(&json)
+            .iter()
+            .filter(|i| i["id"].as_str().unwrap().contains(&path))
+            .collect();
+        assert!(about.is_empty(), "{about:#?}");
+    }
+    // Work of its own, or just made: not old. `new` has no upstream, so it is still unpushed.
+    assert!(!cleanup.to_string().contains(open.to_str().unwrap()));
+    assert!(!cleanup.to_string().contains(new.to_str().unwrap()));
+    let new_item = by_id(&json, &format!("git.unpushed:testhost:{}:new", new.display())).expect("new");
+    assert!(
+        new_item.get("folded_into").is_none_or(Value::is_null),
+        "{new_item:#}"
+    );
+
+    let alpha_line = json["housekeeping"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["name"] == "alpha")
+        .unwrap();
+    assert_eq!(alpha_line["summary"], "2 old worktrees · 1 unpushed · 1 behind");
+
+    // Read only: every worktree is still there, on the same HEAD.
+    assert_eq!(before, heads());
 }
 
 #[test]

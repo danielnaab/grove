@@ -1,7 +1,8 @@
 //! Items from git, read now: `git.unpushed`, `git.behind` (as of the last fetch) and `git.dirty`, per checkout;
 //! and `git.worktrees`, one per repository whose old worktrees fold into it (`docs/concepts/inbox.md` §12).
 //!
-//! One `git status` per checkout, plus `git log -1` of HEAD and the upstream for a checkout that has an item.
+//! One `git status` per checkout, plus `git log -1` of HEAD and the upstream for a checkout that has an item, and
+//! for each worktree the merged test of [`landed`] (two reads, three when merged).
 //! A checkout git cannot read gives no items and makes the git source `failed` (exit 3).
 
 use std::collections::BTreeMap;
@@ -34,15 +35,14 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State, Vec<Fold>) {
             Ok(Ok(status)) => status,
             Ok(Err(reason)) | Err(crate::error::Error { message: reason, .. }) => return Err(reason),
         };
-        let drafts = checkout_items(ctx, setup, i, path, &status);
-        // Only a worktree with items can fold, so only those pay for the extra reads. A worktree under a temporary
-        // directory is a job's own, which removes it: it is hidden as scratch, not folded (tiers note §6.2).
-        let old = (checkout.worktree
-            && path != setup.repos[i].path
-            && !drafts.is_empty()
-            && !super::under_temporary(ctx, path))
-        .then(|| old_worktree(ctx, setup, i, path, &status, &drafts))
-        .flatten();
+        // Every worktree pays for the merged test, not only those with items: a clean landed worktree has none, and
+        // is old all the same. The main checkout is never old. A worktree under a temporary directory is a job's
+        // own, which removes it: it is hidden as scratch, not folded (tiers note §6.2).
+        let landed = (checkout.worktree && path != setup.repos[i].path && !super::under_temporary(ctx, path))
+            .then(|| landed(setup, i, path))
+            .flatten();
+        let drafts = checkout_items(ctx, setup, i, path, &status, landed.is_some());
+        let old = landed.map(|behind| old_worktree(ctx, path, &status, &drafts, behind));
         Ok((drafts, old))
     });
     let mut drafts = Vec::new();
@@ -112,23 +112,22 @@ fn default_branch(setup: &Setup, i: usize, path: &Path) -> Option<String> {
         })
 }
 
-fn old_worktree(
-    ctx: &Context,
-    setup: &Setup,
-    i: usize,
-    path: &Path,
-    status: &Status,
-    drafts: &[Draft],
-) -> Option<Old> {
+/// How far behind the default branch a worktree's `HEAD` is, when it landed: an ancestor of the default branch, and
+/// behind it. A worktree level with it (just made) has not landed. `merge-base --is-ancestor` first (about a
+/// millisecond, a fifth of the `git status` every checkout pays), then the count only for a merged one.
+fn landed(setup: &Setup, i: usize, path: &Path) -> Option<u64> {
     let default = default_branch(setup, i, path)?;
-    let behind = git::count(path, &format!("HEAD..{default}")).ok().flatten()?;
-    let merged = behind > 0 && git::is_ancestor(path, "HEAD", &default).ok()?;
-    if !merged {
+    if !git::is_ancestor(path, "HEAD", &default).ok()? {
         return None;
     }
+    let behind = git::count(path, &format!("HEAD..{default}")).ok().flatten()?;
+    (behind > 0).then_some(behind)
+}
+
+fn old_worktree(ctx: &Context, path: &Path, status: &Status, drafts: &[Draft], behind: u64) -> Old {
     let submodules = submodules(path);
     let dirty = status.tree.dirty;
-    Some(Old {
+    Old {
         force: submodules.git_dirs > 0
             && submodules.unclean.is_empty()
             && submodules.unpublished.is_empty()
@@ -138,14 +137,14 @@ fn old_worktree(
         branch: status.branch.clone(),
         tip: status.oid.clone(),
         changed: status.changed.clone(),
-        merged,
+        merged: true,
         behind,
         dirty,
         items: drafts
             .iter()
             .map(|d| format!("{}:{}:{}", d.kind, ctx.host, d.id))
             .collect(),
-    })
+    }
 }
 
 /// An old worktree's submodules, checked as the lead did by hand before `git worktree remove --force`, which
@@ -428,7 +427,7 @@ fn cleanup(ctx: &Context, setup: &Setup, i: usize, worktrees: &[Old]) -> Draft {
         blocked: None,
         signs: None,
         signer: None,
-        ends_when: "no old worktree of the repository has an item (each removed, or at work again)",
+        ends_when: "the repository has no old worktree (each removed, or at work again)",
     }
 }
 
@@ -443,11 +442,20 @@ struct Checkout<'a> {
     identity: String,
     /// Whether this is the repository's main checkout (not a worktree).
     main: bool,
+    /// Whether this is a worktree whose work landed (old): its branch is not unpushed for want of an upstream.
+    landed: bool,
     /// Why no step may run here: the repository is production on this host.
     blocked: Option<String>,
 }
 
-fn checkout_items(ctx: &Context, setup: &Setup, i: usize, path: &Path, status: &Status) -> Vec<Draft> {
+fn checkout_items(
+    ctx: &Context,
+    setup: &Setup,
+    i: usize,
+    path: &Path,
+    status: &Status,
+    landed: bool,
+) -> Vec<Draft> {
     let repo = &setup.repos[i];
     let c = Checkout {
         ctx,
@@ -458,6 +466,7 @@ fn checkout_items(ctx: &Context, setup: &Setup, i: usize, path: &Path, status: &
         label: checkout_label(ctx, setup, i, path),
         identity: repo_identity(ctx, repo),
         main: path == repo.path,
+        landed,
         blocked: setup
             .groups
             .is_production(i)
@@ -481,7 +490,8 @@ fn branch_item(c: &Checkout, branch: &str, status: &Status) -> Option<Draft> {
     let ahead = upstream.and_then(|u| u.ahead).unwrap_or(0);
     let behind = upstream.and_then(|u| u.behind).unwrap_or(0);
     let repo = &c.setup.repos[c.repo];
-    let no_upstream = status.upstream.is_none() && !repo.remotes.is_empty();
+    // A landed worktree's commits are on the default branch: nothing to push, so no upstream is not unpushed.
+    let no_upstream = status.upstream.is_none() && !repo.remotes.is_empty() && !c.landed;
 
     let (kind, title, next, ends_when) = if ahead > 0 || no_upstream {
         let (title, argv) = if let Some(u) = upstream {

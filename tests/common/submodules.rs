@@ -91,7 +91,8 @@ fn submodule(world: &World, dir: &Path, args: &[&str]) {
     );
 }
 
-/// Alpha's remote gains `patterns/kit` (with `vendor/inner`) and one commit after it.
+/// Alpha's remote gains `patterns/kit` (with `vendor/inner`) on a branch merged by a merge commit, and one commit
+/// after it: the worktrees are made at the branch's commit, which landed.
 fn seed(world: &World) {
     let root = &world.root;
     let bare = |name: &str, seed: &Path| {
@@ -125,8 +126,11 @@ fn seed(world: &World) {
     world.git(root, &["clone", "-q", "remotes/alpha.git", "seed-alpha"]);
     let mut add = FILE_ALLOW.to_vec();
     add.extend(["submodule", "add", "-q", kit.to_str().unwrap(), "patterns/kit"]);
+    world.git(&seed, &["switch", "-q", "-c", "kit"]);
     submodule(world, &seed, &add);
     world.git(&seed, &["commit", "-q", "-m", "alpha: kit"]);
+    world.git(&seed, &["switch", "-q", "main"]);
+    world.git(&seed, &["merge", "-q", "--no-ff", "-m", "Merge kit", "kit"]);
     world.git(&seed, &["commit", "-q", "--allow-empty", "-m", "alpha: later"]);
     world.git(&seed, &["push", "-q", "origin", "main"]);
 }
@@ -286,8 +290,8 @@ fn lost_cases(world: &World, dir: &Path, local: &mut BTreeMap<&'static str, Stri
 }
 
 /// Give alpha's remote a submodule (`patterns/kit`, with a `README` and a submodule of its own, `vendor/inner`)
-/// and one commit after it, fetch alpha, and add worktrees of alpha at the submodule commit, each merged and behind
-/// (old) and with an item (a branch with no upstream). In each but `uninit` the submodules are initialized
+/// on a branch merged by a merge commit, and one commit after it, fetch alpha, and add worktrees of alpha at the
+/// branch's commit, each landed (old), with no upstream. In each but `uninit` the submodules are initialized
 /// (recursively):
 ///
 /// - `pub`: everything clean and on the submodules' remotes;
@@ -327,7 +331,7 @@ pub fn build(world: &World) -> Worktrees {
                 "-b",
                 branch,
                 path.to_str().unwrap(),
-                "origin/main~1",
+                "origin/main~1^2",
             ],
         );
     };

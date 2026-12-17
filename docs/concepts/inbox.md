@@ -11,6 +11,7 @@ sources:
   - "grove 0.3.0 source and transcripts; real output of grove ls/status/rollout/here, pot runs --json, pot doctor --json, tuteur status --json on platform-vm, 2026-12-01"
   - "Daniel's decision, 2026-12-16 (potting-shed: task grove-backlog, item 1): upgrade-bot pull requests are for agents, and their pins fold under them (§12; tiers note §2.4)"
   - "G2.1 UX pass (potting-shed: task grove-ux-pass and session record 2026-12-01): Daniel decided the inbox gets two tiers, 2026-12-01; real grove inbox on platform-vm, 103 items (§12)"
+  - "potting-shed: task grove-backlog (notebook/tasks/2026-12/grove-backlog.md), item 2, 2026-12-16: four clean landed worktrees out of view, and a landed worktree reported as unpushed and as old (§12)"
   - "G2.1 UX pass, slice 2 (potting-shed: task grove-ux-pass, Decisions 2026-12-01/02): a plain detail pane, a verb per item, item menus drawn from the owning tool's commands, grove --help grouped (§13)"
   - "pot's docs/reference/pot.md (pot review RUN, --fetch, --discard; pot runs ID): the commands a run's menu offers"
   - "potting-shed tasks grove-ux-pass (No lander; Land is plain git, 2026-12-02), tuteur-release-check and release-tags-yubikey: Land, Land and tag, the signing key (§14)"
@@ -472,9 +473,10 @@ where the item runs (`inbox::tier::of`), so it is predictable and the same in ev
 adding fields: `tier`, `housekeeping`, `agents`, `elsewhere`, `summary.needs_you`/`agents`/`housekeeping`,
 `hidden.scratch`, `folded_into`. Ids, `grove show` and `grove do` are unchanged.
 
-**Old worktrees fold.** A worktree that is not its repository's main checkout and has items is *old* when its
+**Old worktrees fold.** A worktree that is not its repository's main checkout is *old* when its
 `HEAD` is an ancestor of the default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
-last fetch) and behind it (merged: the work landed). Unmerged work never folds, however far behind: a workstream can
+last fetch), behind it, and not on its first-parent history (merged by a merge commit: the work landed; see
+below). Unmerged work never folds, however far behind: a workstream can
 stay open for a long time (Daniel, 2026-12-02). On Daniel's machine every agent worktree with items was merged. No
 age rule: commit dates say little about agent worktrees, and the
 fixture's fixed dates would make one flaky. A repository's old worktrees become one `git.worktrees` item whose steps
@@ -483,6 +485,34 @@ call, and git refuses a dirty one (the step says to look first). For a worktree 
 refuses, the step is `--force` only when every checked-out submodule is clean and every submodule git dir under the
 worktree's admin dir holds no commit that is on no remote (from any ref or reflog), and otherwise says why not ([tiers note](tiers.md) §6.1, D17). The worktrees' own items stay, with their ids, and
 carry `folded_into`; they are not listed or counted on their own.
+
+Through 0.12.0 only a worktree with items could be old, so that only those paid for the merged test; a clean landed
+worktree whose branch has an upstream produced nothing and stayed out of view (four of them on 2026-12-16), while
+one without an upstream was reported twice, as unpushed (`push -u`) and as old (a real worktree: one
+commit of its own, merged by a merge commit). Since then every worktree under the rule is tested (grove backlog
+item 2, 2026-12-16), and an old worktree's branch with no upstream is not `git.unpushed`: its commits are on the
+default branch, so the one item about it is the cleanup.
+
+*Landed, not just behind.* An ancestor that is behind is not enough: `wt new` makes a worktree from `origin/main`
+with no upstream, and once `main` moves on and is fetched, a worktree with no commits of its own is an ancestor and
+behind, though an agent may still be reading there (0.12.0 folded such a worktree too, through its "no upstream"
+item). So `HEAD` must also be off the default branch's first-parent history: a fresh worktree sits on it, and a
+branch merged by a merge commit is the merge's second parent, off it. A branch merged by fast-forward sits on it
+too and cannot be told from a fresh one, so it is not old: its items stay, unfolded, and a clean one is out of view
+as it was before. That is rare here: most of the last 50 commits on `main` in the repositories checked were merges
+(independent review of this change, 2026-12-16). A squash or rebase merge leaves
+`HEAD` no ancestor at all, so it is not detected either, as before.
+
+*Cost.* Per worktree under the rule, each read about 1 ms against the 6 ms of the `git status` every checkout
+pays, in parallel like it: the default branch (`symbolic-ref` of the remote's `HEAD`, and up to two `rev-parse`
+when it has none) and `merge-base --is-ancestor`; for an ancestor, `rev-list --first-parent --parents DEFAULT
+^HEAD` (it walks only the default branch's first-parent commits since `HEAD`, fewer than the count walks; 1.1-1.6
+ms in grove's repository, its whole history included) and `rev-list --count`; for a landed one, the submodule check
+of [tiers note](tiers.md) §6.1 (a walk of the admin dir's `modules/`, and reads per submodule git dir it finds).
+
+*Not done: skipping a worktree with a live pot run.* The runs are read on another thread at the same time as git,
+and the rule above already keeps a worktree with no landed commits out; a worktree whose commits were merged while
+its run is still live is listed, and its step is text grove never runs.
 
 **Scratch runs are hidden.** A `run.*` item whose workspace is under `/tmp`, `/var/tmp` or `$TMPDIR`, outside the
 home directory, and no checkout grove knows is hidden by default, as if dismissed (`"how": "scratch"`); `--all`

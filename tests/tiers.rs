@@ -77,32 +77,71 @@ fn the_human_inbox_lists_what_needs_you_and_one_line_per_repository() {
     assert_eq!(items(&json).len(), 6);
 }
 
-/// Add worktrees of alpha: `done` (no commits of its own, so merged) and `wip` (merged too, and dirty), and
-/// `fresh`, with a commit of its own (not merged); then fetch alpha, whose remote has moved on, so all are behind.
-fn alpha_worktrees(world: &World) -> std::path::PathBuf {
+/// Add a worktree of alpha at `~/src/worktrees/alpha/NAME` on a new branch NAME from `from`, with no upstream (as
+/// `wt new` makes them).
+fn worktree(world: &World, name: &str, from: &str) -> std::path::PathBuf {
+    let path = world.home.join("src/worktrees/alpha").join(name);
+    world.git(
+        &world.src("alpha"),
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "--no-track",
+            "-b",
+            name,
+            path.to_str().unwrap(),
+            from,
+        ],
+    );
+    path
+}
+
+/// A commit of the worktree's own.
+fn commit_own(world: &World, path: &std::path::Path, name: &str) {
+    let file = format!("{name}.txt");
+    std::fs::write(path.join(&file), format!("{name}\n")).unwrap();
+    world.git(path, &["add", &file]);
+    world.git(path, &["commit", "-q", "-m", &format!("alpha: {name} work")]);
+}
+
+/// Push each branch to alpha's remote (setting no upstream), and merge it into the remote's `main` with a merge
+/// commit, as a forge's merge button does, on top of the commit alpha has not fetched yet.
+fn merge_on_remote(world: &World, branches: &[&str]) {
     let alpha = world.src("alpha");
-    let trees = world.home.join("src/worktrees/alpha");
-    for name in ["done", "wip", "fresh"] {
-        let path = trees.join(name);
+    let seed = world.root.join("merge-alpha");
+    for branch in branches {
+        world.git(&alpha, &["push", "-q", "origin", branch]);
+    }
+    world.git(&world.root, &["clone", "-q", "remotes/alpha.git", "merge-alpha"]);
+    for branch in branches {
         world.git(
-            &alpha,
+            &seed,
             &[
-                "worktree",
-                "add",
+                "merge",
                 "-q",
-                "--no-track",
-                "-b",
-                name,
-                path.to_str().unwrap(),
-                "main",
+                "--no-ff",
+                "-m",
+                &format!("Merge {branch}"),
+                &format!("origin/{branch}"),
             ],
         );
     }
+    world.git(&seed, &["push", "-q", "origin", "main"]);
+}
+
+/// Add worktrees of alpha: `done` (a commit of its own, merged by a merge commit; clean, so no item) and `wip`
+/// (merged too, and dirty), and `fresh`, with a commit of its own (not merged); then fetch alpha, whose remote has
+/// moved on, so all are behind.
+fn alpha_worktrees(world: &World) -> std::path::PathBuf {
+    for name in ["done", "wip", "fresh"] {
+        let path = worktree(world, name, "main");
+        commit_own(world, &path, name);
+    }
+    merge_on_remote(world, &["done", "wip"]);
+    let trees = world.home.join("src/worktrees/alpha");
     std::fs::write(trees.join("wip/notes.txt"), "work in progress\n").unwrap();
-    std::fs::write(trees.join("fresh/new.txt"), "new\n").unwrap();
-    world.git(&trees.join("fresh"), &["add", "new.txt"]);
-    world.git(&trees.join("fresh"), &["commit", "-q", "-m", "alpha: fresh work"]);
-    world.git(&alpha, &["fetch", "-q", "origin"]);
+    world.git(&world.src("alpha"), &["fetch", "-q", "origin"]);
     trees
 }
 
@@ -143,12 +182,15 @@ fn merged_worktrees_fold_into_one_cleanup_item_per_repository() {
     let worktrees = cleanup["facts"]["worktrees"]["value"].as_array().unwrap();
     assert_eq!(worktrees.len(), 2);
     assert_eq!(worktrees[0]["merged"], true);
-    assert_eq!(worktrees[0]["behind"], 1);
+    let behind = world.git(&done, &["rev-list", "--count", "HEAD..origin/main"]);
+    assert_eq!(worktrees[0]["behind"], behind.trim().parse::<u64>().unwrap());
 
+    // A landed branch with no upstream is not also unpushed: its commits are on the default branch.
+    assert!(by_id(&json, &format!("git.unpushed:testhost:{}:done", done.display())).is_none());
     // The folded items keep their ids (grove show and grove do still find them), and say where they went.
-    let done_item = by_id(&json, &format!("git.unpushed:testhost:{}:done", done.display())).unwrap();
-    assert_eq!(done_item["folded_into"], cleanup_id.as_str());
-    let shown = run(world.grove(&["show", done_item["short"].as_str().unwrap(), "--json"]));
+    let wip_item = by_id(&json, &format!("git.dirty:testhost:{}", wip.display())).unwrap();
+    assert_eq!(wip_item["folded_into"], cleanup_id.as_str());
+    let shown = run(world.grove(&["show", wip_item["short"].as_str().unwrap(), "--json"]));
     assert_eq!(shown.code, 0, "{}", shown.stderr);
     // A worktree with work of its own is not old: its items stay as they are.
     let fresh = by_id(
@@ -169,6 +211,94 @@ fn merged_worktrees_fold_into_one_cleanup_item_per_repository() {
     // Nothing was removed.
     assert!(done.exists() && wip.exists());
     assert_eq!(std::fs::read(alpha.join(".git/HEAD")).unwrap(), before);
+}
+
+/// A landed worktree is old even when it has no item of its own: clean, with a commit of its own merged into the
+/// default branch by a merge commit, and behind it, with an upstream (`pushed`) or without one (`landed`, as a
+/// real worktree was on 2026-12-16). Without an upstream it is not also unpushed: its commits are on the
+/// remote's default branch, so there is nothing to push. Not old: a clean worktree with work of its own (`open`);
+/// one with no commits of its own, made before the default branch moved on (`idle`: an agent may still be reading),
+/// or level with it (`new`, just made).
+#[test]
+#[allow(clippy::too_many_lines)] // one world: each case, then what the inbox says of it
+fn a_clean_landed_worktree_is_old_without_items_and_not_unpushed() {
+    let world = World::build();
+    let alpha = world.src("alpha");
+    let landed = worktree(&world, "landed", "main");
+    commit_own(&world, &landed, "landed");
+    let pushed = worktree(&world, "pushed", "main");
+    commit_own(&world, &pushed, "pushed");
+    world.git(&pushed, &["push", "-q", "-u", "origin", "pushed"]);
+    let open = worktree(&world, "open", "main");
+    commit_own(&world, &open, "open");
+    world.git(&open, &["push", "-q", "-u", "origin", "open"]);
+    let idle = worktree(&world, "idle", "main");
+    merge_on_remote(&world, &["landed", "pushed"]);
+    world.git(&alpha, &["fetch", "-q", "origin"]);
+    let new = worktree(&world, "new", "origin/main");
+    let heads = || -> Vec<String> {
+        [&landed, &pushed, &open, &idle, &new]
+            .iter()
+            .map(|p| world.git(p, &["rev-parse", "--symbolic-full-name", "HEAD", "HEAD"]))
+            .collect()
+    };
+    let before = heads();
+
+    let json = run(world.grove(&["inbox", "--json"])).json();
+    let cleanup_id = format!("git.worktrees:testhost:{}", alpha.display());
+    let cleanup = by_id(&json, &cleanup_id).unwrap_or_else(|| panic!("no cleanup item: {json:#}"));
+    assert_eq!(cleanup["title"], "alpha: 2 old worktrees", "{cleanup:#}");
+    assert_eq!(cleanup["tier"], "housekeeping");
+    let steps: Vec<&str> = cleanup["next"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["manual"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            format!("git -C {} worktree remove {}", alpha.display(), landed.display()),
+            format!("git -C {} worktree remove {}", alpha.display(), pushed.display()),
+        ]
+    );
+    let worktrees = cleanup["facts"]["worktrees"]["value"].as_array().unwrap();
+    assert_eq!(worktrees[0]["branch"], "landed");
+    assert_eq!(worktrees[0]["merged"], true);
+    let behind = world.git(&landed, &["rev-list", "--count", "HEAD..origin/main"]);
+    assert_eq!(worktrees[0]["behind"], behind.trim().parse::<u64>().unwrap());
+    assert_eq!(worktrees[1]["branch"], "pushed");
+
+    // No item about a landed worktree but the cleanup item: no "has no upstream", nothing folded.
+    for path in [&landed, &pushed] {
+        let path = path.display().to_string();
+        let about: Vec<&Value> = items(&json)
+            .iter()
+            .filter(|i| i["id"].as_str().unwrap().contains(&path))
+            .collect();
+        assert!(about.is_empty(), "{about:#?}");
+    }
+    // Work of its own, no commits of its own, or just made: not old. `idle` and `new` have no upstream, so they
+    // are still unpushed, each its own item.
+    for path in [&open, &idle, &new] {
+        assert!(!cleanup.to_string().contains(path.to_str().unwrap()), "{path:?}");
+    }
+    for (path, name) in [(&idle, "idle"), (&new, "new")] {
+        let id = format!("git.unpushed:testhost:{}:{name}", path.display());
+        let item = by_id(&json, &id).unwrap_or_else(|| panic!("no {id}"));
+        assert!(item.get("folded_into").is_none_or(Value::is_null), "{item:#}");
+    }
+
+    let alpha_line = json["housekeeping"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|h| h["name"] == "alpha")
+        .unwrap();
+    assert_eq!(alpha_line["summary"], "2 old worktrees · 2 unpushed · 1 behind");
+
+    // Read only: every worktree is still there, on the same HEAD.
+    assert_eq!(before, heads());
 }
 
 #[test]

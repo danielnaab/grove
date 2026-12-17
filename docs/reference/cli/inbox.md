@@ -178,12 +178,15 @@ housekeeping again.
 `--tier TIER` lists one tier in full, grouped by its lines, instead (`needs_you`, `agents`, `elsewhere`,
 `housekeeping`); `--housekeeping` is `--tier housekeeping`.
 
-**Old worktrees fold.** A worktree (not a repository's main checkout) is *old* when its `HEAD` is
+**Old worktrees fold.** A worktree (not a repository's main checkout) is *old* when its work landed: its `HEAD` is
 merged into the repository's default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
-last fetch) and behind it; unmerged work never folds, and a worktree level with the default branch (just made) is
-not old. A clean old worktree with no item of its own is listed too, and an old worktree's branch with no upstream
-is not also unpushed: its commits are on the default branch, so there is nothing to push. A repository's old
-worktrees become one
+last fetch), behind it, and not on its first-parent history, as a branch merged by a merge commit is. Unmerged work
+never folds. Nor does a worktree with no commits of its own, made from the default branch (`wt new` makes them from
+`origin/main`) and left behind when it moved on: it sits on that history, and an agent may still be reading there.
+A branch merged by fast-forward sits there too, so it is not old either, and a squash or rebase merge leaves `HEAD`
+no ancestor of the default branch: those worktrees keep their own items, unfolded. A clean old worktree with no
+item of its own is listed too, and an old worktree's branch with no upstream is not also unpushed: its commits are
+on the default branch, so there is nothing to push. A repository's old worktrees become one
 `git.worktrees` item, whose steps are `git -C MAIN worktree remove PATH`, one per worktree, as text: grove never
 removes a checkout (a dirty one says so: git refuses to remove it until you look). git refuses a worktree with
 submodules too, and `--force` deletes the worktree's admin dir (`.git/worktrees/NAME`) with every submodule git dir

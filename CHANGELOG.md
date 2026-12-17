@@ -26,11 +26,15 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 ### Fixed
 
 - **A clean landed worktree is in view.** A worktree (not the main checkout, nor one under a temporary directory)
-  whose `HEAD` is merged into the default branch and behind it is old, and listed in its repository's
-  `git.worktrees` item, even with no item of its own; before, only a worktree with items was tested, so a clean
-  one with an upstream was out of view. Each worktree now pays for `merge-base --is-ancestor` (about 1 ms), and
-  a merged one for the count ([inbox note](docs/concepts/inbox.md) §12). The cleanup item now ends when the
-  repository has no old worktree.
+  whose work landed is old, and listed in its repository's `git.worktrees` item, even with no item of its own;
+  before, only a worktree with items was tested, so a clean one with an upstream was out of view. The cleanup item
+  now ends when the repository has no old worktree.
+- **Landed means merged by a merge commit.** A worktree is old only when its `HEAD` is an ancestor of the default
+  branch, behind it, and off its first-parent history. A worktree with no commits of its own, made from
+  `origin/main` and left behind when `main` moved on, is no longer old (0.12.0 offered to remove it through its
+  "no upstream" item, while an agent might still be reading there). A branch merged by fast-forward is not told
+  apart from such a worktree and is not old either; squash and rebase merges are not detected, as before. Each
+  worktree pays about two reads of 1 ms, and an ancestor two more ([inbox note](docs/concepts/inbox.md) §12).
 - **A landed worktree is not also unpushed.** An old worktree's branch with no upstream no longer gives a
   `git.unpushed` item (`push -u`) folded into the cleanup: its commits are on the default branch, so the
   cleanup is the one item about it.

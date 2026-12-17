@@ -475,7 +475,8 @@ adding fields: `tier`, `housekeeping`, `agents`, `elsewhere`, `summary.needs_you
 
 **Old worktrees fold.** A worktree that is not its repository's main checkout is *old* when its
 `HEAD` is an ancestor of the default branch (the primary remote's `HEAD`, else its `main` or `master`, as of the
-last fetch) and behind it (merged: the work landed). Unmerged work never folds, however far behind: a workstream can
+last fetch), behind it, and not on its first-parent history (merged by a merge commit: the work landed; see
+below). Unmerged work never folds, however far behind: a workstream can
 stay open for a long time (Daniel, 2026-12-02). On Daniel's machine every agent worktree with items was merged. No
 age rule: commit dates say little about agent worktrees, and the
 fixture's fixed dates would make one flaky. A repository's old worktrees become one `git.worktrees` item whose steps
@@ -487,11 +488,31 @@ carry `folded_into`; they are not listed or counted on their own.
 
 Through 0.12.0 only a worktree with items could be old, so that only those paid for the merged test; a clean landed
 worktree whose branch has an upstream produced nothing and stayed out of view (four of them on 2026-12-16), while
-one without an upstream was reported twice, as unpushed (`push -u`) and as old. Since then every worktree under
-the rule is tested (grove backlog item 2, 2026-12-16): `merge-base --is-ancestor HEAD DEFAULT` first, then the
-count only for a merged one, about 1 ms each against the 6 ms of the `git status` every checkout already pays, run
-in parallel like it. An old worktree's branch with no upstream is not `git.unpushed`: its commits are on the
+one without an upstream was reported twice, as unpushed (`push -u`) and as old (homelab's `nix-min-free`: one
+commit of its own, merged by a merge commit). Since then every worktree under the rule is tested (grove backlog
+item 2, 2026-12-16), and an old worktree's branch with no upstream is not `git.unpushed`: its commits are on the
 default branch, so the one item about it is the cleanup.
+
+*Landed, not just behind.* An ancestor that is behind is not enough: `wt new` makes a worktree from `origin/main`
+with no upstream, and once `main` moves on and is fetched, a worktree with no commits of its own is an ancestor and
+behind, though an agent may still be reading there (0.12.0 folded such a worktree too, through its "no upstream"
+item). So `HEAD` must also be off the default branch's first-parent history: a fresh worktree sits on it, and a
+branch merged by a merge commit is the merge's second parent, off it. A branch merged by fast-forward sits on it
+too and cannot be told from a fresh one, so it is not old: its items stay, unfolded, and a clean one is out of view
+as it was before. That is rare here: 39-50 of the last 50 commits on `main` are merges in grove, tuteur, homelab,
+pot, potting-shed and notebook-app (independent review of this change, 2026-12-16). A squash or rebase merge leaves
+`HEAD` no ancestor at all, so it is not detected either, as before.
+
+*Cost.* Per worktree under the rule, each read about 1 ms against the 6 ms of the `git status` every checkout
+pays, in parallel like it: the default branch (`symbolic-ref` of the remote's `HEAD`, and up to two `rev-parse`
+when it has none) and `merge-base --is-ancestor`; for an ancestor, `rev-list --first-parent --parents DEFAULT
+^HEAD` (it walks only the default branch's first-parent commits since `HEAD`, fewer than the count walks; 1.1-1.6
+ms in grove's repository, its whole history included) and `rev-list --count`; for a landed one, the submodule check
+of [tiers note](tiers.md) §6.1 (a walk of the admin dir's `modules/`, and reads per submodule git dir it finds).
+
+*Not done: skipping a worktree with a live pot run.* The runs are read on another thread at the same time as git,
+and the rule above already keeps a worktree with no landed commits out; a worktree whose commits were merged while
+its run is still live is listed, and its step is text grove never runs.
 
 **Scratch runs are hidden.** A `run.*` item whose workspace is under `/tmp`, `/var/tmp` or `$TMPDIR`, outside the
 home directory, and no checkout grove knows is hidden by default, as if dismissed (`"how": "scratch"`); `--all`

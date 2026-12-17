@@ -7,6 +7,9 @@ sources:
   - "potting-shed landing records: notebook/records/landing/2026-12/2026-12-10-grove-v0.11.0.md and its outcome (entry 1 failed its check at head 3248e7c9a882; entry 2 not reached), and 2026-12-10-grove-v0.11.0-b.md (#56 merged at 275660def7db, v0.11.0 tagged there): the superseded plan's head and tag are not the ones that landed (§4)"
   - "potting-shed: task grove-inbox-cleanup, 'More items (2026-12-11)': 19 landed worktrees removed, assistant's and .workstation's with --force after the lead checked every submodule (clean, every commit on a remote) (§6)"
   - "grove 0.11.0 source (275660d): src/inbox/mod.rs (tier_of, finish, Summary, housekeeping, in_scratch), src/inbox/forge.rs, src/inbox/merge.rs (merger, blocked_by), src/inbox/land.rs, src/inbox/plans.rs, src/inbox/release.rs, src/inbox/git.rs, src/sources/landing.rs, src/forge/read.rs (one_forge, pull_check), src/act.rs (read_again), src/commands/{inbox,do_,watch}.rs, src/status.rs, src/tui/{app,view}.rs"
+  - "Daniel's decision, 2026-12-16 (potting-shed: task grove-backlog, notebook/tasks/2026-12/grove-backlog.md, item 1): upgrade-bot pull requests are in the agents tier, and the pin.behind items they fix fold under them; asst keeps alerts, failed scheduled runs and steward issues (§2.4)"
+  - "Daniel's decision, 2026-12-17: grove is public, so its code may name only what a public family tool documents: tuteur's patterns/upgrade stays built in, other upgrade bots' branches come from [inbox] upgrade_branches in grove.toml and fold no pins (§2.4)"
+  - "tuteur's upgrade workflow and ci.sh, as installed on platform-vm 2026-12-16 (template/.forgejo/workflows/tuteur-upgrade.yaml: BRANCH patterns/upgrade, PR_TOKEN from TUTEUR_PR_TOKEN; tuteur-lib/ci.sh: the pr step's allowed paths and the title 'tuteur: upgrade') (§2.4)"
   - "The inbox note (docs/concepts/inbox.md) §12 Two tiers, §18 Read your writes; the reserved-steps note (docs/concepts/reserved-steps.md) §1.1 whose merge, §1.2 merge-ready, §1.4 ('the tier does not change ... deferred until after the cleanup')"
 ---
 
@@ -47,7 +50,7 @@ saved inbox, `grove watch` and the dashboard. It is applied in this order; the f
 3. `git.*`, `pin.behind`: **`housekeeping`** (unchanged).
 4. `release.unreleased`: **`agents`** (§2.1).
 5. `forge.ci`: **`agents`** (§2.2).
-6. `forge.pr`: by §2.3's table.
+6. `forge.pr`: by §2.3's table (an upgrade bot's: §2.4).
 7. Every other kind: **`needs_you`** (unchanged: `plan.*`, `run.*`, `runner.stopped`, `host.*` and `pot.doctor`
    of this host, `forge.credential`, `ask`).
 
@@ -112,6 +115,47 @@ merge entry to fail. Alternative: apply rule 8 to release branches too.
 
 **D6.** Row 2: Daniel's own pull requests stay `needs_you` even with red CI. Alternative: row 4 for his too. Not
 recommended: nobody but Daniel works on his branches.
+
+### 2.4 Upgrade pull requests (2026-12-16)
+
+On 2026-12-16 thirteen of tuteur's weekly upgrade pull requests were open with CI green, and `grove inbox` said
+"Nothing needs you": their head is not `agent/*` and nobody requested a review, so no `forge.pr` item was made.
+Daniel decided (2026-12-16) that they are in the agents tier, and that the `pin.behind` items they fix fold under
+them.
+
+- **Recognised by the branch.** tuteur's upgrade workflow pushes to `BRANCH: patterns/upgrade` (since tuteur
+  0.3.0; before, `tuteur/upgrade`, which the job now deletes) and opens the pull request with the token in
+  `TUTEUR_PR_TOKEN`, a user's, which differs per repository. So the head branch, which the producer documents, is
+  the rule, not the author or the title. The forge read sets `pull.upgrade` (`forge::read::is_upgrade`), and
+  `grove forge` notes `upgrade`.
+- **Other bots' branches are config** (Daniel, 2026-12-17). grove is public, so its code names only what a public
+  family tool documents: tuteur's branch is built in. Another upgrade bot's head branches are listed in grove.toml,
+  `[inbox] upgrade_branches = ["example-kit/upgrade"]` ([config](../reference/config.md#upgrade-bots)), added to
+  the built-in one. A pull request from one is an upgrade as tuteur's is (an item, `agents`, its merge a person's)
+  but folds no pins: the pins grove reads are tuteur's to move. `grove config check` rejects a value that is no
+  git branch name, `patterns/upgrade` itself, and an agent's `agent/*` branch.
+- **An item.** An open upgrade pull request is a `forge.pr` (`pr:FORGE_HOST/OWNER/NAME#N`, as every pull request),
+  titled `… (an upgrade bot's, CI success)`; its sentence says it `is an upgrade bot's`. It is a merge candidate
+  (reserved steps §1.2) as an agent's is, and its merge is a person's (`merger: you`, why `an upgrade bot's pull
+  request`): the steps are the ones a pull request already has (Open PR, Merge when ready). It gets no Land: Land
+  is for your and agents' branches (inbox note §14).
+- **The tier.** Row 1 (review requested) still comes first. After it, an upgrade bot's pull request is `agents`,
+  whatever its CI, conflict or merger: an agent reads the upgrade first (what moved, whether the checks pass, what
+  `tuteur migrate` says), and Daniel's part, a merge, comes to him when the agent brings it.
+- **Pins fold under it** (tuteur's only). While it is open, the repository's `pin.behind` items for patterns (`pattern NAME`) and
+  for tuteur's own pin (`tuteur`) that are `behind` and pinned at a tag carry `folded_into`, the pull request's
+  id, as old worktrees fold into their cleanup item (inbox note §12): not listed or counted in housekeeping, and
+  still found by id. `tuteur upgrade` moves a tagged pin to a newer tag; it leaves a pattern pinned at a bare
+  commit alone, and a pin off release is at no release to move on from, so those stay housekeeping and stay wrong
+  after the merge. Flake inputs (`flake input NAME`) do not fold: the inputs tuteur moves are its own (the `tuteur`
+  pin) and inputs that follow a branch, such as pot, which it moves to the branch's newest signed commit, not to
+  the release grove compares the pin with. The pull request gains a `pins` fact (`[{ id, title }]`) and its
+  sentence says `N pins behind in this repository are folded under it`. Its agents line reads `app  1 upgrade · 1
+  pin behind`.
+- **Which pins, exactly, is not read.** A pin the upgrade held back (a breaking version) folds too. Knowing exactly
+  would need no forge read: `grove sync` fetches `origin/patterns/upgrade`, and the gitlinks at that ref
+  (`git ls-tree origin/patterns/upgrade patterns/`) against each pin's commit say which ones it moves. That is
+  **U2** below.
 
 ## 3. Other hosts fold
 
@@ -486,3 +530,17 @@ Each with the recommendation; the alternative and why are at the decision.
 16. **D16.** After a merge or land, a closed record in the forge cache outranks an older open list. Recommend.
 17. **D17.** Clean up with submodules stays manual text, with `--force` only when every check passes. Recommend.
 18. **D18.** Only worktrees under a temporary directory are scratch, not main checkouts. Recommend.
+
+Upgrade pull requests (§2.4, 2026-12-16), built as recommended; for Daniel to confirm:
+
+1. **U1.** An upgrade bot's pull request is `agents` even when it is green and its merge is his (`merger: you`).
+   Alternative: §2.3's rows 3-10 as for an agent's, which would have put the thirteen green ones of 2026-12-16 in
+   needs-you. Recommend `agents`, as decided; the agent brings the merge to him.
+2. **U2.** Fold every behind, tagged pattern and tuteur pin of the repository, not exactly the ones the branch
+   moves.
+   Alternative: compare the gitlinks at `origin/patterns/upgrade` (fetched by `grove sync`; a git read, no forge
+   read) with each pin's commit, and fold only those that move. Recommend the exact form as a follow-up.
+3. **U3.** Recognise the branch `patterns/upgrade` alone, whoever opened the pull request. Alternative: also
+   require the author or the title `tuteur: upgrade` (the title gains `[checks failing] ` when the checks fail).
+   Recommend the branch alone: it is what tuteur's workflow names. Daniel decided (2026-12-17): tuteur's branch
+   built in, other bots' branches from `[inbox] upgrade_branches`, folding no pins.

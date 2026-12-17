@@ -276,6 +276,9 @@ fn print_human(ctx: &Context, report: &Report) {
             if pull.agent {
                 notes.push("agent");
             }
+            if pull.upgrade {
+                notes.push("upgrade");
+            }
             if pull.pull.draft {
                 notes.push("draft");
             }

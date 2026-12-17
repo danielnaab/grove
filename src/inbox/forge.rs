@@ -1,8 +1,10 @@
 //! Items from forge facts (forge note §12, inbox note §1), read through the forge adapters' library structs, never
 //! by parsing `grove forge` output.
 //!
-//! - `forge.pr`, `pr:FORGE_HOST/OWNER/NAME#N`: an open pull request that is yours, an agent's (`agent/*`), or
-//!   requests your review; also a review request in a repository grove has no checkout of. Next: `grove open . --pr
+//! - `forge.pr`, `pr:FORGE_HOST/OWNER/NAME#N`: an open pull request that is yours, an agent's (`agent/*`), an
+//!   upgrade bot's (tuteur's `patterns/upgrade`, or a branch in `[inbox] upgrade_branches`), or requests your
+//!   review; also a review request in a repository grove has no checkout of. tuteur's carries the `pin.behind`
+//!   items it fixes (`pins::fold`). Next: `grove open . --pr
 //!   N` in the checkout (read); without a checkout, opening its URL is for you to do (manual).
 //! - `forge.ci`, `ci:FORGE_HOST/OWNER/NAME@BRANCH`: red CI on a default branch. Next: `grove open . --ci` (read).
 //! - The ids use the canonical forge identity (decision 6), so they are the same on every host and whatever a
@@ -151,9 +153,11 @@ fn drafts(ctx: &Context, setup: &Setup, report: &Report) -> Vec<Draft> {
         };
         // A pull request grove read closed after this list was fetched has ended (tiers note §5).
         let open = pulls.iter().filter(|p| !repo.closed.contains(&p.pull.number));
-        for p in open.filter(|p| p.mine || p.agent || p.review_requested) {
+        for p in open.filter(|p| p.mine || p.agent || p.upgrade || p.review_requested) {
             let why = if p.review_requested {
                 "review requested"
+            } else if p.upgrade {
+                "an upgrade bot's"
             } else if p.mine {
                 "yours"
             } else {
@@ -176,6 +180,7 @@ fn drafts(ctx: &Context, setup: &Setup, report: &Report) -> Vec<Draft> {
                         "review_requested": p.review_requested,
                         "mine": p.mine,
                         "agent": p.agent,
+                        "upgrade": p.upgrade,
                         "ci": { "state": p.ci.state, "contexts": p.ci.contexts },
                         "url": p.pull.url,
                         "mergeable": p.pull.mergeable,

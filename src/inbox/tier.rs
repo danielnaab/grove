@@ -9,7 +9,7 @@
 //! 3. `git.*`, `pin.behind`: `housekeeping`.
 //! 4. `release.unreleased`: `agents` (§2.1).
 //! 5. `forge.ci`: `agents` (§2.2).
-//! 6. `forge.pr`: whose next step it is (§2.3, `pull`).
+//! 6. `forge.pr`: whose next step it is (§2.3, `pull`; an upgrade bot's is `agents`, §2.4).
 //! 7. Every other kind: `needs_you`.
 
 use std::collections::BTreeMap;
@@ -60,8 +60,16 @@ fn pull(facts: &BTreeMap<String, Fact<Value>>) -> &'static str {
     let Some(pull) = value("pull") else {
         return NEEDS_YOU;
     };
-    // 1. Daniel was asked; 2. his own (the head is not `agent/*`).
-    if pull["review_requested"] == true || pull["agent"] != true {
+    // 1. Daniel was asked.
+    if pull["review_requested"] == true {
+        return NEEDS_YOU;
+    }
+    // An upgrade bot's (tuteur's `patterns/upgrade`): an agent checks it first, whoever merges (Daniel, 2026-12-16).
+    if pull["upgrade"] == true {
+        return AGENTS;
+    }
+    // 2. his own (the head is not `agent/*`).
+    if pull["agent"] != true {
         return NEEDS_YOU;
     }
     // 3. still a draft; 4. waiting on CI, or CI to fix.
@@ -181,7 +189,15 @@ mod tests {
         );
         let mut own = agents_pull("failure");
         own["agent"] = json!(false);
-        assert_eq!(pr(&[("pull", own)]), NEEDS_YOU);
+        assert_eq!(pr(&[("pull", own.clone())]), NEEDS_YOU);
+        // An upgrade bot's: for agents, even green with the merge Daniel's; unless he was asked to review it.
+        let mut upgrade = own;
+        upgrade["upgrade"] = json!(true);
+        upgrade["ci"]["state"] = json!("success");
+        let yours = json!({ "merger": "you", "blocked_by": [] });
+        assert_eq!(pr(&[("pull", upgrade.clone()), ("merge", yours)]), AGENTS);
+        upgrade["review_requested"] = json!(true);
+        assert_eq!(pr(&[("pull", upgrade)]), NEEDS_YOU);
         // 3. draft; 4. CI pending or failing.
         let mut draft = agents_pull("success");
         draft["draft"] = json!(true);

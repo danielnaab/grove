@@ -2,6 +2,27 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Added
+
+- **Upgrade pull requests reach the inbox** ([tiers note](docs/concepts/tiers.md) §2.4; Daniel, 2026-12-16). An
+  open pull request whose head is tuteur's upgrade branch, `patterns/upgrade`, is a `forge.pr` item whoever opened
+  it (`… (an upgrade bot's, CI success)`), in the `agents` tier unless it requests your review. Before, the weekly
+  upgrade pull requests were in no tier: thirteen sat open and green while `grove inbox` said nothing needed you.
+  It is a merge candidate; its merge is a person's (why `an upgrade bot's pull request`), offered as Merge as
+  before. `grove forge` notes it `upgrade`.
+- **Pins fold under an open upgrade.** The repository's `pin.behind` items for patterns and tuteur's own pin that
+  are behind and pinned at a tag carry `folded_into`, the upgrade pull request's id, and leave housekeeping; the
+  pull request gains a `pins` fact and says how many are folded under it; its agents line reads `app  1 upgrade ·
+  1 pin behind`. A pin at a bare commit or off release stays housekeeping (`tuteur upgrade` leaves it alone).
+  Flake inputs do not fold: the ones tuteur moves besides its own follow a branch, to its newest signed commit,
+  not to a release. Which pins the branch moves is not read: a pin the upgrade held back folds too.
+- **`[inbox] upgrade_branches`** in grove.toml (Daniel, 2026-12-17): other upgrade bots' head branches, added to
+  tuteur's built-in `patterns/upgrade`. Their pull requests are upgrades too, for agents, and fold no pins.
+  `grove config check` rejects a value that is no git branch name, `patterns/upgrade` itself, and `agent/*`.
+- `grove/1` (added fields): the `pull` fact's and `grove forge --json`'s `upgrade`; a `forge.pr`'s `pins` fact.
+
 ## 0.12.0
 
 ### Added

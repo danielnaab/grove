@@ -171,6 +171,7 @@ $ grove forge wiki --json
             "mergeable": true,
             "mine": false,
             "agent": true,
+            "upgrade": false,
             "review_requested": true,
             "ci": {
               "state": "pending",
@@ -220,7 +221,8 @@ review requested in repositories not checked out:
 
 ## In the inbox
 
-Open pull requests that are yours, an agent's (`agent/*`) or that request your review become `forge.pr` items;
+Open pull requests that are yours, an agent's (`agent/*`), an upgrade bot's (tuteur's `patterns/upgrade`, or a
+branch in `[inbox] upgrade_branches`; noted `upgrade`, `upgrade` in `--json`) or that request your review become `forge.pr` items;
 red CI on a default branch becomes a `forge.ci` item. Their ids use the canonical identity, so they are the same on
 every host. Their next step opens the page (read): forge writes stay with the forges' own tools.
 

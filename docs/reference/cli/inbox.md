@@ -37,7 +37,7 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `plan.sign` | landing plans (`landing-plan/1`) under `release.plans`, at its checkout's `HEAD` | plan with no `ID.md.sig` beside it, not expired, and an entry not settled (below) | `ssh-keygen -Y sign -f KEY -n landing-plan ID.md` (sign), then the lander's preflight `asst land --plan ID.md --dry-run --sign-tags --json` (read) |
 | `plan.land` | landing plans, their `.sig` and the lander's `ID.outcome.json` | signed plan the lander has not landed in full; or an expired plan not landed; either with an entry not settled (below) | `asst land --plan ID.md --sign-tags` (merge); expired: ask the lead for a new plan (manual) |
 | `pot.doctor` | `pot doctor --json` (doctor/1) here, and each host report | row `pot doctor` marks, on a host | pot's `fix`, or "run `pot doctor`" (manual) |
-| `forge.pr` | forge facts (`grove forge`), from the cache when fresh | open pull request that is yours, an agent's (`agent/*`), or requests your review; a review request in a repository not checked out | `grove open . --pr N` in the checkout (read); not checked out: open its URL (manual) |
+| `forge.pr` | forge facts (`grove forge`), from the cache when fresh | open pull request that is yours, an agent's (`agent/*`), an upgrade bot's (tuteur's `patterns/upgrade`, or a branch in `[inbox] upgrade_branches`), or requests your review; a review request in a repository not checked out | `grove open . --pr N` in the checkout (read); not checked out: open its URL (manual) |
 | `forge.ci` | forge facts | default branch whose CI is red | `grove open . --ci` in the checkout (read) |
 | `forge.credential` | the forge's credential command | forge whose credential command is not configured, not on `PATH`, or fails | how to make a read token and save it without echoing it (manual) |
 
@@ -143,8 +143,10 @@ kind is `needs_you`.
 - **`agents`**: what an agent acts on first; your part, if any, comes later as a needs-you item: releases to
   prepare (`release.unreleased`: Prepare release, Write plan, Commit plan; Sign plan is yours), red CI on a default
   branch (`forge.ci`), and an agent's pull request that is a draft, waits on CI or has red CI, does not merge
-  cleanly, is a release branch that needs a rebase, or that an agent may merge (`merge.merger` is `agent`). Listed
-  as **one line per repository** (`notebook-app  1 red CI · 1 pull request`).
+  cleanly, is a release branch that needs a rebase, or that an agent may merge (`merge.merger` is `agent`), and an
+  upgrade bot's pull request (tuteur's with the repository's behind, tagged pattern and tuteur pins folded under
+  it; another bot's, from [`[inbox] upgrade_branches`](../config.md#upgrade-bots), with none). Listed as **one line per repository**
+  (`notebook-app  1 red CI · 1 pull request`, `site  1 upgrade · 2 pins behind`).
 - **`elsewhere`**: items whose steps run on another host (its `host.step`, `host.report`, `pot.doctor` and
   `runner.stopped`). Listed as **one line per host** (`mac  1 switch · 1 report · 1 doctor`); on that host the
   same items are its own and listed in full.
@@ -152,12 +154,25 @@ kind is `needs_you`.
   `git.worktrees`, and items waiting on someone else. Listed as **one line per repository** that counts them
   (`beta  1 unpushed · 1 dirty`).
 
-A `forge.pr` is `needs_you` when it requests your review, when it is yours (its head is not `agent/*`), when it
-is a release branch (`agent/release-X.Y.Z`) that is a fast-forward of its base (it lands through its plan, which
-you sign), when its merge is yours (`merge.merger` is `you`: an approval, an authority path, or a protection
+A `forge.pr` is `needs_you` when it requests your review. An upgrade bot's (its head is tuteur's upgrade branch,
+`patterns/upgrade`, or one in `[inbox] upgrade_branches`, whoever opened it; `pull.upgrade` in its facts) is `agents` otherwise, even with green CI and a
+merge that is yours: an agent checks it first. Otherwise it is `needs_you` when it is yours (its head is not
+`agent/*`), when it is a release branch (`agent/release-X.Y.Z`) that is a fast-forward of its base (it lands
+through its plan, which you sign), when its merge is yours (`merge.merger` is `you`: an approval, an authority path, or a protection
 grove could not read), and when grove has no merge facts for it (no CI, so no merge-readiness). It is `agents`
 otherwise, in this order: a draft, CI `pending` or `failure`, `merge.blocked_by` has `not mergeable`, a release
 branch whose `land.fast_forward` is `false`, `merge.merger` is `agent`.
+
+**Pins fold under an upgrade.** While a repository has an open upgrade pull request from tuteur's branch (another
+bot's folds none), its `pin.behind` items for
+patterns and for tuteur's own pin that are `behind` and pinned at a tag fold under it: those are the pins `tuteur
+upgrade` moves to a newer release. A pin at a bare commit (no tag) or off release stays housekeeping: the upgrade
+leaves it alone. A flake input's pin (`flake input NAME`) does not fold: the inputs tuteur moves besides its own
+follow a branch, to its newest signed commit, not to a release. grove does not read which pins the branch moves:
+a pin the upgrade held back (a breaking version) folds too. The pull request gains a `pins` fact (`[{ id, title }]`) and a sentence
+that says how many pins behind are folded under it; each pin keeps its id and carries `folded_into`, the pull
+request's id, and is not listed or counted in housekeeping. When the pull request closes, the pins are
+housekeeping again.
 
 `--tier TIER` lists one tier in full, grouped by its lines, instead (`needs_you`, `agents`, `elsewhere`,
 `housekeeping`); `--housekeeping` is `--tier housekeeping`.

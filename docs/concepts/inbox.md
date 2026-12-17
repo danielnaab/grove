@@ -456,7 +456,7 @@ decided (2026-12-01) that the inbox gets two tiers; v0.12 made them four (2026-1
   branch to land through its plan, his merge, or no merge facts). Listed in full.
 - **`agents`**: `release.unreleased`, `forge.ci`, and an agent's `forge.pr` whose next step is the agent's (a
   draft, CI pending or red, a conflict, a release branch to rebase, or a merge an agent may do), and an upgrade
-  bot's, with the repository's pattern and tuteur `pin.behind` items folded under it ([tiers note](tiers.md) §2.4,
+  bot's, with the repository's behind, tagged pattern and tuteur `pin.behind` items folded under it ([tiers note](tiers.md) §2.4,
   Daniel, 2026-12-16). One line per repository (`notebook-app · 1 red CI · 1 pull request`, `app · 1 upgrade · 1
   pin behind`); `grove inbox` exits 11 when they are all that is visible.
 - **`elsewhere`**: every item that runs on another host, decided first. One line per host (`mac · 1 switch · 3

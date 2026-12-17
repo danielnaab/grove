@@ -144,7 +144,7 @@ kind is `needs_you`.
   prepare (`release.unreleased`: Prepare release, Write plan, Commit plan; Sign plan is yours), red CI on a default
   branch (`forge.ci`), and an agent's pull request that is a draft, waits on CI or has red CI, does not merge
   cleanly, is a release branch that needs a rebase, or that an agent may merge (`merge.merger` is `agent`), and an
-  upgrade bot's pull request, with the pins it moves folded under it. Listed as **one line per repository**
+  upgrade bot's pull request, with the repository's behind, tagged pattern and tuteur pins folded under it. Listed as **one line per repository**
   (`notebook-app  1 red CI · 1 pull request`, `site  1 upgrade · 2 pins behind`).
 - **`elsewhere`**: items whose steps run on another host (its `host.step`, `host.report`, `pot.doctor` and
   `runner.stopped`). Listed as **one line per host** (`mac  1 switch · 1 report · 1 doctor`); on that host the
@@ -163,10 +163,11 @@ otherwise, in this order: a draft, CI `pending` or `failure`, `merge.blocked_by`
 branch whose `land.fast_forward` is `false`, `merge.merger` is `agent`.
 
 **Pins fold under an upgrade.** While a repository has an open upgrade pull request, its `pin.behind` items for
-patterns and for tuteur's own pin fold under it: tuteur opens the pull request only when its branch changes
-nothing but the flake, the patterns' gitlinks and the patterns README, so those are the pins it moves. A flake
-input's pin (`flake input NAME`) does not fold. grove does not read which pins the branch moves: a pin the upgrade
-held back (a breaking version) folds too. The pull request gains a `pins` fact (`[{ id, title }]`) and a sentence
+patterns and for tuteur's own pin that are `behind` and pinned at a tag fold under it: those are the pins `tuteur
+upgrade` moves to a newer release. A pin at a bare commit (no tag) or off release stays housekeeping: the upgrade
+leaves it alone. A flake input's pin (`flake input NAME`) does not fold: the inputs tuteur moves besides its own
+follow a branch, to its newest signed commit, not to a release. grove does not read which pins the branch moves:
+a pin the upgrade held back (a breaking version) folds too. The pull request gains a `pins` fact (`[{ id, title }]`) and a sentence
 that says how many pins behind are folded under it; each pin keeps its id and carries `folded_into`, the pull
 request's id, and is not listed or counted in housekeeping. When the pull request closes, the pins are
 housekeeping again.

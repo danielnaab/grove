@@ -136,10 +136,13 @@ them.
   whatever its CI, conflict or merger: an agent reads the upgrade first (what moved, whether the checks pass, what
   `tuteur migrate` says), and Daniel's part, a merge, comes to him when the agent brings it.
 - **Pins fold under it.** While it is open, the repository's `pin.behind` items for patterns (`pattern NAME`) and
-  for tuteur's own pin (`tuteur`) carry `folded_into`, the pull request's id, as old worktrees fold into their
-  cleanup item (inbox note §12): not listed or counted in housekeeping, and still found by id. Flake inputs
-  (`flake input NAME`) do not fold: tuteur's `ci pr` refuses a branch that changes anything but the flake, the
-  patterns' gitlinks and the patterns README. The pull request gains a `pins` fact (`[{ id, title }]`) and its
+  for tuteur's own pin (`tuteur`) that are `behind` and pinned at a tag carry `folded_into`, the pull request's
+  id, as old worktrees fold into their cleanup item (inbox note §12): not listed or counted in housekeeping, and
+  still found by id. `tuteur upgrade` moves a tagged pin to a newer tag; it leaves a pattern pinned at a bare
+  commit alone, and a pin off release is at no release to move on from, so those stay housekeeping and stay wrong
+  after the merge. Flake inputs (`flake input NAME`) do not fold: the inputs tuteur moves are its own (the `tuteur`
+  pin) and inputs that follow a branch, such as pot, which it moves to the branch's newest signed commit, not to
+  the release grove compares the pin with. The pull request gains a `pins` fact (`[{ id, title }]`) and its
   sentence says `N pins behind in this repository are folded under it`. Its agents line reads `app  1 upgrade · 1
   pin behind`.
 - **Which pins, exactly, is not read.** A pin the upgrade held back (a breaking version) folds too. Knowing exactly
@@ -526,7 +529,8 @@ Upgrade pull requests (§2.4, 2026-12-16), built as recommended; for Daniel to c
 1. **U1.** An upgrade bot's pull request is `agents` even when it is green and its merge is his (`merger: you`).
    Alternative: §2.3's rows 3-10 as for an agent's, which would have put the thirteen green ones of 2026-12-16 in
    needs-you. Recommend `agents`, as decided; the agent brings the merge to him.
-2. **U2.** Fold every pattern and tuteur pin behind of the repository, not exactly the ones the branch moves.
+2. **U2.** Fold every behind, tagged pattern and tuteur pin of the repository, not exactly the ones the branch
+   moves.
    Alternative: compare the gitlinks at `origin/patterns/upgrade` (fetched by `grove sync`; a git read, no forge
    read) with each pin's commit, and fold only those that move. Recommend the exact form as a follow-up.
 3. **U3.** Recognise the branch `patterns/upgrade` alone, whoever opened the pull request. Alternative: also

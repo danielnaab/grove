@@ -1,0 +1,6 @@
+# `wt check` runs this (sh -c, in the worktree): the local equivalent of CI
+# (.github/workflows/ci.yml). The advisories check needs the network.
+check: |
+  set -e
+  nix flake check
+  nix develop --command cargo deny check advisories

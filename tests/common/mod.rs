@@ -115,20 +115,34 @@ impl World {
     /// drops the test's `POT_*` variables and agent markers (`CLAUDECODE`, `CODEX_SANDBOX`, `POT`) first, so tests
     /// run by an agent or inside a pot run behave as on the host. (Removing them from the test process would need
     /// `unsafe`; `grove()` clears the environment instead.)
+    ///
+    /// A variable is dropped only while it still holds the value the test inherited: a transcript's own
+    /// `$ POT_POLICY=… grove …` reaches grove, whatever the test runs under.
     pub fn grove_bin(&self) -> PathBuf {
-        let pot: Vec<String> = std::env::vars_os()
-            .filter_map(|(k, _)| k.into_string().ok())
-            .filter(|k| k.starts_with("POT_") || ["CLAUDECODE", "CODEX_SANDBOX", "POT"].contains(&k.as_str()))
+        let pot: Vec<(String, String)> = std::env::vars_os()
+            .filter_map(|(k, v)| Some((k.into_string().ok()?, v.into_string().ok()?)))
+            .filter(|(k, _)| {
+                k.starts_with("POT_") || ["CLAUDECODE", "CODEX_SANDBOX", "POT"].contains(&k.as_str())
+            })
+            .filter(|(k, _)| k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
             .collect();
         if pot.is_empty() {
             return PathBuf::from(env!("CARGO_BIN_EXE_grove"));
         }
-        let unset: Vec<String> = pot.iter().map(|k| format!("-u {k}")).collect();
+        let quote = |s: &str| format!("'{}'", s.replace('\'', r"'\''"));
+        let unset = pot.iter().fold(String::new(), |mut out, (k, v)| {
+            use std::fmt::Write;
+            let v = quote(v);
+            writeln!(
+                out,
+                "if [ \"${{{k}+x}}\" = x ] && [ \"${k}\" = {v} ]; then unset {k}; fi"
+            )
+            .expect("a String");
+            out
+        });
         let script = format!(
-            "#!/bin/sh\nexec {} {} {} \"$@\"\n",
-            which("env").display(),
-            unset.join(" "),
-            env!("CARGO_BIN_EXE_grove")
+            "#!/bin/sh\n{unset}exec {} \"$@\"\n",
+            quote(env!("CARGO_BIN_EXE_grove"))
         );
         let path = self.root.join("grove-without-pot");
         std::fs::write(&path, script).expect("write the grove wrapper");

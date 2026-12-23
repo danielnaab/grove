@@ -28,9 +28,12 @@ frontmatter or knows its status words. Each active task whose `surface_on` is to
 
 A due date is a date, not permission to do the task's work: the item only prints the task.
 
-Two clones of one repository share its identity, so one decides for all its tasks: the one whose `HEAD` commit is
-newest, or the first in path order when the times are equal. A stale clone (behind, or never fetched) cannot bring
-back a task the other re-dated; the inbox reads only the deciding clone.
+Two clones of one repository share its identity, so one decides for all its tasks: the one whose facts documents
+changed last (the last commit at its `HEAD` that touched a `*.facts.json`), or the first in path order when the times
+are equal. A stale clone (behind, or never fetched) cannot bring back a task the other re-dated, even with newer
+commits of other files; the inbox reads only the deciding clone. A clone whose `HEAD` cannot be read makes the source
+partial (`NAME: HEAD unreadable`). Several documents of a repository not read for one reason are one entry: `NAME: N
+documents not read (REASON)`.
 
 Documents are read at the main checkout's `HEAD`, never from the working tree or a worktree, and production
 repositories are read too: reading a blob changes nothing. **A fact never becomes a command:** the step is grove's

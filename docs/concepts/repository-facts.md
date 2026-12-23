@@ -39,11 +39,12 @@ that pins it by generating the file.
 - **Size cap:** a document over 1 MiB is not read; its facts are `unknown` ("over 1 MiB").
 - **Per repository:** at most 64 documents, and at most 8 MiB of them, by their sizes before reading. A document past
   either is not read and is `unknown` (partial): "more than 64 documents in the tree", "the documents in the tree pass
-  8 MiB" (once the budget is passed, no later document is read). The 8 MiB is of input bytes. `grove status` and
-  the inbox keep only what they show (contract, producer, the parsed `tasks/1` or the reason), not the documents;
-  `grove facts` keeps the bytes and parses each document again only to print it. The inbox and `grove facts` read
-  8 repositories at a time and drop them (once their items are made, or once printed) before the next 8, so what
-  they hold does not grow with the number of repositories (the review, 2026-12-23: 200 paths naming one 1 MiB blob had taken `grove status` to 3.2 GB).
+  8 MiB" (once the budget is passed, no later document is read). The 8 MiB is of input bytes. No command holds
+  the documents: each is checked as JSON with only `contract` and `producer` built, and only `tasks/1` is parsed in
+  full, to its tasks. The inbox holds its items; `grove status` the rows it prints; `grove facts` a document's bytes
+  until it is printed, parsing it once more and writing it as it is serialized. Repositories are read 8 at a time and
+  dropped before the next 8 (the review, 2026-12-23: 200 paths naming one 1 MiB blob had taken `grove status` to 3.2
+  GB).
 - grove keeps no cache in step 1: listing and reading take milliseconds (593 paths in potting-shed: 18 ms). The
   blob id is the cache key if one is ever needed.
 
@@ -96,12 +97,15 @@ sequences included) reach the terminal when a person runs it (decided: §7, deci
   by notebook-kit; grove never reads frontmatter or knows the status vocabulary. It compares one date with today.
 - **id** `task:REPO_ID:PATH`, with the repository's canonical forge identity (inbox §2) and the task's path in the
   tree. **rev** covers `surface_on`, `status` and `updated`, so a task that was looked at and re-dated is new again.
-- **One checkout per repository:** two clones of one forge repository share its identity. The one whose `HEAD`
-  commit is newest (committer time) decides for all its tasks, the first in path order when the times are equal. The
-  inbox does not read the others at all, so they give no items and cannot make it partial (`grove status` and
-  `grove facts` still read each checkout). So a stale clone (behind, or production and never fetched) cannot bring
-  back a task the other re-dated (the review, 2026-12-23). Facts are read at `HEAD`, so a clone on another branch
-  with a newer commit decides too, even when that branch has no tasks document: its repository then has no tasks.
+- **One checkout per repository:** two clones of one forge repository share its identity. The one whose facts
+  documents changed last decides for all its tasks: the committer time of the last commit reachable from its `HEAD`
+  that touched a `*.facts.json` path (`git log -1 --format=%ct HEAD -- ':(glob)**/*.facts.json'`, read only for
+  identities two checkouts share); with the same time, the first in path order. So a stale clone (behind, or
+  production and never fetched) cannot bring back a task the other re-dated, even with newer commits of other files
+  (the reviews, 2026-12-23). A clone whose `HEAD` cannot be read (not unborn) is left out and named: the facts source
+  is partial (`NAME: HEAD unreadable`), not quietly decided by the other. The inbox does not read the other clones,
+  so they give no items (`grove status` and `grove facts` still read each checkout). A clone on another branch whose
+  last change to facts is newer decides too, even when that branch removed the tasks document.
 - **Order:** within the tasks group, the most overdue task first (`surface_on` ascending, then id; §7, decision 5).
 - **Title:** `potting-shed: review orchestrator-sampling (review_on 2027-01-04)`, or `(due …)`, with `overdue N d`
   when the date is past.

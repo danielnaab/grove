@@ -375,6 +375,11 @@ fn the_most_overdue_task_comes_first() {
 
 /// Commit, in `checkout`, publish-guide re-dated to review on 2027-01-10 (no longer due) (it no longer surfaces today).
 fn re_date_publish_guide(world: &World, checkout: &Path) {
+    re_date_publish_guide_at(world, checkout, None);
+}
+
+/// As [`re_date_publish_guide`], committed at `date` when one is given (else now).
+fn re_date_publish_guide_at(world: &World, checkout: &Path, date: Option<&str>) {
     let doc = "notebook/tasks/tasks.facts.json";
     let committed = world.git(checkout, &["show", &format!("HEAD:{doc}")]);
     let re_dated = committed.replace(
@@ -388,10 +393,11 @@ fn re_date_publish_guide(world: &World, checkout: &Path) {
     );
     assert_ne!(committed, re_dated);
     std::fs::write(checkout.join(doc), re_dated).unwrap();
-    world.git(
-        checkout,
-        &["commit", "-q", "-m", "re-date publish-guide", "--", doc],
-    );
+    let args = ["commit", "-q", "-m", "re-date publish-guide", "--", doc];
+    match date {
+        Some(date) => world.git_at(checkout, date, &args),
+        None => world.git(checkout, &args),
+    };
 }
 
 fn notebook_tasks(world: &World) -> Vec<(String, String)> {
@@ -413,7 +419,7 @@ fn notebook_tasks(world: &World) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Two clones of one repository: the one whose `HEAD` commit is newest decides for all its tasks, so a stale clone
+/// Two clones of one repository: the one whose facts documents changed last decides for all its tasks, so a stale clone
 /// never brings back a task the other re-dated. (With the same commit, and so the same time, the first in path order
 /// decides: `two_clones_of_one_repository_give_one_item_per_task`.)
 #[test]
@@ -494,17 +500,19 @@ fn clone_named(world: &World, name: &str) -> std::path::PathBuf {
 fn a_newer_commit_that_changes_no_facts_does_not_decide() {
     let world = World::facts();
     let second = second_clone(&world);
-    re_date_publish_guide(&world, &world.src("notebook"));
+    // The re-date in the second clone, at a fixed date; the first (which path order alone would pick) gets a newer
+    // commit of nothing: neither path order nor `HEAD`'s time explains the result.
+    re_date_publish_guide_at(&world, &second, Some("2026-12-01T00:00:00Z"));
     world.git_at(
-        &second,
-        "2030-01-01T00:00:00Z",
+        &world.src("notebook"),
+        "2026-12-20T00:00:00Z",
         &["commit", "-q", "--allow-empty", "-m", "nothing about tasks"],
     );
     let items = notebook_tasks(&world);
     let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"]);
     for (_, checkout) in &items {
-        assert_eq!(checkout, &world.src("notebook").display().to_string());
+        assert_eq!(checkout, &second.display().to_string());
     }
 }
 
@@ -522,6 +530,7 @@ fn an_unreadable_clone_head_is_partial() {
     world.git(&second, &["symbolic-ref", "HEAD", "refs/heads/broken"]);
     let reason = facts_reason(&world);
     assert!(reason.contains("notebook2: HEAD unreadable"), "{reason}");
+    assert_eq!(run(world.grove(&["inbox", "notebook", "--json"])).code, 3);
 }
 
 /// Many documents a repository cannot read for one reason are one entry in the source's reason.
@@ -552,7 +561,7 @@ fn only_document_changes_decide_between_clones() {
         let world = World::facts();
         // First in path order, so that only a time can make the other decide.
         let second = clone_named(&world, "a-notebook");
-        re_date_publish_guide(&world, &world.src("notebook"));
+        re_date_publish_guide_at(&world, &world.src("notebook"), Some("2026-12-01T00:00:00Z"));
         if case == "dotfile" {
             std::fs::write(second.join(".facts.json"), "{}\n").unwrap();
             world.git(&second, &["add", ".facts.json"]);
@@ -614,7 +623,7 @@ fn a_shallow_boundary_does_not_decide() {
             "https://git.example.org/daniel/notebook.git",
         ],
     );
-    re_date_publish_guide(&world, &world.src("notebook"));
+    re_date_publish_guide_at(&world, &world.src("notebook"), Some("2026-12-01T00:00:00Z"));
     let items = notebook_tasks(&world);
     let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"]);

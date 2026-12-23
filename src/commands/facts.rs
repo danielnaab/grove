@@ -1,6 +1,7 @@
 //! `grove facts [ADDRESS] [--contract NAME/MAJOR]`: the repository facts documents at each repository's main
-//! checkout's `HEAD`, printed as committed, each with its `source`, `observed_at` and commit
-//! (`docs/concepts/repository-facts.md` §3). The default address is every repository.
+//! checkout's `HEAD`, printed as committed (`docs/concepts/repository-facts.md` §3): for people under a header line
+//! (repository, path, contract, producer, commit), and in `--json` each with its `source`, `observed_at` and commit.
+//! The default address is every repository.
 //!
 //! The documents are data: nothing in one is run, and text from one is shown through `facts::shown`.
 

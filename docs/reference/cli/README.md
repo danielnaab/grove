@@ -28,6 +28,8 @@ not installed. That is why pins and runs show as `?`.
 - [`grove do`](do.md): run an item's steps as you, confirmed by class (the only command that changes anything)
 - [`grove snooze`, `grove dismiss`, `grove unhide`](snooze.md): hide an item until a time or until it changes
 - [`grove log`](log.md): what `grove do` ran
+- [`grove inbox`'s tasks](tasks.md): `task.review` items from notebook-kit's `tasks/1` repository facts (runs in the
+  facts world)
 - [`grove inbox`'s runner grants](runner.md): a pot runner's stops, from the status its host publishes (runs in a
   world of its own)
 - [`grove ask`](ask.md): a step an agent files for you to run, as an inbox item (at least `push`, expires within

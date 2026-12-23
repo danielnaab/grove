@@ -114,6 +114,11 @@ fn draft(
     fact("tree_path", json!(shown(&task.path)));
     fact("path", json!(is_file.then(|| repo.path.join(&task.path))));
     fact("commit", json!(doc.commit));
+    // Days since surface_on, as of today (0 when it is today): grove's, from the host's local date.
+    facts.insert(
+        "overdue_days".into(),
+        Draft::fact(surface_on.days_until(today).max(0), "local date", now),
+    );
 
     let next = if is_file {
         let checkout = repo.path.display().to_string();

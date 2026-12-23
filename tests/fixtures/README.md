@@ -72,7 +72,7 @@ the transcripts do not age.
 
 | repository | facts at `HEAD` |
 |---|---|
-| `notebook` | a clone of `daniel/notebook`. `notebook/tasks/tasks.facts.json` (`tasks/1`): `orchestrator-sampling` (review today), `publish-guide` (due 2027-01-02, overdue 3 d), `try-search` (review 2027-01-20, not yet), `pick-host/README.md` (completed), and their task files; `build/info.facts.json` (`build-info/1`, a contract grove does not know). Its working tree edits the tasks document without committing, and its worktree `~/src/worktrees/notebook/draft` commits another one: neither is read |
+| `notebook` | a clone of `daniel/notebook`. `notebook/tasks/tasks.facts.json` (`tasks/1`): `orchestrator-sampling` (review today), `publish-guide` (due 2027-01-02, overdue 3 d), `write-notes` (due today), `try-search` (review 2027-01-20, not yet), `pick-host/README.md` (completed), and their task files; `build/info.facts.json` (`build-info/1`, a contract grove does not know). Its working tree edits the tasks document without committing, and its worktree `~/src/worktrees/notebook/draft` commits another one: neither is read |
 | `broken` | local only: `bad.facts.json` (not JSON), `big.facts.json` (over 1 MiB), `notebook/schema.facts.json` (`tasks/1` without its tasks): each unknown, so the read is partial |
 | `stray` | a clone of `daniel/stray`: a valid `tasks/1` whose surfaced tasks name `../../.ssh/id_ed25519` and a file that is not there: items without a step |
 | `plain` | local only, no facts files |
@@ -81,8 +81,9 @@ the transcripts do not age.
 
 `tests/transcripts.rs` does this:
 
-1. Build one world in a temporary directory for the read-only transcripts, and a second one for
-   `sync.md`, which fetches and changes remote-tracking refs.
+1. Build one world in a temporary directory for the read-only transcripts, and others for `sync.md` (which
+   fetches and changes remote-tracking refs), the estate's transcripts, `runner.md` (`world.sh DIR runner`) and
+   `facts.md` and `tasks.md` (`world.sh DIR facts`; these two, and `runner.md`, only with the `test-hooks` feature).
 2. Run grove with this environment: `HOME=<world>/home`, `GROVE_HOST=testhost`, `PATH` holding only a
    symlink to `git` (so `tuteur`, `graft`, `pot` and `xdg-open` are absent), `BROWSER=`, `NO_COLOR=1`, `TZ=UTC`,
    `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=<world>/home/.gitconfig` (absent outside the estate), `GIT_CONFIG_COUNT=0` and an empty `GIT_CONFIG_PARAMETERS`, and `XDG_STATE_HOME` inside the world. trycmd

@@ -18,7 +18,10 @@ nix flake check      # the gate: build, clippy (pedantic, deny warnings), fmt, c
 
 `test-hooks` is for tests only, never a package build: with it, `GROVE_TEST_RUNNER_OWNER` (which the fixture world sets
 to the test's user) stands in for root as the owner a pot runner's status file must have. Without it, the tests that
-need a readable status file (`runner.md`, most of `tests/runner.rs`) are left out.
+need a readable status file (`runner.md`, most of `tests/runner.rs`) are left out. It also reads `GROVE_TEST_TODAY`
+(`YYYY-MM-DD`, which the fixture world sets to 2027-01-05) as today's date, so repository facts' task dates do not
+age; without it, `facts.md`, `tasks.md`, `tests/facts.rs`, `tests/tasks.rs` and `tests/contracts.rs`'s
+`tasks_1_items_from_the_golden_fixture` are left out.
 
 ## Behavior first
 

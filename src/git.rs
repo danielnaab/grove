@@ -6,7 +6,10 @@
 //! submodules: `ls-files --stage` (the gitlinks), `rev-parse --absolute-git-dir`, `config --get-regexp
 //! submodule.*.gitdir`, `status --porcelain=v2 --ignore-submodules=none`, and in each submodule git dir
 //! (`--git-dir`) `rev-parse HEAD`, `symbolic-ref HEAD`, `for-each-ref`, `refs/stash` and `rev-list --all --reflog
-//! --not --remotes`.
+//! --not --remotes`. For landing plans and repository facts: `ls-tree -r -z`, `cat-file -s` and `cat-file blob`
+//! (by path or by id), `show-ref --verify` and `symbolic-ref HEAD`.
+//!
+//! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch.
 //!
 //! The only command that changes anything is `fetch` (for `grove sync`), with
 //! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs (and `FETCH_HEAD`) only.

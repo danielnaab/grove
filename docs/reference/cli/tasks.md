@@ -40,8 +40,9 @@ A document grove cannot read makes the inbox's `facts` source unknown (`? facts:
 
 ## In this world
 
-Today is pinned to 2027-01-05. `notebook` (a clone of `git.example.org/daniel/notebook`) commits four tasks: one
-whose review date is today, one due three days ago, one whose review date is still to come, and a completed one.
+Today is pinned to 2027-01-05. `notebook` (a clone of `git.example.org/daniel/notebook`) commits five tasks: one
+whose review date is today, one due today, one due three days ago, one whose review date is still to come
+(`try-search`, 2027-01-20), and a completed one (`pick-host`). The last two are not listed.
 Its working tree holds an uncommitted edit of the document, and its worktree `draft` commits another: grove reads
 neither. `broken` commits three documents grove cannot read, so every inbox here notes the `facts` source and exits 3.
 
@@ -51,13 +52,15 @@ $ grove inbox notebook
 tasks
   79fff0  Read task  notebook: review orchestrator-sampling (review_on 2027-01-05)  read
     next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/orchestrator-sampling.md
+  162353  Read task  notebook: review write-notes (due 2027-01-05)                  read
+    next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/write-notes.md
   8375ed  Read task  notebook: review publish-guide (due 2027-01-02, overdue 3 d)   read
     next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
 
 housekeeping (grove inbox --tier housekeeping lists it)
   notebook  1 unpushed · 1 dirty
 
-2 need you: 2 tasks · housekeeping: 2 in 1 repository
+3 need you: 3 tasks · housekeeping: 2 in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
 ? facts: broken: bad.facts.json: not JSON: EOF while parsing a list at line 2 column 0; broken: big.facts.json: over 1 MiB; broken: notebook/schema.facts.json: not tasks/1: tasks is missing
@@ -69,7 +72,7 @@ housekeeping (grove inbox --tier housekeeping lists it)
 ```console
 $ grove show 8375
 Read task · notebook: review publish-guide (due 2027-01-02, overdue 3 d)
-The task "Publish the setup guide" (ready) asks to be looked at: it is due 2027-01-02. Read it; then work on it, re-date it or close it in its notebook.
+The task "Publish the setup guide" (ready) asks to be looked at: it was due 2027-01-02, 3 days ago. Read it; then work on it, re-date it or close it in its notebook.
 
   git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
 
@@ -86,15 +89,16 @@ details
 
 facts
   commit      [..]  facts:notebook/tasks/tasks.facts.json, now
-  due         2027-01-02                                              facts:notebook/tasks/tasks.facts.json, now
-  path        ~/src/notebook/notebook/tasks/2026-12/publish-guide.md  facts:notebook/tasks/tasks.facts.json, now
-  review_on   2027-01-10                                              facts:notebook/tasks/tasks.facts.json, now
-  status      ready                                                   facts:notebook/tasks/tasks.facts.json, now
-  surface_on  2027-01-02                                              facts:notebook/tasks/tasks.facts.json, now
-  task        notebook/tasks/2026-12/publish-guide.md                 facts:notebook/tasks/tasks.facts.json, now
-  title       Publish the setup guide                                 facts:notebook/tasks/tasks.facts.json, now
-  tree_path   notebook/tasks/2026-12/publish-guide.md                 facts:notebook/tasks/tasks.facts.json, now
-  updated     2026-12-18                                              facts:notebook/tasks/tasks.facts.json, now
+  due           2027-01-02                                              facts:notebook/tasks/tasks.facts.json, now
+  overdue_days  3                                                       local date, now
+  path          ~/src/notebook/notebook/tasks/2026-12/publish-guide.md  facts:notebook/tasks/tasks.facts.json, now
+  review_on     2027-01-10                                              facts:notebook/tasks/tasks.facts.json, now
+  status        ready                                                   facts:notebook/tasks/tasks.facts.json, now
+  surface_on    2027-01-02                                              facts:notebook/tasks/tasks.facts.json, now
+  task          notebook/tasks/2026-12/publish-guide.md                 facts:notebook/tasks/tasks.facts.json, now
+  title         Publish the setup guide                                 facts:notebook/tasks/tasks.facts.json, now
+  tree_path     notebook/tasks/2026-12/publish-guide.md                 facts:notebook/tasks/tasks.facts.json, now
+  updated       2026-12-18                                              facts:notebook/tasks/tasks.facts.json, now
 
 ```
 
@@ -159,12 +163,32 @@ The path stays a fact, shown, and `grove do` has nothing to run (exit 10):
 ```console
 $ grove show dd0f3d
 Read task · stray: review id_ed25519 (due 2027-01-04, overdue 1 d)
-The task "Read a key" (ready) asks to be looked at: it is due 2027-01-04. Its path, ../../.ssh/id_ed25519, is not a file at HEAD, so grove has nothing to run: look at the notebook's tasks.
+The task "Read a key" (ready) asks to be looked at: it was due 2027-01-04, 1 day ago. Its path, ../../.ssh/id_ed25519, is not a file at HEAD, so grove has nothing to run: look at the notebook's tasks.
 
 nothing to run
-...
-  tree_path   ../../.ssh/id_ed25519                     facts:stray.facts.json, now
-  updated     2026-12-20                                facts:stray.facts.json, now
+
+ends when the task's surface_on moves past today, or the task is no longer active
+
+details
+  kind   task.review
+  short  dd0f3d
+  id     task:git.example.org/daniel/stray:../../.ssh/id_ed25519
+  repo   git.example.org/daniel/stray
+  at     2027-01-04
+  rev    a78cfa7b2904
+
+facts
+  commit        6b8f98e064d645435dc58b5fb784358526ceeb53  facts:stray.facts.json, now
+  due           2027-01-04                                facts:stray.facts.json, now
+  overdue_days  1                                         local date, now
+  path          -                                         facts:stray.facts.json, now
+  review_on     -                                         facts:stray.facts.json, now
+  status        ready                                     facts:stray.facts.json, now
+  surface_on    2027-01-04                                facts:stray.facts.json, now
+  task          outside                                   facts:stray.facts.json, now
+  title         Read a key                                facts:stray.facts.json, now
+  tree_path     ../../.ssh/id_ed25519                     facts:stray.facts.json, now
+  updated       2026-12-20                                facts:stray.facts.json, now
 
 $ grove do dd0f3d --execute
 ? 10

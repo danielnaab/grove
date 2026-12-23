@@ -199,6 +199,7 @@ fi
 #                       notebook/tasks/tasks.facts.json (tasks/1, notebook-kit 3.3.0) and the task files it names:
 #                         orchestrator-sampling  active, review_on 2027-01-05 (today)
 #                         publish-guide          active, due 2027-01-02 (overdue 3 d), review_on 2027-01-10
+#                         write-notes            active, due 2027-01-05 (today)
 #                         try-search             active, review_on 2027-01-20 (not yet)
 #                         pick-host/README.md    completed (not active)
 #                       and build/info.facts.json (build-info/1, a contract grove does not know). Its working tree
@@ -240,12 +241,13 @@ if [ "$estate" = facts ]; then
   nb="$src/notebook"
   d="notebook/tasks/2026-12"
   mkdir -p "$nb/$d/pick-host" "$nb/build"
-  for f in orchestrator-sampling publish-guide try-search pick-host/README; do
+  for f in orchestrator-sampling publish-guide write-notes try-search pick-host/README; do
     printf -- '---\ntitle: %s\n---\n\nThe task %s.\n' "$f" "$f" >"$nb/$d/$f.md"
   done
   tasks_doc \
     "$(task "$d/orchestrator-sampling.md" "$d/orchestrator-sampling.md" "Sample the orchestrator" in-progress true 2026-12-20 null 2027-01-05 2027-01-05)" \
     "$(task "$d/publish-guide.md" "$d/publish-guide.md" "Publish the setup guide" ready true 2026-12-18 2027-01-02 2027-01-10 2027-01-02)" \
+    "$(task "$d/write-notes.md" "$d/write-notes.md" "Write the release notes" ready true 2026-12-21 2027-01-05 null 2027-01-05)" \
     "$(task "$d/try-search.md" "$d/try-search.md" "Try full-text search" later true 2026-12-10 null 2027-01-20 2027-01-20)" \
     "$(task "$d/pick-host/README.md" "$d/pick-host/README.md" "Pick a host" completed false 2026-12-15 null 2026-12-01 null)" \
     >"$nb/notebook/tasks/tasks.facts.json"

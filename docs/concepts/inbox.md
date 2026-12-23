@@ -390,8 +390,9 @@ One package, a library and the binary (a workspace adds Cargo ceremony for no ga
 src/lib.rs           pub mod inbox, act, hide, log, releases; the 0.3 modules move under it unchanged
 src/main.rs          clap; `grove` with no command and a tty -> tui::run, else commands::inbox
 src/inbox/mod.rs     Item, Id, Rev, Class, Step; collect(ctx, setup) -> Inbox (items, sources, hidden)
-src/inbox/{git,runs,pins,hosts,doctor,release,plans,forge}.rs   one producer per source: facts -> items
+src/inbox/{git,runs,pins,hosts,doctor,release,plans,forge,tasks}.rs   one producer per source: facts -> items
 src/sources/landing.rs   landing-plan/1 files, .sig, .outcome.json; the lander's --dry-run --json
+src/sources/facts.rs     repository facts (*.facts.json at HEAD) behind FactStore; facts/tasks.rs reads tasks/1
 src/act.rs           resolve, rederive, may_run(item, host) -> Result<Plan, WhyNot>, confirm policy, run(plan, Confirm)
 src/hide.rs          hidden.json: snooze, dismiss, unhide, prune
 src/log.rs           actions.jsonl: append, read, pair

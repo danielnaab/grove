@@ -39,7 +39,7 @@ repository
 
 facts at [..]
   build-info/1  builder 0.1.0                              facts:build/info.facts.json, now
-  tasks/1       notebook-kit 3.3.0  3 active, 2 to review  facts:notebook/tasks/tasks.facts.json, now
+  tasks/1       notebook-kit 3.3.0  4 active, 3 to review  facts:notebook/tasks/tasks.facts.json, now
 
 ```
 
@@ -67,7 +67,7 @@ repository
   production  no             grove.toml, now
   last sync   none recorded  grove state, now
 
-facts at e439e66a
+facts at [..]
   ?           ?                   ?  facts:bad.facts.json: not JSON: EOF while parsing a list at line 2 column 0, now
   ?           ?                   ?  facts:big.facts.json: over 1 MiB, now
   tasks/1     notebook-kit 3.3.0  ?  facts:notebook/schema.facts.json: not tasks/1: tasks is missing, now
@@ -95,7 +95,7 @@ repository
   production  no             grove.toml, now
   last sync   none recorded  grove state, now
 
-facts at 1f5307b6
+facts at [..]
   none        facts, now
 
 ```
@@ -136,7 +136,7 @@ $ grove status notebook --json
         },
         "blob": "[..]",
         "commit": "[..]",
-        "summary": "3 active, 2 to review",
+        "summary": "4 active, 3 to review",
         "source": "facts:notebook/tasks/tasks.facts.json",
         "observed_at": "[..]"
       }

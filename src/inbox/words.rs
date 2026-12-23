@@ -306,15 +306,32 @@ fn task_sentence(facts: &BTreeMap<String, Fact<Value>>) -> String {
     let title = format!("\"{}\"", get("title").unwrap_or_default());
     let status = get("status").map(|s| format!(" ({s})")).unwrap_or_default();
     let surface_on = get("surface_on");
+    let late = facts
+        .get("overdue_days")
+        .and_then(|f| f.get())
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let ago = match late {
+        0 => String::new(),
+        1 => ", 1 day ago".into(),
+        n => format!(", {n} days ago"),
+    };
     let date = if get("review_on").is_some() && get("review_on") == surface_on {
-        format!(
-            "its review date, {}, has come",
-            get("review_on").unwrap_or_default()
-        )
+        let review_on = get("review_on").unwrap_or_default();
+        if late == 0 {
+            format!("its review date, {review_on}, has come")
+        } else {
+            format!("its review date was {review_on}{ago}")
+        }
     } else if get("due").is_some() && get("due") == surface_on {
-        format!("it is due {}", get("due").unwrap_or_default())
+        let due = get("due").unwrap_or_default();
+        if late == 0 {
+            format!("it is due today, {due}")
+        } else {
+            format!("it was due {due}{ago}")
+        }
     } else {
-        format!("it surfaces on {}", surface_on.unwrap_or("?"))
+        format!("it surfaces on {}{ago}", surface_on.unwrap_or("?"))
     };
     let lead = format!("The task {title}{status} asks to be looked at: {date}.");
     if get("path").is_some() {

@@ -53,6 +53,7 @@ fn reads_the_main_checkouts_head_only() {
         [
             format!("{NOTEBOOK}orchestrator-sampling.md"),
             format!("{NOTEBOOK}publish-guide.md"),
+            format!("{NOTEBOOK}write-notes.md"),
             format!("{stray}../../.ssh/id_ed25519"),
             format!("{stray}notebook/tasks/gone.md"),
         ]
@@ -78,17 +79,23 @@ fn compares_surface_on_with_today() {
             .map(|i| i.trim_start_matches(NOTEBOOK).to_string())
             .collect::<Vec<_>>()
     };
-    // Before publish-guide's due date, nothing; try-search surfaces on its review date and stays; the completed
-    // task never does.
+    // Before publish-guide's due date, nothing; a task surfaces on its date (not the day before) and stays;
+    // try-search on its review date; the completed task never does.
     assert_eq!(notebook("2027-01-01"), Vec::<String>::new());
     assert_eq!(notebook("2027-01-02"), ["publish-guide.md"]);
+    assert_eq!(notebook("2027-01-04"), ["publish-guide.md"]);
     assert_eq!(
         notebook("2027-01-19"),
-        ["orchestrator-sampling.md", "publish-guide.md"]
+        ["orchestrator-sampling.md", "publish-guide.md", "write-notes.md"]
     );
     assert_eq!(
         notebook("2027-01-20"),
-        ["orchestrator-sampling.md", "publish-guide.md", "try-search.md"]
+        [
+            "orchestrator-sampling.md",
+            "publish-guide.md",
+            "try-search.md",
+            "write-notes.md"
+        ]
     );
     assert!(!notebook("2030-01-01").iter().any(|t| t.contains("pick-host")));
 }
@@ -218,4 +225,42 @@ fn one_item_per_task_path() {
         ids.iter().filter(|id| id.contains("/daniel/notebook:")).count(),
         2
     );
+}
+
+/// A production repository is observed only, and its facts are read too (§1: reading a blob changes nothing): its
+/// tasks are items, with their read step.
+#[test]
+fn a_production_repositorys_facts_are_read() {
+    let world = World::facts();
+    let ws = world.home.join(".workstation");
+    let config = ws.join("grove/grove.toml");
+    let text = world.git(&ws, &["show", "HEAD:grove/grove.toml"]);
+    let text = text.replace(
+        r#"production = ["gamma"]"#,
+        r#"production = ["gamma", "notebook"]"#,
+    );
+    assert!(text.contains(r#""notebook"]"#));
+    std::fs::write(&config, text).unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "notebook is production"]);
+
+    let status = run(world.grove(&["status", "notebook"]));
+    assert!(
+        status.stdout.contains("production on testhost"),
+        "{}",
+        status.stdout
+    );
+    assert!(
+        status.stdout.contains("4 active, 3 to review"),
+        "{}",
+        status.stdout
+    );
+    let items = tasks(&world, common::TODAY);
+    let notebook: Vec<&Value> = items
+        .iter()
+        .filter(|i| i["repo"] == "git.example.org/daniel/notebook")
+        .collect();
+    assert_eq!(notebook.len(), 3);
+    for item in notebook {
+        assert_eq!(item["class"], "read", "{item}");
+    }
 }

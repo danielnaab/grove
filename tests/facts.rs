@@ -61,7 +61,7 @@ fn dot_is_the_main_checkouts_head_from_the_checkout_and_its_worktree() {
             .expect("the tasks document");
         assert_eq!(tasks["blob"], blob.as_str());
         assert_eq!(tasks["commit"], head.as_str());
-        assert_eq!(tasks["summary"], "3 active, 2 to review");
+        assert_eq!(tasks["summary"], "4 active, 3 to review");
 
         let mut facts = world.grove(&["facts", ".", "--contract", "tasks/1", "--json"]);
         facts.current_dir(&dir);
@@ -81,6 +81,7 @@ fn dot_is_the_main_checkouts_head_from_the_checkout_and_its_worktree() {
             [
                 "orchestrator-sampling.md",
                 "publish-guide.md",
+                "write-notes.md",
                 "try-search.md",
                 "README.md"
             ]

@@ -169,6 +169,10 @@ pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
         });
         return;
     }
+    if too_deep(bytes) {
+        doc.value = Err(format!("not JSON: nested deeper than {MAX_DEPTH}"));
+        return;
+    }
     let head: Head = match serde_json::from_slice(bytes) {
         Ok(head) => head,
         Err(e) => {
@@ -206,11 +210,72 @@ pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
     doc.value = Ok(());
 }
 
-/// What every document is read for: its `contract` and `producer`. The rest is checked as JSON and skipped.
-#[derive(serde::Deserialize)]
+/// What every document is read for: its `contract` and `producer`, as a JSON value reads them (the last of a
+/// duplicated key; `null` is there). The rest is checked as JSON and skipped.
 struct Head {
     contract: Option<Value>,
     producer: Option<Value>,
+}
+
+impl<'de> serde::Deserialize<'de> for Head {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Head, D::Error> {
+        struct Fields;
+        impl<'de> serde::de::Visitor<'de> for Fields {
+            type Value = Head;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a JSON object")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Head, A::Error> {
+                let mut head = Head {
+                    contract: None,
+                    producer: None,
+                };
+                while let Some(key) = map.next_key::<String>()? {
+                    match key.as_str() {
+                        "contract" => head.contract = Some(map.next_value()?),
+                        "producer" => head.producer = Some(map.next_value()?),
+                        _ => {
+                            map.next_value::<serde::de::IgnoredAny>()?;
+                        }
+                    }
+                }
+                Ok(head)
+            }
+        }
+        deserializer.deserialize_map(Fields)
+    }
+}
+
+/// The deepest nesting of arrays and objects a document may have: `serde_json`'s own limit for a value, which
+/// skipping (`IgnoredAny`) does not apply, so `Head` alone would accept a document no reader could parse.
+const MAX_DEPTH: usize = 128;
+
+/// Whether `bytes` (JSON) nest arrays and objects deeper than [`MAX_DEPTH`], brackets in strings aside.
+fn too_deep(bytes: &[u8]) -> bool {
+    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
+    for &b in bytes {
+        if in_string {
+            match b {
+                _ if escaped => escaped = false,
+                b'\\' => escaped = true,
+                b'"' => in_string = false,
+                _ => {}
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_string = true,
+            b'[' | b'{' => {
+                depth += 1;
+                if depth > MAX_DEPTH {
+                    return true;
+                }
+            }
+            b']' | b'}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+    }
+    false
 }
 
 /// `NAME/MAJOR`: a lowercase name (letters, digits, `-`, `_`, `.`), a slash, and a whole number.
@@ -493,6 +558,33 @@ mod tests {
         let bad = doc(br#"{"contract": "tasks/1"}"#);
         assert_eq!(bad.contract.as_deref(), Some("tasks/1"));
         assert!(bad.value.unwrap_err().starts_with("not tasks/1: "));
+        // As a JSON value reads it: the last of a duplicated key, and null is a contract that is not NAME/MAJOR.
+        let twice = doc(br#"{"contract": "x/1", "producer": {"tool": "a"}, "contract": "y/2"}"#);
+        assert_eq!(twice.contract.as_deref(), Some("y/2"), "{:?}", twice.value);
+        assert_eq!(
+            doc(br#"{"contract": null}"#).value.unwrap_err(),
+            "contract is not NAME/MAJOR"
+        );
+        // Nested deeper than serde_json reads a value (128): not JSON grove reads, whatever the contract.
+        let deep = format!(
+            r#"{{"contract": "deep/1", "d": {}0{}}}"#,
+            "[".repeat(200),
+            "]".repeat(200)
+        );
+        assert!(doc(deep.as_bytes()).value.unwrap_err().starts_with("not JSON: "));
+        let fine = format!(
+            r#"{{"contract": "deep/1", "d": {}0{}}}"#,
+            "[".repeat(100),
+            "]".repeat(100)
+        );
+        assert!(doc(fine.as_bytes()).value.is_ok());
+        // Brackets inside strings are text.
+        let text = format!(r#"{{"contract": "deep/1", "d": "{}\"]"}}"#, "[".repeat(300));
+        assert!(
+            doc(text.as_bytes()).value.is_ok(),
+            "{:?}",
+            doc(text.as_bytes()).value
+        );
     }
 
     #[test]

@@ -118,6 +118,10 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
   `[hosts.HOST.runners.NAME] status`). Their JSON Schemas and golden fixtures live in their owners' repositories. grove
   treats them as data: it parses them leniently, ignores unknown fields, and turns a missing or unreadable
   source into `unknown` facts.
+- Repository facts: committed `*.facts.json` documents read at a repository's `HEAD`
+  ([repository facts](docs/concepts/repository-facts.md)), behind `FactStore` in `src/sources/facts/`. The one contract
+  grove has a producer for is notebook-kit's `tasks/1` (`task.review`); a document of another contract is listed, not
+  read into items. A document supplies values, never a command.
 - `grove-ask/1` is grove's own, the first contract grove produces: the asks agents file with `grove ask add`
   (`contracts/grove-ask-1.schema.json`).
 - The release-flow conventions (a `CHANGELOG.md` section per tag, signed `vX.Y.Z` tags, pot's `release.json`)

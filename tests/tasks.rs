@@ -198,3 +198,24 @@ fn reading_tasks_changes_no_repository() {
         .collect();
     assert_eq!(before, after);
 }
+
+/// Two documents naming the same task path (a copied notebook) give one item, so its handle stays unique.
+#[test]
+fn one_item_per_task_path() {
+    let world = World::facts();
+    let notebook = world.src("notebook");
+    let doc = world.git(&notebook, &["show", "HEAD:notebook/tasks/tasks.facts.json"]);
+    std::fs::create_dir_all(notebook.join("copy")).unwrap();
+    std::fs::write(notebook.join("copy/tasks.facts.json"), doc).unwrap();
+    world.git(&notebook, &["add", "copy"]);
+    world.git(&notebook, &["commit", "-q", "-m", "a copy of the tasks"]);
+    let items = tasks(&world, common::TODAY);
+    let ids = ids(&items);
+    let mut unique = ids.clone();
+    unique.dedup();
+    assert_eq!(ids, unique);
+    assert_eq!(
+        ids.iter().filter(|id| id.contains("/daniel/notebook:")).count(),
+        2
+    );
+}

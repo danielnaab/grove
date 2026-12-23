@@ -204,3 +204,77 @@ fn reading_facts_changes_no_repository() {
         );
     }
 }
+
+/// The pack files of a repository's object store, to show nothing was fetched into it.
+fn packs(git_dir: &Path) -> Vec<String> {
+    let mut packs: Vec<String> = std::fs::read_dir(git_dir.join("objects/pack"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    packs.sort();
+    packs
+}
+
+/// In a partial clone (`--filter=blob:none`) a facts document's blob is missing: grove reads no blob it does not
+/// have (no lazy fetch, which would reach the network and write packs into the repository), and the document is
+/// unknown.
+#[test]
+fn a_partial_clone_is_never_fetched_into() {
+    let world = World::facts();
+    let remote = world.root.join("remotes/notebook.git");
+    world.git(&remote, &["config", "uploadpack.allowFilter", "true"]);
+    let url = format!("file://{}", remote.display());
+    world.git(
+        &world.home.join("src"),
+        &["clone", "-q", "--no-checkout", "--filter=blob:none", &url, "lazy"],
+    );
+    let lazy = world.src("lazy");
+    let before = packs(&lazy.join(".git"));
+
+    let out = run(world.grove(&["facts", "lazy", "--json"]));
+    assert_eq!(out.code, 3, "{}{}", out.stdout, out.stderr);
+    let docs = out.json()["repos"][0]["documents"].as_array().unwrap().clone();
+    assert_eq!(docs.len(), 2);
+    for doc in &docs {
+        assert!(doc["unknown"].is_string(), "{doc}");
+    }
+    run(world.grove(&["status", "lazy"]));
+    run(world.grove(&["inbox", "lazy"]));
+    assert_eq!(packs(&lazy.join(".git")), before);
+}
+
+/// A `HEAD` that names a broken ref is not "no commit yet": the facts are unknown, and the command is partial.
+#[test]
+fn a_broken_head_is_partial_not_empty() {
+    let world = World::facts();
+    let plain = world.src("plain");
+    std::fs::write(
+        plain.join(".git/refs/heads/broken"),
+        "0000000000000000000000000000000000000001\n",
+    )
+    .unwrap();
+    world.git(&plain, &["symbolic-ref", "HEAD", "refs/heads/broken"]);
+    let out = run(world.grove(&["facts", "plain", "--json"]));
+    assert_eq!(out.code, 3, "{}{}", out.stdout, out.stderr);
+    assert!(out.json()["repos"][0]["unknown"].is_string(), "{}", out.stdout);
+
+    // A repository with no commit yet has no facts, and is not partial.
+    world.git(&world.home.join("src"), &["init", "-q", "unborn"]);
+    let out = run(world.grove(&["facts", "unborn", "--json"]));
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+}
+
+/// A document whose file name is not UTF-8 is read by its blob's id, like any other.
+#[test]
+fn a_file_name_that_is_not_utf8_is_read() {
+    use std::os::unix::ffi::OsStrExt;
+    let world = World::facts();
+    let plain = world.src("plain");
+    let name = std::ffi::OsStr::from_bytes(b"odd\xff.facts.json");
+    std::fs::write(plain.join(name), r#"{"contract": "odd/1"}"#).unwrap();
+    world.git(&plain, &["add", "-A"]);
+    world.git(&plain, &["commit", "-q", "-m", "an odd name"]);
+    let out = run(world.grove(&["facts", "plain", "--json"]));
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert_eq!(out.json()["repos"][0]["documents"][0]["contract"], "odd/1");
+}

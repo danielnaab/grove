@@ -9,7 +9,7 @@
 //! is not JSON, has no `contract`, or fails the schema of a contract grove knows (`tasks/1`) is `unknown` with the
 //! reason. A contract grove does not know is listed, with no items. `producer` is shown, never trusted. Nothing in
 //! a document becomes a command (§4): callers build steps from fixed templates, and a path from a document is used
-//! only once [`file_at`] says it is a regular file in the commit's tree.
+//! only once [`Files::has`] says it is a regular file in the commit's tree.
 
 pub mod tasks;
 
@@ -40,7 +40,7 @@ pub struct TreeStore;
 
 impl FactStore for TreeStore {
     fn documents(&self, repo: &Path, commit: &str, contract: Option<&str>) -> Result<Vec<Document>, String> {
-        let entries = crate::git::tree_entries(repo, commit, None)
+        let entries = crate::git::tree_entries(repo, commit)
             .map_err(|e| e.message)?
             .ok_or_else(|| format!("git ls-tree {commit} failed in {}", repo.display()))?;
         let mut documents = Vec::new();
@@ -76,14 +76,27 @@ fn read_entry(repo: &Path, commit: &str, entry: &crate::git::TreeEntry) -> Docum
         doc.value = Err(format!("not a regular file (mode {})", entry.mode));
         return doc;
     }
-    if entry.size.is_some_and(|s| s > SIZE_CAP) {
-        doc.value = Err(OVER_CAP.into());
-        return doc;
+    // By the blob's id, which names it whatever its path's bytes (a name that is not UTF-8), and only after its
+    // size: a document over the cap is never read.
+    match crate::git::object_size(repo, &entry.oid) {
+        Ok(Some(size)) if size > SIZE_CAP => {
+            doc.value = Err(OVER_CAP.into());
+            return doc;
+        }
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            doc.value = Err(format!("git cat-file -s {} failed", entry.oid));
+            return doc;
+        }
+        Err(e) => {
+            doc.value = Err(e.message);
+            return doc;
+        }
     }
-    let bytes = match crate::git::blob(repo, commit, &entry.path) {
+    let bytes = match crate::git::blob_by_id(repo, &entry.oid) {
         Ok(Some(bytes)) => bytes,
         Ok(None) => {
-            doc.value = Err(format!("git cat-file blob {commit}:{} failed", entry.path));
+            doc.value = Err(format!("git cat-file blob {} failed", entry.oid));
             return doc;
         }
         Err(e) => {
@@ -233,11 +246,15 @@ impl RepoFacts {
 }
 
 /// The facts of the repository whose main checkout is `repo`, at its `HEAD`, from `store`; only `contract`'s when
-/// one is given. `Err`: `HEAD` or the store could not be read.
+/// one is given. `Err`: `HEAD` or the store could not be read. An unborn `HEAD` (no commit yet) has no facts; a
+/// `HEAD` git cannot resolve otherwise (a broken ref, an unreadable repository) is an error.
 pub fn at_head(store: &dyn FactStore, repo: &Path, contract: Option<&str>) -> Result<RepoFacts, String> {
     let commit = crate::git::rev_parse(repo, "HEAD^{commit}").map_err(|e| e.message)?;
     let Some(commit) = commit else {
-        return Ok(RepoFacts::default());
+        if crate::git::head_unborn(repo).map_err(|e| e.message)? {
+            return Ok(RepoFacts::default());
+        }
+        return Err(format!("git rev-parse HEAD failed in {}", repo.display()));
     };
     let documents = store.documents(repo, &commit, contract)?;
     Ok(RepoFacts {
@@ -256,11 +273,14 @@ pub fn at_heads(
 }
 
 /// Text from a document (or a path in a tree) for a person: each character that would hide, reorder or blank out
-/// what they read (`asks::hides_text`: control, bidi and invisible characters) as `\u{XXXX}`.
+/// what they read (`asks::hides_text`: control, bidi and invisible characters) as `\u{XXXX}`, and a backslash as two,
+/// so an escape cannot be faked.
 pub fn shown(text: &str) -> String {
     text.chars()
         .fold(String::with_capacity(text.len()), |mut out, c| {
-            if crate::asks::hides_text(c) {
+            if c == '\\' {
+                out.push_str("\\\\");
+            } else if crate::asks::hides_text(c) {
                 use std::fmt::Write;
                 let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
             } else {
@@ -270,23 +290,37 @@ pub fn shown(text: &str) -> String {
         })
 }
 
-/// Whether `path`, taken from a document, is a regular file in `commit`'s tree of the repository at `repo`: the
-/// only way a document's path is ever used (§4). A path that is absolute, has `.` or `..` parts, or names anything
-/// but a regular file is not.
-pub fn file_at(repo: &Path, commit: &str, path: &str) -> bool {
-    let plain = !path.is_empty()
-        && !path.starts_with('/')
-        && path
-            .split('/')
-            .all(|part| !part.is_empty() && part != "." && part != "..")
-        && !path.chars().any(char::is_control);
-    if !plain {
-        return false;
+/// The regular files in a commit's tree, listed once (`git ls-tree -r`), to check a document's paths against.
+#[derive(Debug, Clone, Default)]
+pub struct Files(std::collections::HashSet<String>);
+
+impl Files {
+    /// The regular files at `commit` of the repository at `repo`; none when git cannot list them.
+    pub fn at(repo: &Path, commit: &str) -> Files {
+        let entries = crate::git::tree_entries(repo, commit)
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        Files(
+            entries
+                .into_iter()
+                .filter(crate::git::TreeEntry::regular_file)
+                .map(|e| e.path)
+                .collect(),
+        )
     }
-    matches!(
-        crate::git::tree_entries(repo, commit, Some(path)),
-        Ok(Some(entries)) if entries.iter().any(|e| e.path == path && e.regular_file())
-    )
+
+    /// Whether `path`, taken from a document, is one of them: the only way a document's path is ever used (§4). A
+    /// path that is absolute, has empty, `.` or `..` parts, or holds a control character never is.
+    pub fn has(&self, path: &str) -> bool {
+        let plain = !path.is_empty()
+            && !path.starts_with('/')
+            && path
+                .split('/')
+                .all(|part| !part.is_empty() && part != "." && part != "..")
+            && !path.chars().any(char::is_control);
+        plain && self.0.contains(path)
+    }
 }
 
 #[cfg(test)]
@@ -343,13 +377,15 @@ mod tests {
     fn shows_hidden_characters() {
         assert_eq!(shown("plain/path.md"), "plain/path.md");
         assert_eq!(shown("a\u{1b}[31m\u{202e}b"), "a\\u{1b}[31m\\u{202e}b");
+        assert_eq!(shown("a\\u{1b}"), "a\\\\u{1b}");
     }
 
     #[test]
     fn plain_paths_only() {
-        // No repository: every path fails, but the shape checks run first.
+        // Each is in the tree's list, and still never used.
         for bad in ["", "/etc/passwd", "../x", "a/../b", "a//b", "./a", "a\nb"] {
-            assert!(!file_at(Path::new("/nonexistent"), "HEAD", bad), "{bad:?}");
+            let files = Files([bad.to_string()].into_iter().collect());
+            assert!(!files.has(bad), "{bad:?}");
         }
     }
 }

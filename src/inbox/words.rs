@@ -301,9 +301,9 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
 /// A `task.review` (repository facts §5): which date has come, and what to do; or that its path is no file at
 /// `HEAD`, so there is nothing to run. Text from the document is already escaped in the facts (`facts::shown`).
 fn task_sentence(facts: &BTreeMap<String, Fact<Value>>) -> String {
-    use crate::asks::quoted;
     let get = |name: &str| text(facts, name);
-    let title = quoted(get("title").unwrap_or_default());
+    // Already escaped (`facts::shown`): quoted as it is, not escaped again.
+    let title = format!("\"{}\"", get("title").unwrap_or_default());
     let status = get("status").map(|s| format!(" ({s})")).unwrap_or_default();
     let surface_on = get("surface_on");
     let date = if get("review_on").is_some() && get("review_on") == surface_on {

@@ -5,7 +5,7 @@
 //! Each repository's documents are read at its main checkout's `HEAD` (never a worktree's, never the working tree),
 //! production repositories too: reading a blob changes nothing. The item's one step prints the task as committed,
 //! `git -C CHECKOUT show HEAD:PATH` (read; §7, decision 1). Nothing in a document becomes argv but PATH, and only once
-//! `facts::file_at` says it is a regular file in the commit's tree (§4); otherwise the item has no step.
+//! `facts::Files::has` says it is a regular file in the commit's tree (§4); otherwise the item has no step.
 //!
 //! The source is `failed` (exit 3) when a repository's facts could not be read, or a `*.facts.json` document is
 //! unknown (not JSON, no contract, not `tasks/1`'s shape, over 1 MiB): the same rule as `grove status` and `grove
@@ -41,14 +41,24 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
                 continue;
             }
         };
+        let mut seen = std::collections::HashSet::new();
         for doc in &facts.documents {
             if let Err(why) = &doc.value {
                 failed.push(format!("{}: {}: {}", repo.name, shown(&doc.path), shown(why)));
                 continue;
             }
             let Some(tasks) = doc.tasks() else { continue };
-            for task in tasks.tasks.iter().filter(|t| t.surfaces(today)) {
-                drafts.push(draft(ctx, repo, doc, task, today));
+            let surfaced: Vec<&Task> = tasks.tasks.iter().filter(|t| t.surfaces(today)).collect();
+            if surfaced.is_empty() {
+                continue;
+            }
+            // The tree is listed once per document, and only when a task surfaces.
+            let files = facts::Files::at(&repo.path, &doc.commit);
+            for task in surfaced {
+                // One item per task path: the first document (in path order) and the first task win.
+                if seen.insert(task.path.clone()) {
+                    drafts.push(draft(ctx, repo, doc, task, &files, today));
+                }
             }
         }
     }
@@ -77,12 +87,19 @@ fn when(task: &Task, surface_on: Date, today: Date) -> String {
     }
 }
 
-fn draft(ctx: &Context, repo: &Repo, doc: &Document, task: &Task, today: Date) -> Draft {
+fn draft(
+    ctx: &Context,
+    repo: &Repo,
+    doc: &Document,
+    task: &Task,
+    files: &facts::Files,
+    today: Date,
+) -> Draft {
     let surface_on = task.surface_on.unwrap_or(today);
     let source = doc.source();
     let source = shown(&source);
     let now = ctx.now;
-    let is_file = facts::file_at(&repo.path, &doc.commit, &task.path);
+    let is_file = files.has(&task.path);
     let mut facts = BTreeMap::new();
     let mut fact = |name: &str, value: serde_json::Value| {
         facts.insert(name.to_string(), Draft::fact(value, &source, now));

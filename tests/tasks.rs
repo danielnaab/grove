@@ -127,7 +127,7 @@ fn a_path_that_is_no_file_at_head_never_runs() {
         let path = item["facts"]["tree_path"]["value"].as_str().unwrap();
         assert_eq!(
             item["next"][0]["argv"],
-            serde_json::json!(["git", "-C", checkout, "show", format!("HEAD:{path}")])
+            serde_json::json!(["git", "-C", checkout, "show", format!("HEAD:{path}"), "--"])
         );
         assert_eq!(item["next"][0]["class"], "read");
         assert_eq!(
@@ -354,5 +354,101 @@ fn two_clones_of_one_repository_give_one_item_per_task() {
         assert_eq!(item["next"][0]["argv"][2], checkout.as_str(), "{item}");
         let show = run(world.grove(&["show", item["short"].as_str().unwrap()]));
         assert_eq!(show.code, 0, "{}", show.stderr);
+    }
+}
+
+/// Within the tasks group the most overdue task comes first (`surface_on` ascending; Daniel, 2026-12-23), not the
+/// inbox's newest first.
+#[test]
+fn the_most_overdue_task_comes_first() {
+    let world = World::facts();
+    let out = run(world.grove(&["inbox", "notebook", "--json"]));
+    let surface_on: Vec<String> = out.json()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "task.review")
+        .map(|i| i["facts"]["surface_on"]["value"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(surface_on, ["2027-01-02", "2027-01-05", "2027-01-05"]);
+}
+
+/// Commit, in `checkout`, publish-guide re-dated to review on 2027-01-10 (no longer due) (it no longer surfaces today).
+fn re_date_publish_guide(world: &World, checkout: &Path) {
+    let doc = "notebook/tasks/tasks.facts.json";
+    let committed = world.git(checkout, &["show", &format!("HEAD:{doc}")]);
+    let re_dated = committed.replace(
+        r#""due": "2027-01-02", "id": "notebook/tasks/2026-12/publish-guide.md""#,
+        r#""due": null, "id": "notebook/tasks/2026-12/publish-guide.md""#,
+    );
+    let re_dated = re_dated.replacen(
+        r#""surface_on": "2027-01-02""#,
+        r#""surface_on": "2027-01-10""#,
+        1,
+    );
+    assert_ne!(committed, re_dated);
+    std::fs::write(checkout.join(doc), re_dated).unwrap();
+    world.git(
+        checkout,
+        &["commit", "-q", "-m", "re-date publish-guide", "--", doc],
+    );
+}
+
+fn notebook_tasks(world: &World) -> Vec<(String, String)> {
+    tasks(world, common::TODAY)
+        .iter()
+        .filter(|i| i["repo"] == "git.example.org/daniel/notebook")
+        .map(|i| {
+            (
+                i["facts"]["tree_path"]["value"]
+                    .as_str()
+                    .unwrap()
+                    .rsplit('/')
+                    .next()
+                    .unwrap()
+                    .to_string(),
+                i["next"][0]["argv"][2].as_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect()
+}
+
+/// Two clones of one repository: the one whose `HEAD` commit is newest decides for all its tasks, so a stale clone
+/// never brings back a task the other re-dated; with the same commit time, the first in path order.
+#[test]
+fn the_newest_clone_decides() {
+    for stale_is_second in [true, false] {
+        let world = World::facts();
+        let remote = world.root.join("remotes/notebook.git");
+        world.git(
+            &world.home.join("src"),
+            &["clone", "-q", &remote.display().to_string(), "notebook2"],
+        );
+        let second = world.src("notebook2");
+        world.git(
+            &second,
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                "https://git.example.org/daniel/notebook.git",
+            ],
+        );
+        let (fresh, fresh_name) = if stale_is_second {
+            (world.src("notebook"), "notebook")
+        } else {
+            (second.clone(), "notebook2")
+        };
+        re_date_publish_guide(&world, &fresh);
+        let items = notebook_tasks(&world);
+        let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            ["orchestrator-sampling.md", "write-notes.md"],
+            "{fresh_name} is newer"
+        );
+        for (_, checkout) in &items {
+            assert_eq!(checkout, &world.src(fresh_name).display().to_string());
+        }
     }
 }

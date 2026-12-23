@@ -22,7 +22,7 @@ frontmatter or knows its status words. Each active task whose `surface_on` is to
 | rev | the task's `surface_on`, `status` and `updated`: a task that was looked at and re-dated is new again, also when it was snoozed or dismissed |
 | title | `NAME: review SLUG (review_on DATE)`, or `(due DATE)`, whichever date `surface_on` is (`review_on` when both are; `(surface_on DATE)` when neither is), with `, overdue N d` when it is past |
 | facts | `task` (its id), `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `tree_path` (its path in the tree), `path` (the file in the main checkout, absolute), `commit` (what the document was read at); each with source `facts:DOCUMENT` |
-| next | `git -C CHECKOUT show HEAD:PATH` in the main checkout, class **`read`**: it prints the task as committed |
+| next | `git -C CHECKOUT show HEAD:PATH --` in the main checkout, class **`read`**: it prints the task as committed |
 | ends when | the task's `surface_on` moves past today, or the task is no longer active |
 
 A due date is a date, not permission to do the task's work: the item only prints the task.
@@ -50,12 +50,12 @@ neither. `broken` commits three documents grove cannot read, so every inbox here
 $ grove inbox notebook
 ? 3
 tasks
-  79fff0  Read task  notebook: review orchestrator-sampling (review_on 2027-01-05)  read
-    next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/orchestrator-sampling.md
-  162353  Read task  notebook: review write-notes (due 2027-01-05)                  read
-    next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/write-notes.md
   8375ed  Read task  notebook: review publish-guide (due 2027-01-02, overdue 3 d)   read
-    next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
+    next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md --
+  79fff0  Read task  notebook: review orchestrator-sampling (review_on 2027-01-05)  read
+    next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/orchestrator-sampling.md --
+  162353  Read task  notebook: review write-notes (due 2027-01-05)                  read
+    next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/write-notes.md --
 
 housekeeping (grove inbox --tier housekeeping lists it)
   notebook  1 unpushed · 1 dirty
@@ -74,7 +74,7 @@ $ grove show 8375
 Read task · notebook: review publish-guide (due 2027-01-02, overdue 3 d)
 The task "Publish the setup guide" (ready) asks to be looked at: it was due 2027-01-02, 3 days ago. Read it; then work on it, re-date it or close it in its notebook.
 
-  git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
+  git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md --
 
 read, runs here (testhost)
 ends when the task's surface_on moves past today, or the task is no longer active
@@ -129,12 +129,12 @@ $ grove show task:git.example.org/daniel/notebook:notebook/tasks/2026-12/orchest
           "-C",
           "[HOME]/src/notebook",
           "show",
-          "HEAD:notebook/tasks/2026-12/orchestrator-sampling.md"
+          "HEAD:notebook/tasks/2026-12/orchestrator-sampling.md",
+          "--"
         ],
         "cwd": "[HOME]/src/notebook",
         "class": "read"
       }
-    ],
 ...
 }
 
@@ -148,8 +148,8 @@ not a file at HEAD, so grove has nothing to run".
 $ grove inbox stray
 ? 3
 tasks
-  3b9a58  Read task  stray: review gone (review_on 2027-01-05)               none
   dd0f3d  Read task  stray: review id_ed25519 (due 2027-01-04, overdue 1 d)  none
+  3b9a58  Read task  stray: review gone (review_on 2027-01-05)               none
 
 2 need you: 2 tasks
 ? runs: pot not found on PATH
@@ -216,8 +216,8 @@ nothing needs you
 $ grove do 8375 --execute
 task.review  8375ed  notebook: review publish-guide (due 2027-01-02, overdue 3 d)
   on testhost, class read
-  1  git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
-step 1 of 1: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
+  1  git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md --
+step 1 of 1: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md --
 ---
 title: publish-guide
 ---

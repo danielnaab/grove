@@ -1197,7 +1197,17 @@ pub(crate) fn under_temporary(ctx: &Context, path: &Path) -> bool {
 /// In the inbox's order (`order`), with the runs of one thread next to each other: the thread stands where its newest
 /// item would.
 pub(crate) fn sort(items: &mut Vec<Item>) {
-    items.sort_by(|a, b| order(a).cmp(&order(b)));
+    items.sort_by(|a, b| {
+        let (ga, ta, ia) = order(a);
+        let (gb, tb, ib) = order(b);
+        // Tasks: the most overdue first (`surface_on` ascending; Daniel, 2026-12-23). Else newest first.
+        let time = if a.group == "tasks" && b.group == "tasks" {
+            ta.0.cmp(&tb.0)
+        } else {
+            ta.cmp(&tb)
+        };
+        ga.cmp(&gb).then(time).then(ia.cmp(ib))
+    });
     let mut rest: Vec<Item> = std::mem::take(items);
     while !rest.is_empty() {
         let first = rest.remove(0);
@@ -1218,7 +1228,7 @@ fn thread_key(item: &Item) -> Option<&str> {
         .find_map(|name| item.facts.get(*name)?.value.as_ref().ok()?.as_str())
 }
 
-/// Sort key: group order, then newest first (no time last), then id.
+/// Sort key: group order, then newest first (no time last; the tasks group oldest first, in `sort`), then id.
 fn order(item: &Item) -> (usize, std::cmp::Reverse<Option<&str>>, &str) {
     let group = GROUPS
         .iter()

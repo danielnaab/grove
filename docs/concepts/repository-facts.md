@@ -76,7 +76,7 @@ run anything.
 
 | kind | source | one item per | next (class) | ends when |
 |---|---|---|---|---|
-| `task.review` | `tasks/1` | task with `active` true and `surface_on` on or before today (the host's local date) | `git -C CHECKOUT show HEAD:PATH` (read; see below) | `surface_on` moves past today, or the task is no longer active |
+| `task.review` | `tasks/1` | task with `active` true and `surface_on` on or before today (the host's local date) | `git -C CHECKOUT show HEAD:PATH --` (read; see below) | `surface_on` moves past today, or the task is no longer active |
 
 - **The kit decides, grove compares.** `active` and `surface_on` (the earlier of `review_on` and `due`) are worked out
   by notebook-kit; grove never reads frontmatter or knows the status vocabulary. It compares one date with today.
@@ -86,7 +86,7 @@ run anything.
   when the date is past.
 - **Tier:** `needs_you`. A review date is a request to Daniel; a due date is not permission to execute
   (notebook-kit's tasks doc), so the item never runs the task's work.
-- **next:** a `read` step that prints the task (`git -C CHECKOUT show HEAD:PATH`), with the absolute path in the
+- **next:** a `read` step that prints the task (`git -C CHECKOUT show HEAD:PATH --`), with the absolute path in the
   detail pane (§7, decision 1).
 - **Hiding:** snooze and dismiss as for any item; a re-dated task has a new `rev` and comes back.
 
@@ -105,6 +105,6 @@ Not in step 1: `task.unblocked` (no task uses `blocked_by` yet), the runs/2 `thr
 
 ## 7. Decisions (Daniel, 2026-12-23)
 
-1. **`task.review`'s next** prints the task: `git -C CHECKOUT show HEAD:PATH`, class `read`. An open-in-editor verb is
+1. **`task.review`'s next** prints the task: `git -C CHECKOUT show HEAD:PATH --`, class `read`. An open-in-editor verb is
    a separate decision, later.
 2. **`grove facts` is in step 1.**

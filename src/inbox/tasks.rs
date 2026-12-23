@@ -4,7 +4,7 @@
 //!
 //! Each repository's documents are read at its main checkout's `HEAD` (never a worktree's, never the working tree),
 //! production repositories too: reading a blob changes nothing. The item's one step prints the task as committed,
-//! `git -C CHECKOUT show HEAD:PATH` (read; §7, decision 1). Nothing in a document becomes argv but PATH, and only once
+//! `git -C CHECKOUT show HEAD:PATH --` (read; §7, decision 1). Nothing in a document becomes argv but PATH, and only once
 //! `facts::Files::has` says it is a regular file in the commit's tree (§4); otherwise the item has no step.
 //!
 //! The source is `failed` (exit 3) when a repository's facts could not be read, or a `*.facts.json` document is
@@ -29,14 +29,19 @@ pub const KIND: &str = "task.review";
 
 pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
     let today = crate::date::today(ctx.now);
-    let paths: Vec<&Path> = setup.repos.iter().map(|r| r.path.as_path()).collect();
-    let read = facts::at_heads(&TreeStore, &paths, Some(facts::tasks::CONTRACT), facts::Keep::Parsed);
+    let deciding = deciding(ctx, &setup.repos);
+    let paths: Vec<&Path> = deciding.iter().map(|r| r.path.as_path()).collect();
+    let read = facts::at_heads(
+        &TreeStore,
+        &paths,
+        Some(facts::tasks::CONTRACT),
+        facts::Keep::Parsed,
+    );
     let mut drafts = Vec::new();
     let mut failed = Vec::new();
-    // Ids already made: one item per id, whichever repository (two clones of one forge repository share an
-    // identity), document and task comes first, in path order.
+    // Ids already made: one item per id, whichever document and task comes first, in path order.
     let mut seen = std::collections::HashSet::new();
-    for (repo, read) in setup.repos.iter().zip(read) {
+    for (repo, read) in deciding.into_iter().zip(read) {
         let facts = match read {
             Ok(f) => f,
             Err(why) => {
@@ -77,6 +82,26 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
         State::Failed(failed.join("; "))
     };
     (drafts, state)
+}
+
+/// The checkouts whose tasks count: per repository identity (two clones of one forge repository share one), the one
+/// whose `HEAD` commit is newest decides for all its tasks, so a stale clone (behind, or never fetched) cannot bring
+/// back a task the other re-dated; with the same commit time, the first in path order. A checkout whose `HEAD` time
+/// cannot be read is older than any that can.
+fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> Vec<&'a Repo> {
+    let times = crate::parallel::map(repos, |r| {
+        crate::git::commit(&r.path, "HEAD").ok().flatten().map(|c| c.time)
+    });
+    let mut chosen: Vec<(String, &Repo, Option<std::time::SystemTime>)> = Vec::new();
+    for (repo, time) in repos.iter().zip(times) {
+        let identity = repo_identity(ctx, repo);
+        match chosen.iter_mut().find(|(id, _, _)| *id == identity) {
+            Some(slot) if time > slot.2 => *slot = (identity, repo, time),
+            Some(_) => {}
+            None => chosen.push((identity, repo, time)),
+        }
+    }
+    chosen.into_iter().map(|(_, repo, _)| repo).collect()
 }
 
 /// `(review_on 2027-01-05)`, `(due 2027-01-02, overdue 3 d)`: the date `surface_on` is, `review_on` first.
@@ -138,7 +163,7 @@ fn draft(
         let checkout = repo.path.display().to_string();
         let object = format!("HEAD:{}", task.path);
         vec![Step::run(
-            ["git", "-C", checkout.as_str(), "show", object.as_str()],
+            ["git", "-C", checkout.as_str(), "show", object.as_str(), "--"],
             &repo.path,
             Class::Read,
         )]

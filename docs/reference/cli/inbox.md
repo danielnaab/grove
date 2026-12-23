@@ -41,7 +41,7 @@ The inbox reads local sources, the host reports grove keeps, and the forges in `
 | `forge.pr` | forge facts (`grove forge`), from the cache when fresh | open pull request that is yours, an agent's (`agent/*`), an upgrade bot's (tuteur's `patterns/upgrade`, or a branch in `[inbox] upgrade_branches`), or requests your review; a review request in a repository not checked out | `grove open . --pr N` in the checkout (read); not checked out: open its URL (manual) |
 | `forge.ci` | forge facts | default branch whose CI is red | `grove open . --ci` in the checkout (read) |
 | `forge.credential` | the forge's credential command | forge whose credential command is not configured, not on `PATH`, or fails | how to make a read token and save it without echoing it (manual) |
-| `task.review` | repository facts: `*.facts.json` documents under `tasks/1` (notebook-kit's) at each main checkout's `HEAD` | active task whose `surface_on` is today or earlier (the host's local date) | `git -C CHECKOUT show HEAD:PATH` (read); none when PATH is not a file at `HEAD`; see [tasks.md](tasks.md) |
+| `task.review` | repository facts: `*.facts.json` documents under `tasks/1` (notebook-kit's) at each main checkout's `HEAD` | active task whose `surface_on` is today or earlier (the host's local date) | `git -C CHECKOUT show HEAD:PATH --` (read); none when PATH is not a file at `HEAD`; see [tasks.md](tasks.md) |
 
 In the list, a `forge.pr` title starts with its CI as one character: `✓` success, `✗` failure, `•` pending, `·` none
 or unknown; a `forge.ci` title starts with `✗`.

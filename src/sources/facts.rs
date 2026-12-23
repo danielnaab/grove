@@ -159,32 +159,41 @@ pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
         doc.value = Err(OVER_CAP.into());
         return;
     }
-    let value: Value = match serde_json::from_slice(bytes) {
-        Ok(v) => v,
+    // The whole document is checked as JSON, but only `contract` and `producer` are built (`Head`): the rest is
+    // skipped without allocating. Only a contract grove knows is parsed in full, to its body.
+    let first = bytes.iter().find(|b| !b.is_ascii_whitespace());
+    if first != Some(&b'{') {
+        doc.value = Err(match serde_json::from_slice::<serde::de::IgnoredAny>(bytes) {
+            Err(e) => format!("not JSON: {e}"),
+            Ok(_) => "not a JSON object".into(),
+        });
+        return;
+    }
+    let head: Head = match serde_json::from_slice(bytes) {
+        Ok(head) => head,
         Err(e) => {
             doc.value = Err(format!("not JSON: {e}"));
             return;
         }
     };
-    let Some(object) = value.as_object() else {
-        doc.value = Err("not a JSON object".into());
-        return;
-    };
-    let contract = match object.get("contract") {
+    let contract = match head.contract {
         None => {
             doc.value = Err("no contract".into());
             return;
         }
-        Some(Value::String(c)) if is_contract_name(c) => c.clone(),
+        Some(Value::String(c)) if is_contract_name(&c) => c,
         Some(_) => {
             doc.value = Err("contract is not NAME/MAJOR".into());
             return;
         }
     };
     doc.contract = Some(contract.clone());
-    doc.producer = object.get("producer").and_then(Producer::of);
+    doc.producer = head.producer.as_ref().and_then(Producer::of);
     if contract == tasks::CONTRACT {
-        match tasks::parse(&value) {
+        let parsed = serde_json::from_slice::<Value>(bytes)
+            .map_err(|e| e.to_string())
+            .and_then(|value| tasks::parse(&value));
+        match parsed {
             Ok(t) => doc.known = Some(Known::Tasks(t)),
             Err(e) => {
                 doc.value = Err(format!("not {contract}: {e}"));
@@ -195,6 +204,13 @@ pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
     // The parsed value is dropped here: what a reader keeps is the contract, the producer, the parsed body of a
     // contract grove knows, and (`Keep::Documents`) the bytes, parsed again only to print them.
     doc.value = Ok(());
+}
+
+/// What every document is read for: its `contract` and `producer`. The rest is checked as JSON and skipped.
+#[derive(serde::Deserialize)]
+struct Head {
+    contract: Option<Value>,
+    producer: Option<Value>,
 }
 
 /// `NAME/MAJOR`: a lowercase name (letters, digits, `-`, `_`, `.`), a slash, and a whole number.

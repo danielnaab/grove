@@ -32,6 +32,92 @@ pub fn write_stdout(args: std::fmt::Arguments<'_>) {
     }
 }
 
+/// Stdout through a buffer, for JSON written as it is serialized (`serde_json::to_writer_pretty`): each character
+/// that would hide or reorder text (`asks::hides_text`, a newline aside, which serde writes raw only as layout) as a
+/// JSON `\u` escape, as `facts::shown_json` does, and `indent` after every newline. Nothing is held but the buffer
+/// and an incomplete character. A closed pipe stops output quietly, as [`write_stdout`] does.
+pub struct ShownJson<W: std::io::Write = std::io::BufWriter<std::io::StdoutLock<'static>>> {
+    out: W,
+    indent: &'static str,
+    pending: Vec<u8>,
+}
+
+impl ShownJson {
+    /// To stdout, which it holds until [`ShownJson::finish`].
+    pub fn new(indent: &'static str) -> ShownJson {
+        ShownJson::to(std::io::BufWriter::new(std::io::stdout().lock()), indent)
+    }
+}
+
+impl<W: std::io::Write> ShownJson<W> {
+    pub fn to(out: W, indent: &'static str) -> ShownJson<W> {
+        ShownJson {
+            out,
+            indent,
+            pending: Vec::new(),
+        }
+    }
+
+    /// Flush, and give stdout back.
+    pub fn finish(mut self) {
+        use std::io::Write;
+        let _ = self.flush();
+    }
+
+    fn put(&mut self, text: &str) -> std::io::Result<()> {
+        for c in text.chars() {
+            if c == '\n' {
+                self.out.write_all(b"\n")?;
+                self.out.write_all(self.indent.as_bytes())?;
+            } else if crate::asks::hides_text(c) {
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    write!(self.out, "\\u{unit:04x}")?;
+                }
+            } else {
+                let mut bytes = [0u8; 4];
+                self.out.write_all(c.encode_utf8(&mut bytes).as_bytes())?;
+            }
+        }
+        Ok(())
+    }
+}
+
+impl<W: std::io::Write> std::io::Write for ShownJson<W> {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        use std::sync::atomic::Ordering;
+        if STDOUT_CLOSED.load(Ordering::Relaxed) {
+            return Ok(buf.len());
+        }
+        self.pending.extend_from_slice(buf);
+        // serde writes UTF-8; a character split between two writes waits for its other bytes.
+        let valid = match std::str::from_utf8(&self.pending) {
+            Ok(text) => text.len(),
+            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+            Err(_) => self.pending.len(),
+        };
+        let head: Vec<u8> = self.pending.drain(..valid).collect();
+        let result = self.put(&String::from_utf8_lossy(&head));
+        closed(result)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        closed(self.out.flush())
+    }
+}
+
+/// A closed pipe is the end of output, not an error.
+fn closed(result: std::io::Result<()>) -> std::io::Result<()> {
+    match result {
+        Err(e) if e.kind() == std::io::ErrorKind::BrokenPipe => {
+            STDOUT_CLOSED.store(true, std::sync::atomic::Ordering::Relaxed);
+            Ok(())
+        }
+        other => other,
+    }
+}
+
 /// `print!`, through [`write_stdout`].
 #[macro_export]
 macro_rules! out {
@@ -243,6 +329,34 @@ pub fn plural(n: usize, noun: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// JSON streamed in pieces, a character split between two writes: still valid JSON, the same value, indented,
+    /// with nothing raw that hides text.
+    #[test]
+    fn shown_json_streams() {
+        use std::io::Write;
+        let value = serde_json::json!({"t": "a\u{202e}b\u{1b}é\u{e0041}", "n": [1, 2]});
+        let text = serde_json::to_string_pretty(&value).unwrap();
+        let mut out = ShownJson::to(Vec::new(), "    ");
+        let bytes = text.as_bytes();
+        let split = text.find('é').unwrap() + 1; // inside é
+        out.write_all(&bytes[..split]).unwrap();
+        out.write_all(&bytes[split..]).unwrap();
+        out.flush().unwrap();
+        let written = String::from_utf8(out.out).unwrap();
+        assert!(
+            !written.chars().any(|c| crate::asks::hides_text(c) && c != '\n'),
+            "{written}"
+        );
+        assert!(
+            written.contains("\n      \"t\": \"a\\u202eb\\u001bé\\udb40\\udc41\""),
+            "{written}"
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&written).unwrap(),
+            value
+        );
+    }
 
     #[test]
     fn durations() {

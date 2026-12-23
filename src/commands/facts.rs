@@ -6,6 +6,7 @@
 //! The documents are data: nothing in one is run, and text from one is shown through `facts::shown`.
 
 use std::fmt::Write;
+use std::io::Write as _;
 
 use serde::Serialize;
 use serde_json::Value;
@@ -63,23 +64,21 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
                     #[serde(flatten)]
                     facts: RepoJson<'a>,
                 }
-                let text = serde_json::to_string_pretty(&Repo {
-                    name: &repo.name,
-                    path: &repo.path,
-                    facts: RepoJson::of(ctx, facts, Body::Document),
-                })
-                .expect("grove's JSON models always serialize");
-                // One write per repository: its lines indented under `"repos"`, escaped as JSON.
-                let mut out = String::with_capacity(text.len() + 64);
-                out.push_str(if first { "\n" } else { ",\n" });
-                for (n, line) in text.lines().enumerate() {
-                    if n > 0 {
-                        out.push('\n');
-                    }
-                    out.push_str("    ");
-                    out.push_str(&facts::shown_json(line));
+                // Written as it is serialized, indented under `"repos"` and escaped: the repository's text is
+                // never held, only one document parsed at a time (`Parsed`).
+                let mut out = output::ShownJson::new("    ");
+                let _ = out.write_all(if first { b"\n" } else { b",\n" });
+                if let Err(e) = serde_json::to_writer_pretty(
+                    &mut out,
+                    &Repo {
+                        name: &repo.name,
+                        path: &repo.path,
+                        facts: RepoJson::of(ctx, facts, Body::Document),
+                    },
+                ) {
+                    panic!("failed printing to stdout: {e}");
                 }
-                crate::out!("{out}");
+                out.finish();
                 first = false;
                 continue;
             }
@@ -128,15 +127,16 @@ fn print_document(name: &str, doc: &Document) -> bool {
     let unknown = doc.value.is_err();
     match (&doc.value, doc.document()) {
         (Ok(()), Some(value)) => {
-            let text = serde_json::to_string_pretty(&value).expect("a JSON value serializes");
-            // Pretty JSON escapes control characters inside strings, so each line is one line of it; the
-            // characters it leaves raw that would hide or reorder text are escaped as JSON escapes, so the document
-            // stays valid JSON.
-            for line in text.lines() {
-                out.push_str("  ");
-                out.push_str(&facts::shown_json(line));
-                out.push('\n');
+            // Written as it is serialized, indented two spaces and escaped (still valid JSON): no copy of its text
+            // is held.
+            crate::out!("{out}  ");
+            out.clear();
+            let mut json = output::ShownJson::new("  ");
+            if let Err(e) = serde_json::to_writer_pretty(&mut json, &value) {
+                panic!("failed printing to stdout: {e}");
             }
+            json.finish();
+            out.push('\n');
         }
         (Ok(()), None) => out.push_str("  ? not kept\n"),
         (Err(reason), _) => {

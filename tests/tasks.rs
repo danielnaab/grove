@@ -593,7 +593,7 @@ fn only_document_changes_decide_between_clones() {
 }
 
 /// A shallow clone's boundary commit says nothing of when its facts changed (git treats it as adding every file):
-/// it does not decide over a full clone that re-dated a task.
+/// diverged from a full clone that re-dated a task, it does not decide, and the source says it could not tell.
 #[test]
 fn a_shallow_boundary_does_not_decide() {
     let world = World::facts();
@@ -627,4 +627,145 @@ fn a_shallow_boundary_does_not_decide() {
     let items = notebook_tasks(&world);
     let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"]);
+    let reason = facts_reason(&world);
+    assert!(
+        reason.contains("notebook2: shallow, cannot tell whether it is newer than notebook"),
+        "{reason}"
+    );
+}
+
+/// A clone strictly ahead of the other decides, whatever `git log -1 -- PATHSPEC` says of its time: here it merged
+/// (keeping its own side, `-s ours`) the other's newer change of facts, and git's history simplification follows the
+/// side parent to the older re-date.
+#[test]
+fn a_clone_ahead_decides() {
+    let world = World::facts();
+    let first = world.src("notebook");
+    let second = second_clone(&world);
+    re_date_publish_guide_at(&world, &second, Some("2026-12-01T00:00:00Z"));
+    // A newer change of facts in the first clone that keeps every task.
+    let doc = "notebook/tasks/tasks.facts.json";
+    let text = world.git(&first, &["show", &format!("HEAD:{doc}")]);
+    std::fs::write(first.join(doc), format!("{text}\n")).unwrap();
+    world.git_at(
+        &first,
+        "2026-12-10T00:00:00Z",
+        &["commit", "-q", "-m", "reformat", "--", doc],
+    );
+    world.git(&second, &["fetch", "-q", &first.display().to_string(), "HEAD"]);
+    world.git_at(
+        &second,
+        "2026-12-20T00:00:00Z",
+        &["merge", "-q", "-s", "ours", "-m", "merge", "FETCH_HEAD"],
+    );
+    let items = notebook_tasks(&world);
+    let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"]);
+    for (_, checkout) in &items {
+        assert_eq!(checkout, &second.display().to_string());
+    }
+    assert!(!facts_reason(&world).contains("notebook2"));
+}
+
+/// Push to notebook's remote a commit (at a fixed date) that re-dates publish-guide, made in a scratch clone.
+fn push_re_date(world: &World) {
+    let remote = world.root.join("remotes/notebook.git");
+    let url = format!("file://{}", remote.display());
+    world.git(&world.root, &["clone", "-q", &url, "elsewhere"]);
+    let elsewhere = world.root.join("elsewhere");
+    re_date_publish_guide_at(world, &elsewhere, Some("2026-12-15T00:00:00Z"));
+    world.git(&elsewhere, &["push", "-q", "origin", "HEAD:main"]);
+}
+
+/// A clone of notebook's remote at `~/src/notebook2` made with `extra` (`--depth 1`, `--filter=tree:0`), with the
+/// forge identity of the first.
+fn second_clone_with(world: &World, extra: &[&str]) -> std::path::PathBuf {
+    let remote = world.root.join("remotes/notebook.git");
+    world.git(&remote, &["config", "uploadpack.allowFilter", "true"]);
+    let url = format!("file://{}", remote.display());
+    let mut args = vec!["clone", "-q"];
+    args.extend_from_slice(extra);
+    args.extend_from_slice(&[&url, "notebook2"]);
+    world.git(&world.home.join("src"), &args);
+    let second = world.src("notebook2");
+    world.git(
+        &second,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://git.example.org/daniel/notebook.git",
+        ],
+    );
+    second
+}
+
+/// An up-to-date shallow clone and a stale full clone: where the full clone has the shallow one's `HEAD` (fetched,
+/// not merged), it is known to be behind and the shallow clone decides; where neither has the other's `HEAD`, which
+/// is newer cannot be told, and the source says so instead of quietly letting the full clone decide.
+#[test]
+fn an_up_to_date_shallow_clone() {
+    for fetched in [true, false] {
+        let world = World::facts();
+        push_re_date(&world);
+        let second = second_clone_with(&world, &["--depth", "1"]);
+        let first = world.src("notebook");
+        if fetched {
+            let remote = world.root.join("remotes/notebook.git");
+            world.git(&first, &["fetch", "-q", &remote.display().to_string(), "main"]);
+        }
+        let items = notebook_tasks(&world);
+        let reason = facts_reason(&world);
+        let shallow = "notebook2: shallow, cannot tell whether it is newer than notebook";
+        if fetched {
+            let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+            assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"]);
+            for (_, checkout) in &items {
+                assert_eq!(checkout, &second.display().to_string());
+            }
+            assert!(!reason.contains("notebook2"), "{reason}");
+        } else {
+            assert_eq!(items.len(), 3, "{items:?}");
+            for (_, checkout) in &items {
+                assert_eq!(checkout, &first.display().to_string());
+            }
+            assert!(reason.contains(shallow), "{reason}");
+        }
+    }
+}
+
+/// A treeless clone's `HEAD` reads fine, but its history of facts does not (`git log` needs trees it does not have,
+/// and reads never fetch): when that history is needed, the source says so, and does not call `HEAD` unreadable.
+/// When the other clone is known to be behind, it is not needed.
+#[test]
+fn a_treeless_clones_history_is_unreadable() {
+    for ahead in [true, false] {
+        let world = World::facts();
+        push_re_date(&world);
+        let second = second_clone_with(&world, &["--filter=tree:0"]);
+        if !ahead {
+            // Diverged: the first clone has a commit the treeless one lacks.
+            world.git_at(
+                &world.src("notebook"),
+                "2026-12-20T00:00:00Z",
+                &["commit", "-q", "--allow-empty", "-m", "local"],
+            );
+        }
+        let items = notebook_tasks(&world);
+        let reason = facts_reason(&world);
+        assert!(!reason.contains("HEAD unreadable"), "{reason}");
+        if ahead {
+            assert_eq!(items.len(), 2, "{items:?}");
+            for (_, checkout) in &items {
+                assert_eq!(checkout, &second.display().to_string());
+            }
+            assert!(!reason.contains("notebook2"), "{reason}");
+        } else {
+            assert!(
+                reason
+                    .contains("notebook2: history unreadable, cannot tell whether it is newer than notebook"),
+                "{reason}"
+            );
+        }
+    }
 }

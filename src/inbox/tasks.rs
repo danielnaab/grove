@@ -10,8 +10,9 @@
 //!
 //! The source is `failed` (exit 3) when a repository's facts could not be read, or a `*.facts.json` document
 //! is unknown (not JSON, no contract, not `tasks/1`'s shape, over 1 MiB, past the repository's 64 documents
-//! or 8 MiB): the same rule as `grove status` and `grove facts`; and when a clone of a repository another checkout
-//! shares has a `HEAD` that cannot be read. A document of a contract grove does not know gives no items and is no
+//! or 8 MiB): the same rule as `grove status` and `grove facts`; when a clone of a repository another checkout
+//! shares has a `HEAD` that cannot be read; and when choosing between clones came down to a time one of them cannot
+//! tell (shallow, or a history that cannot be read without fetching). A document of a contract grove does not know gives no items and is no
 //! failure.
 
 use std::collections::BTreeMap;
@@ -119,62 +120,153 @@ fn unread_reasons(name: &str, unread: &[(String, String)]) -> Vec<String> {
         .collect()
 }
 
-/// The checkouts whose tasks count, and the shared checkouts whose `HEAD` could not be read (`NAME: HEAD unreadable`).
-/// Per repository identity (two clones of one forge repository share one), the one whose facts documents changed
-/// last decides for all its tasks: the committer time of the last commit reachable from its `HEAD` that touched a
-/// `*.facts.json` path. So a stale clone (behind, or never fetched) cannot bring back a task the other re-dated, even
-/// with newer commits of other files. With the same time, the first in path order; a clone whose documents no commit
-/// touched (or whose `HEAD` is unborn, or whose last such commit is its shallow boundary) is older than any that has
-/// some. A clone whose `HEAD` cannot be read is left
-/// out, and named, so the source is partial rather than quietly decided by the other.
+/// The checkouts whose tasks count, and the source's reasons for how they were chosen: a shared checkout whose `HEAD`
+/// could not be read (`NAME: HEAD unreadable`), and a choice whose facts-change time could not be read
+/// (`NAME: shallow, cannot tell whether it is newer than OTHER`, `NAME: history unreadable, …`).
+///
+/// Per repository identity (two clones of one forge repository share one), one clone decides for all its tasks. The
+/// clones are taken in path order, the first kept until a later one is newer than it:
+///
+/// - a clone whose `HEAD` descends from the kept one's is newer; one whose `HEAD` is the same commit or an ancestor is
+///   not. Ancestry is read in a clone that has both commits (the later one first, then the kept one), so it is known
+///   only where one clone has the other's `HEAD` (fetched, merged, or the same history);
+/// - otherwise (diverged, or neither has the other's `HEAD`), the one whose facts documents changed last: the
+///   committer time of the last commit reachable from its `HEAD` that touched a `*.facts.json` path. So a stale clone
+///   (behind, or never fetched) cannot bring back a task the other re-dated, even with newer commits of other files.
+///   With the same time, the kept one. A clone whose documents no commit touched, or whose `HEAD` is unborn, is older
+///   than any that has some. A clone whose time cannot be read (its last such commit is its shallow boundary, which
+///   seems to add every file; or `git log` fails, as in a treeless clone that never fetches the trees it lacks)
+///   counts as one no commit touched, and the source says which comparison it could not make.
+///
+/// A clone whose `HEAD` cannot be read is left out, and named, so the source is partial rather than quietly decided
+/// by the other.
 fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, Vec<String>) {
     let identities: Vec<String> = repos.iter().map(|r| repo_identity(ctx, r)).collect();
     let shared = |id: &String| identities.iter().filter(|i| *i == id).count() > 1;
-    // Only where two checkouts share an identity: one or two git reads each, none for the rest.
-    let times = crate::parallel::map(&identities.iter().zip(repos).collect::<Vec<_>>(), |(id, r)| {
-        if shared(id) { facts_changed(r) } else { Ok(None) }
+    // Only where two checkouts share an identity: a few git reads each, none for the rest.
+    let heads = crate::parallel::map(&identities.iter().zip(repos).collect::<Vec<_>>(), |(id, r)| {
+        if shared(id) { head(r) } else { Ok(Head::default()) }
     });
-    let mut chosen: Vec<(String, &Repo, Option<std::time::SystemTime>)> = Vec::new();
-    let mut unreadable = Vec::new();
-    for ((repo, time), identity) in repos.iter().zip(times).zip(identities.iter().cloned()) {
-        let Ok(time) = time else {
-            unreadable.push(format!("{}: HEAD unreadable", repo.name));
-            continue;
+    let mut chosen: Vec<(String, &Repo, Head)> = Vec::new();
+    let mut reasons = Vec::new();
+    for ((repo, head), identity) in repos.iter().zip(heads).zip(identities.iter().cloned()) {
+        let head = match head {
+            Ok(head) => head,
+            Err(why) => {
+                reasons.push(format!("{}: {why}", repo.name));
+                continue;
+            }
         };
         match chosen.iter_mut().find(|(id, _, _)| *id == identity) {
-            Some(slot) if time > slot.2 => *slot = (identity, repo, time),
-            Some(_) => {}
-            None => chosen.push((identity, repo, time)),
+            Some(slot) => {
+                if newer((repo, &head), (slot.1, &slot.2), &mut reasons) {
+                    *slot = (identity, repo, head);
+                }
+            }
+            None => chosen.push((identity, repo, head)),
         }
     }
-    (chosen.into_iter().map(|(_, repo, _)| repo).collect(), unreadable)
+    (chosen.into_iter().map(|(_, repo, _)| repo).collect(), reasons)
 }
 
-/// When `repo`'s facts documents last changed, as of its `HEAD`; `None` when no commit touched one or `HEAD` is
-/// unborn. `Err`: `HEAD` (or git) could not be read.
-fn facts_changed(repo: &Repo) -> Result<Option<std::time::SystemTime>, ()> {
-    match crate::git::rev_parse(&repo.path, "HEAD^{commit}") {
-        Ok(Some(_)) => {}
+/// What decides between clones, of one checkout: its `HEAD` commit (`None`: unborn) and when its facts documents last
+/// changed.
+#[derive(Default)]
+struct Head {
+    commit: Option<String>,
+    changed: Changed,
+}
+
+/// When a checkout's facts documents last changed, as of its `HEAD`.
+enum Changed {
+    /// The committer time of the last commit that touched one; `None` when none did (or `HEAD` is unborn).
+    At(Option<std::time::SystemTime>),
+    /// Not known: why (`shallow`, `history unreadable`).
+    Unknown(&'static str),
+}
+
+impl Default for Changed {
+    fn default() -> Self {
+        Changed::At(None)
+    }
+}
+
+/// Whether `next` is newer than `kept`, the clone chosen so far (`deciding`'s rule). When it comes down to times and
+/// one of them is not known, says so in `reasons`.
+fn newer(next: (&Repo, &Head), kept: (&Repo, &Head), reasons: &mut Vec<String>) -> bool {
+    if let (Some(a), Some(b)) = (&kept.1.commit, &next.1.commit) {
+        if a == b {
+            return false;
+        }
+        if let Some(next_descends) = descends(kept.0, a, next.0, b) {
+            return next_descends;
+        }
+    }
+    let time = |head: &Head| match head.changed {
+        Changed::At(time) => time,
+        Changed::Unknown(_) => None,
+    };
+    for ((repo, head), (other, _)) in [(next, kept), (kept, next)] {
+        if let Changed::Unknown(why) = head.changed {
+            reasons.push(format!(
+                "{}: {why}, cannot tell whether it is newer than {}",
+                repo.name, other.name
+            ));
+        }
+    }
+    time(next.1) > time(kept.1)
+}
+
+/// Whether commit `b` (`b_repo`'s `HEAD`) descends from `a` (`a_repo`'s): `Some(true)` when it does, `Some(false)` when
+/// `a` descends from `b`, `None` when neither does or it is not known (no clone has both commits). Read in `b_repo`,
+/// then `a_repo`; never fetches (`git::has_commit`, `git::is_ancestor`).
+fn descends(a_repo: &Repo, a: &str, b_repo: &Repo, b: &str) -> Option<bool> {
+    let has = |dir: &Path, rev: &str| crate::git::has_commit(dir, rev).unwrap_or(false);
+    let ancestor = |dir: &Path, x: &str, of: &str| crate::git::is_ancestor(dir, x, of).unwrap_or(false);
+    for dir in [b_repo.path.as_path(), a_repo.path.as_path()] {
+        if !(has(dir, a) && has(dir, b)) {
+            continue;
+        }
+        if ancestor(dir, a, b) {
+            return Some(true);
+        }
+        if ancestor(dir, b, a) {
+            return Some(false);
+        }
+        // Neither, as far as this clone sees (a shallow one may not see far enough): the other may still tell.
+    }
+    None
+}
+
+/// `repo`'s [`Head`]. `Err`: its `HEAD` could not be read (`HEAD unreadable`; an unborn `HEAD` is not an error).
+fn head(repo: &Repo) -> Result<Head, &'static str> {
+    const UNREADABLE: &str = "HEAD unreadable";
+    let commit = match crate::git::rev_parse(&repo.path, "HEAD^{commit}") {
+        Ok(Some(commit)) => commit,
         Ok(None) => {
             return match crate::git::head_unborn(&repo.path) {
-                Ok(true) => Ok(None),
-                _ => Err(()),
+                Ok(true) => Ok(Head::default()),
+                _ => Err(UNREADABLE),
             };
         }
-        Err(_) => return Err(()),
-    }
+        Err(_) => return Err(UNREADABLE),
+    };
     // `?*`: a file named only `.facts.json` is no document (`facts::is_facts_file`).
-    match crate::git::last_change(&repo.path, ":(glob)**/?*.facts.json") {
-        // A shallow clone's boundary commit seems to add every file: it says nothing of when the facts changed, so
-        // the clone counts as one whose facts no commit touched.
-        Ok(Ok(Some(commit))) => match crate::git::shallow_boundaries(&repo.path) {
-            Ok(boundaries) if boundaries.contains(&commit.sha) => Ok(None),
-            Ok(_) => Ok(Some(commit.time)),
-            Err(_) => Err(()),
+    let changed = match crate::git::last_change(&repo.path, ":(glob)**/?*.facts.json") {
+        // A shallow clone's boundary commit seems to add every file: it says nothing of when the facts changed.
+        Ok(Ok(Some(last))) => match crate::git::shallow_boundaries(&repo.path) {
+            Ok(boundaries) if boundaries.contains(&last.sha) => Changed::Unknown("shallow"),
+            Ok(_) => Changed::At(Some(last.time)),
+            Err(_) => Changed::Unknown("history unreadable"),
         },
-        Ok(Ok(None)) => Ok(None),
-        _ => Err(()),
-    }
+        Ok(Ok(None)) => Changed::At(None),
+        // `HEAD` reads, but its history does not: a treeless clone lacks the older trees, and reads never fetch.
+        Ok(Err(_)) | Err(_) => Changed::Unknown("history unreadable"),
+    };
+    Ok(Head {
+        commit: Some(commit),
+        changed,
+    })
 }
 
 /// `(review_on 2027-01-05)`, `(due 2027-01-02, overdue 3 d)`: the date `surface_on` is, `review_on` first.

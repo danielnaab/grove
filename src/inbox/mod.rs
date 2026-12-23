@@ -129,7 +129,7 @@ pub struct Item {
     /// about one.
     pub repo: Option<String>,
     /// When the item's state began, when grove knows it: a commit's time (RFC 3339, UTC), or pot's time as pot
-    /// prints it (local, no zone).
+    /// prints it (local, no zone), or a date (`YYYY-MM-DD`: a `task.review`'s `surface_on`).
     pub at: Option<String>,
     pub facts: BTreeMap<String, Fact<Value>>,
     pub class: Class,

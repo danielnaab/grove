@@ -28,8 +28,8 @@ fn git(dir: &Path) -> Command {
         .arg("-C")
         .arg(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
-        // A read never fetches: in a partial clone, a missing object is an error, not a lazy fetch that writes
-        // packs into the repository (and reaches the network).
+        // No lazy fetch: in a partial clone a missing object is an error, not a fetch that writes packs into the
+        // repository (and reaches the network). `grove sync`'s explicit `fetch` is not affected.
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_PAGER", "cat")
         .env("LC_ALL", "C")
@@ -48,8 +48,8 @@ fn git_at(git_dir: &Path) -> Command {
         .arg("--work-tree")
         .arg(git_dir)
         .env("GIT_TERMINAL_PROMPT", "0")
-        // A read never fetches: in a partial clone, a missing object is an error, not a lazy fetch that writes
-        // packs into the repository (and reaches the network).
+        // No lazy fetch: in a partial clone a missing object is an error, not a fetch that writes packs into the
+        // repository (and reaches the network). `grove sync`'s explicit `fetch` is not affected.
         .env("GIT_NO_LAZY_FETCH", "1")
         .env("GIT_PAGER", "cat")
         .env("LC_ALL", "C")

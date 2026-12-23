@@ -1,4 +1,5 @@
-//! `grove status [ADDRESS]`: everything grove knows about one repository, per checkout and for the repository,
+//! `grove status [ADDRESS]`: everything grove knows about one repository, per checkout and for the repository
+//! (with the repository facts at its main checkout's `HEAD`),
 //! each fact with its source and age. The default address is `.`.
 
 use serde::Serialize;
@@ -39,7 +40,7 @@ pub fn run(ctx: &Context, address: &str) -> Result<Exit> {
             facts: RepoJson<'a>,
             sources: &'a Report,
         }
-        output::print_json(
+        output::print_json_shown(
             "status",
             Body {
                 repo: &repo,

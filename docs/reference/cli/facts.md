@@ -153,10 +153,11 @@ $ grove status notebook --json
 
 ## `grove facts`: the documents themselves
 
-`grove facts [ADDRESS] [--contract NAME/MAJOR] [--json]` prints the documents as committed, for a person who wants
-to see what a repository says, or an agent that wants the data rather than inbox items. ADDRESS is as for `grove ls`
-(default: every repository). Each document is headed by its repository, path, contract, producer and the commit it
-was read at; repositories without documents are counted in the summary line, not listed.
+`grove facts [ADDRESS] [--contract NAME/MAJOR] [--json]` prints the documents as parsed (keys sorted, numbers as
+JSON doubles), for a person who wants to see what a repository says, or an agent that wants the data rather than
+inbox items. ADDRESS is as for `grove ls` (default: every repository). Each document is headed by its repository,
+path, contract, producer and the commit it was read at; repositories without documents are counted in the summary
+line, not listed.
 
 ```console
 $ grove facts notebook --contract build-info/1
@@ -170,7 +171,7 @@ notebook  build/info.facts.json  build-info/1  builder 0.1.0  at [..]
     }
   }
 
-1 build-info/1 document in 1 repo
+1 document in 1 repo for --contract build-info/1
 
 ```
 
@@ -216,7 +217,7 @@ broken  big.facts.json  ?  at [..]
 broken  notebook/schema.facts.json  tasks/1  notebook-kit 3.3.0  at [..]
   ? not tasks/1: [..]
 
-3 tasks/1 documents in 1 repo, 3 unknown
+3 documents in 1 repo for --contract tasks/1, 3 unknown
 
 $ grove facts plain
 no documents in 1 repo

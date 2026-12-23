@@ -70,6 +70,19 @@ pub fn print_json(command: &str, body: impl Serialize) {
     crate::outln!("{text}");
 }
 
+/// `print_json` for a document that carries other repositories' text (repository facts): each character serde leaves
+/// raw that would hide or reorder what a person reads (C1 controls, DEL, bidi and invisible characters) as a JSON
+/// escape, so the value is the same and the text drives no terminal.
+pub fn print_json_shown(command: &str, body: impl Serialize) {
+    let doc = Envelope {
+        schema: SCHEMA,
+        command,
+        body,
+    };
+    let text = serde_json::to_string_pretty(&doc).expect("grove's JSON models always serialize");
+    crate::outln!("{}", crate::sources::facts::shown_json(&text));
+}
+
 /// Show an error: JSON on stdout with `--json`, else the human form on stderr.
 pub fn print_error(command: &str, json: bool, error: &Error) {
     if json {

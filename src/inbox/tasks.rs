@@ -33,6 +33,9 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
     let read = facts::at_heads(&TreeStore, &paths, Some(facts::tasks::CONTRACT));
     let mut drafts = Vec::new();
     let mut failed = Vec::new();
+    // Ids already made: one item per id, whichever repository (two clones of one forge repository share an
+    // identity), document and task comes first, in path order.
+    let mut seen = std::collections::HashSet::new();
     for (repo, read) in setup.repos.iter().zip(read) {
         let facts = match read {
             Ok(f) => f,
@@ -41,7 +44,6 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
                 continue;
             }
         };
-        let mut seen = std::collections::HashSet::new();
         for doc in &facts.documents {
             if let Err(why) = &doc.value {
                 failed.push(format!("{}: {}: {}", repo.name, shown(&doc.path), shown(why)));
@@ -63,7 +65,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
             };
             for task in surfaced {
                 // One item per task path: the first document (in path order) and the first task win.
-                if seen.insert(shown(&task.path)) {
+                if seen.insert(id(ctx, repo, task)) {
                     drafts.push(draft(ctx, repo, doc, task, &files, today));
                 }
             }
@@ -92,6 +94,11 @@ fn when(task: &Task, surface_on: Date, today: Date) -> String {
     } else {
         format!("{which} {surface_on}")
     }
+}
+
+/// The part of the item's id after `task:`: `REPO_ID:PATH`, the path escaped as any text from the document.
+fn id(ctx: &Context, repo: &Repo, task: &Task) -> String {
+    format!("{}:{}", repo_identity(ctx, repo), shown(&task.path))
 }
 
 fn draft(
@@ -143,7 +150,7 @@ fn draft(
         kind: KIND,
         group: "tasks",
         // Escaped like every other text from the document: an id is shown (`grove show`, a short that two share).
-        id: format!("{}:{}", repo_identity(ctx, repo), shown(&task.path)),
+        id: id(ctx, repo, task),
         title: format!(
             "{}: review {} ({})",
             repo.name,

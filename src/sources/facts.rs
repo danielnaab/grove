@@ -296,7 +296,8 @@ pub fn shown(text: &str) -> String {
 pub fn shown_json(text: &str) -> String {
     text.chars()
         .fold(String::with_capacity(text.len()), |mut out, c| {
-            if crate::asks::hides_text(c) {
+            // serde escapes a newline inside a string, so a raw one is the layout's.
+            if c != '\n' && crate::asks::hides_text(c) {
                 use std::fmt::Write;
                 let mut units = [0u16; 2];
                 for unit in c.encode_utf16(&mut units) {
@@ -407,6 +408,8 @@ mod tests {
         let text = shown_json(&serde_json::to_string(&value).unwrap());
         assert_eq!(text, r#"{"t":"a \"q\" \\ \u001b \u202e \udb40\udc41"}"#);
         assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap(), value);
+        let pretty = serde_json::to_string_pretty(&value).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&shown_json(&pretty)).unwrap(), value);
     }
 
     #[test]

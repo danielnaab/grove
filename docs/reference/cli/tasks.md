@@ -178,7 +178,7 @@ details
   rev    a78cfa7b2904
 
 facts
-  commit        6b8f98e064d645435dc58b5fb784358526ceeb53  facts:stray.facts.json, now
+  commit        [..]  facts:stray.facts.json, now
   due           2027-01-04                                facts:stray.facts.json, now
   overdue_days  1                                         local date, now
   path          -                                         facts:stray.facts.json, now

@@ -31,7 +31,15 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `sources.facts`; the `task.review` item's
   facts (`task`, `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `commit`, `path`, `tree_path`;
   and `overdue_days`, from the local date).
-- Tests: notebook-kit's `tasks/1` schema and fixtures (8017758) in `tests/contracts/`; a facts world
+### Changed
+
+- **No git read lazily fetches.** Every git command grove runs has `GIT_NO_LAZY_FETCH=1`: in a partial clone, an
+  object it does not have is an error (so a fact is `unknown`), never a fetch that reaches the network and writes
+  packs into the repository. `grove sync`'s `git fetch` is unchanged.
+
+### Tests
+
+- notebook-kit's `tasks/1` schema and fixtures (8017758) in `tests/contracts/`; a facts world
   (`world.sh DIR facts`) with today pinned by `GROVE_TEST_TODAY`, which only the `test-hooks` feature reads.
 
 ## 0.13.0

@@ -63,7 +63,7 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
                 facts: RepoJson::of(ctx, facts, Body::Document),
             })
             .collect();
-        output::print_json("facts", Output { repos });
+        output::print_json_shown("facts", Output { repos });
         return Ok(exit);
     }
 
@@ -149,7 +149,8 @@ fn summary_line(
     contract: Option<&str>,
     group: Option<&str>,
 ) -> String {
-    let what = contract.map_or_else(|| "document".to_string(), |c| format!("{c} document"));
+    // With --contract, the documents whose contract could not be read are listed too (they may be its).
+    let what = "document";
     let mut place = if documents == 0 || with == repos {
         plural(repos, "repo")
     } else {
@@ -161,8 +162,11 @@ fn summary_line(
     let mut line = if documents == 0 {
         format!("no {what}s in {place}")
     } else {
-        format!("{} in {place}", plural(documents, &what))
+        format!("{} in {place}", plural(documents, what))
     };
+    if let Some(contract) = contract {
+        let _ = write!(line, " for --contract {contract}");
+    }
     if unknown > 0 {
         let _ = write!(line, ", {unknown} unknown");
     }

@@ -1,7 +1,6 @@
 //! Repository facts (`docs/concepts/repository-facts.md`), for what `docs/reference/cli/facts.md` cannot show:
 //! addressing `.` from inside a checkout and its worktree (facts are always the main checkout's `HEAD`'s), the
 //! read-only guarantee, and `--contract` keeping documents whose contract could not be read.
-#![cfg(feature = "test-hooks")]
 
 mod common;
 
@@ -30,6 +29,8 @@ fn task_ids(document: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+/// Today is pinned (its summary counts tasks to review): only with the `test-hooks` feature.
+#[cfg(feature = "test-hooks")]
 #[test]
 fn dot_is_the_main_checkouts_head_from_the_checkout_and_its_worktree() {
     let world = World::facts();

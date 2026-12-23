@@ -319,3 +319,40 @@ fn hostile_text_is_escaped_everywhere() {
     let value: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}"));
     assert_eq!(value["tasks"][0]["title"], "Say \"hi\" \u{202e}");
 }
+
+/// Two checkouts of one forge repository share its identity: each task is one item, the first checkout's (in path
+/// order), so its id and handle name one item.
+#[test]
+fn two_clones_of_one_repository_give_one_item_per_task() {
+    let world = World::facts();
+    let remote = world.root.join("remotes/notebook.git");
+    world.git(
+        &world.home.join("src"),
+        &["clone", "-q", &remote.display().to_string(), "notebook2"],
+    );
+    world.git(
+        &world.src("notebook2"),
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://git.example.org/daniel/notebook.git",
+        ],
+    );
+    let items = tasks(&world, common::TODAY);
+    let ids = ids(&items);
+    let mut unique = ids.clone();
+    unique.dedup();
+    assert_eq!(ids, unique);
+    let notebook: Vec<&Value> = items
+        .iter()
+        .filter(|i| i["repo"] == "git.example.org/daniel/notebook")
+        .collect();
+    assert_eq!(notebook.len(), 3);
+    let checkout = world.src("notebook").display().to_string();
+    for item in notebook {
+        assert_eq!(item["next"][0]["argv"][2], checkout.as_str(), "{item}");
+        let show = run(world.grove(&["show", item["short"].as_str().unwrap()]));
+        assert_eq!(show.code, 0, "{}", show.stderr);
+    }
+}

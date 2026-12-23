@@ -282,3 +282,91 @@ fn a_file_name_that_is_not_utf8_is_read() {
     assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
     assert_eq!(out.json()["repos"][0]["documents"][0]["contract"], "odd/1");
 }
+
+/// Only regular files are documents (Daniel, 2026-12-23): a symlink or a submodule (gitlink) named `*.facts.json`
+/// is skipped, neither unknown nor partial.
+#[test]
+fn symlinks_and_gitlinks_are_skipped() {
+    let world = World::facts();
+    let plain = world.src("plain");
+    std::os::unix::fs::symlink("README", plain.join("link.facts.json")).unwrap();
+    world.git(&plain, &["add", "link.facts.json"]);
+    let head = world.git(&plain, &["rev-parse", "HEAD"]);
+    world.git(
+        &plain,
+        &[
+            "update-index",
+            "--add",
+            "--cacheinfo",
+            &format!("160000,{},sub.facts.json", head.trim()),
+        ],
+    );
+    world.git(
+        &plain,
+        &["commit", "-q", "-m", "a symlink and a gitlink named like facts"],
+    );
+    let tree = world.git(&plain, &["ls-tree", "HEAD"]);
+    assert!(tree.contains("120000") && tree.contains("160000"), "{tree}");
+    let out = run(world.grove(&["facts", "plain", "--json"]));
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert_eq!(out.json()["repos"][0]["documents"], serde_json::json!([]));
+    assert_eq!(run(world.grove(&["status", "plain"])).code, 0);
+}
+
+/// Write `count` tree entries `NAME-N.facts.json` in plain that all name one blob of `bytes` (no working-tree
+/// files), and commit them.
+fn many_documents(world: &World, count: usize, bytes: &[u8]) {
+    let plain = world.src("plain");
+    let blob_file = world.root.join("blob.json");
+    std::fs::write(&blob_file, bytes).unwrap();
+    let oid = world.git(&plain, &["hash-object", "-w", &blob_file.display().to_string()]);
+    for n in 0..count {
+        world.git(
+            &plain,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("100644,{},docs/d-{n:03}.facts.json", oid.trim()),
+            ],
+        );
+    }
+    world.git(&plain, &["commit", "-q", "-m", "many documents"]);
+}
+
+/// A repository's documents are capped, by count (64) and by total size (8 MiB, from `cat-file -s` before reading):
+/// what is past a cap is not read, and is unknown (partial).
+#[test]
+fn documents_are_capped_per_repository() {
+    let world = World::facts();
+    many_documents(&world, 70, br#"{"contract": "small/1"}"#);
+    let out = run(world.grove(&["facts", "plain", "--json"]));
+    assert_eq!(out.code, 3, "{}", out.stderr);
+    let docs = out.json()["repos"][0]["documents"].as_array().unwrap().clone();
+    assert_eq!(docs.len(), 70);
+    assert!(docs[..64].iter().all(|d| d["contract"] == "small/1"));
+    for doc in &docs[64..] {
+        assert_eq!(
+            doc["unknown"], "not read: more than 64 documents in the tree",
+            "{doc}"
+        );
+    }
+
+    let world = World::facts();
+    let mut big = br#"{"contract": "big/1", "pad": ""#.to_vec();
+    big.extend(std::iter::repeat_n(b'x', 1000 * 1024));
+    big.extend(br#""}"#);
+    many_documents(&world, 10, &big);
+    let out = run(world.grove(&["status", "plain", "--json"]));
+    assert_eq!(out.code, 3, "{}", out.stderr);
+    let docs = out.json()["facts"]["documents"].as_array().unwrap().clone();
+    assert_eq!(docs.len(), 10);
+    let read = docs.iter().filter(|d| d["contract"] == "big/1").count();
+    assert_eq!(read, 8);
+    for doc in &docs[8..] {
+        assert_eq!(
+            doc["unknown"], "not read: the documents in the tree pass 8 MiB",
+            "{doc}"
+        );
+    }
+}

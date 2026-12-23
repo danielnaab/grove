@@ -25,7 +25,7 @@ pub fn run(ctx: &Context, address: &str) -> Result<Exit> {
     let repo = observer.observe(&[i]).remove(0);
     let report = observer.report(std::slice::from_ref(&repo));
     // Repository facts: the documents at the main checkout's HEAD (repository-facts note §3).
-    let facts = facts::at_head(&TreeStore, &repo.path, None);
+    let facts = facts::at_head(&TreeStore, &repo.path, None, facts::Keep::Parsed);
     let facts_partial = facts.as_ref().map_or(true, RepoFacts::partial);
     let exit = if report.partial() || facts_partial {
         Exit::Partial

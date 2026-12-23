@@ -30,7 +30,7 @@ pub const KIND: &str = "task.review";
 pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
     let today = crate::date::today(ctx.now);
     let paths: Vec<&Path> = setup.repos.iter().map(|r| r.path.as_path()).collect();
-    let read = facts::at_heads(&TreeStore, &paths, Some(facts::tasks::CONTRACT));
+    let read = facts::at_heads(&TreeStore, &paths, Some(facts::tasks::CONTRACT), facts::Keep::Parsed);
     let mut drafts = Vec::new();
     let mut failed = Vec::new();
     // Ids already made: one item per id, whichever repository (two clones of one forge repository share an

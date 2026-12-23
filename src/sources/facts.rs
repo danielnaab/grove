@@ -27,26 +27,86 @@ pub const SUFFIX: &str = ".facts.json";
 /// The reason for a document over [`SIZE_CAP`].
 pub const OVER_CAP: &str = "over 1 MiB";
 
+/// At most this many documents of a repository are read; the rest are unknown (review, 2026-12-23).
+pub const MAX_DOCUMENTS: usize = 64;
+/// At most this many bytes of a repository's documents are read, by their sizes before reading; the documents past
+/// it are unknown.
+pub const MAX_BYTES: u64 = 8 << 20;
+/// The reason for a document past [`MAX_DOCUMENTS`].
+pub const TOO_MANY: &str = "not read: more than 64 documents in the tree";
+/// The reason for a document past [`MAX_BYTES`].
+pub const TOO_LARGE: &str = "not read: the documents in the tree pass 8 MiB";
+
+/// What a reader keeps of each document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Keep {
+    /// The document as parsed too (`value`): `grove facts`.
+    Documents,
+    /// Its contract, producer, parsed body of a contract grove knows, or why it is unknown; `value` is `null`
+    /// (`grove status`, the inbox).
+    Parsed,
+}
+
 /// Where facts about a commit are kept. A reader asks for (repository, commit, contract).
 pub trait FactStore: Sync {
     /// The documents about `commit` of the repository whose main checkout is `repo`, in path order: only those
-    /// under `contract` when one is given (and those whose contract could not be read, which are unknown). `Err`:
-    /// the store could not be read at all.
-    fn documents(&self, repo: &Path, commit: &str, contract: Option<&str>) -> Result<Vec<Document>, String>;
+    /// under `contract` when one is given (and those whose contract could not be read, which are unknown), each
+    /// with what `keep` says. `Err`: the store could not be read at all.
+    fn documents(
+        &self,
+        repo: &Path,
+        commit: &str,
+        contract: Option<&str>,
+        keep: Keep,
+    ) -> Result<Vec<Document>, String>;
 }
 
-/// Step 1's store: `*.facts.json` files in the commit's tree.
+/// Step 1's store: `*.facts.json` regular files in the commit's tree (a symlink or a submodule of that name is no
+/// document: Daniel, 2026-12-23), at most [`MAX_DOCUMENTS`] of them and [`MAX_BYTES`] in all.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TreeStore;
 
 impl FactStore for TreeStore {
-    fn documents(&self, repo: &Path, commit: &str, contract: Option<&str>) -> Result<Vec<Document>, String> {
+    fn documents(
+        &self,
+        repo: &Path,
+        commit: &str,
+        contract: Option<&str>,
+        keep: Keep,
+    ) -> Result<Vec<Document>, String> {
         let entries = crate::git::tree_entries(repo, commit)
             .map_err(|e| e.message)?
             .ok_or_else(|| format!("git ls-tree {commit} failed in {}", repo.display()))?;
         let mut documents = Vec::new();
-        for entry in entries.iter().filter(|e| is_facts_file(&e.path)) {
-            let doc = read_entry(repo, commit, entry);
+        let mut total: u64 = 0;
+        let mut full = false;
+        let files = entries
+            .iter()
+            .filter(|e| e.regular_file() && is_facts_file(&e.path));
+        for (n, entry) in files.enumerate() {
+            let mut doc = Document::at(entry, commit);
+            if n >= MAX_DOCUMENTS {
+                doc.value = Err(TOO_MANY.into());
+            } else if full {
+                doc.value = Err(TOO_LARGE.into());
+            } else {
+                match size(repo, entry) {
+                    Err(why) => doc.value = Err(why),
+                    Ok(size) if size > SIZE_CAP => doc.value = Err(OVER_CAP.into()),
+                    Ok(size) if total + size > MAX_BYTES => {
+                        // This one and every later one: the read stops at the budget.
+                        full = true;
+                        doc.value = Err(TOO_LARGE.into());
+                    }
+                    Ok(size) => {
+                        total += size;
+                        read_blob(repo, entry, &mut doc);
+                        if keep == Keep::Parsed && doc.value.is_ok() {
+                            doc.value = Ok(Value::Null);
+                        }
+                    }
+                }
+            }
             // A document that could not be read far enough to tell its contract may be the one asked for: it is
             // kept, unknown, so a filtered read is partial too.
             if contract.is_none_or(|c| doc.contract.as_deref().is_none_or(|d| d == c)) {
@@ -63,50 +123,22 @@ fn is_facts_file(path: &str) -> bool {
     name.len() > SUFFIX.len() && name.ends_with(SUFFIX)
 }
 
-fn read_entry(repo: &Path, commit: &str, entry: &crate::git::TreeEntry) -> Document {
-    let mut doc = Document {
-        path: entry.path.clone(),
-        blob: entry.oid.clone(),
-        commit: commit.to_string(),
-        contract: None,
-        producer: None,
-        value: Err(String::new()),
-        known: None,
-    };
-    if !entry.regular_file() {
-        doc.value = Err(format!("not a regular file (mode {})", entry.mode));
-        return doc;
-    }
-    // By the blob's id, which names it whatever its path's bytes (a name that is not UTF-8), and only after its
-    // size: a document over the cap is never read.
+/// A blob's size (`git cat-file -s`), before it is read.
+fn size(repo: &Path, entry: &crate::git::TreeEntry) -> Result<u64, String> {
     match crate::git::object_size(repo, &entry.oid) {
-        Ok(Some(size)) if size > SIZE_CAP => {
-            doc.value = Err(OVER_CAP.into());
-            return doc;
-        }
-        Ok(Some(_)) => {}
-        Ok(None) => {
-            doc.value = Err(format!("git cat-file -s {} failed", entry.oid));
-            return doc;
-        }
-        Err(e) => {
-            doc.value = Err(e.message);
-            return doc;
-        }
+        Ok(Some(size)) => Ok(size),
+        Ok(None) => Err(format!("git cat-file -s {} failed", entry.oid)),
+        Err(e) => Err(e.message),
     }
-    let bytes = match crate::git::blob_by_id(repo, &entry.oid) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => {
-            doc.value = Err(format!("git cat-file blob {} failed", entry.oid));
-            return doc;
-        }
-        Err(e) => {
-            doc.value = Err(e.message);
-            return doc;
-        }
-    };
-    parse_into(&mut doc, &bytes);
-    doc
+}
+
+/// Read the blob by its id, which names it whatever its path's bytes (a name that is not UTF-8), into `doc`.
+fn read_blob(repo: &Path, entry: &crate::git::TreeEntry, doc: &mut Document) {
+    match crate::git::blob_by_id(repo, &entry.oid) {
+        Ok(Some(bytes)) => parse_into(doc, &bytes),
+        Ok(None) => doc.value = Err(format!("git cat-file blob {} failed", entry.oid)),
+        Err(e) => doc.value = Err(e.message),
+    }
 }
 
 /// Read `bytes` into `doc`: its contract, producer and value, and for a contract grove knows, the parsed body.
@@ -184,6 +216,19 @@ pub struct Document {
 }
 
 impl Document {
+    /// A document at `entry` of `commit`, not read yet.
+    fn at(entry: &crate::git::TreeEntry, commit: &str) -> Document {
+        Document {
+            path: entry.path.clone(),
+            blob: entry.oid.clone(),
+            commit: commit.to_string(),
+            contract: None,
+            producer: None,
+            value: Err(String::new()),
+            known: None,
+        }
+    }
+
     /// The fact's source: `facts:PATH`.
     pub fn source(&self) -> String {
         format!("facts:{}", self.path)
@@ -250,7 +295,12 @@ impl RepoFacts {
 /// The facts of the repository whose main checkout is `repo`, at its `HEAD`, from `store`; only `contract`'s when
 /// one is given. `Err`: `HEAD` or the store could not be read. An unborn `HEAD` (no commit yet) has no facts; a
 /// `HEAD` git cannot resolve otherwise (a broken ref, an unreadable repository) is an error.
-pub fn at_head(store: &dyn FactStore, repo: &Path, contract: Option<&str>) -> Result<RepoFacts, String> {
+pub fn at_head(
+    store: &dyn FactStore,
+    repo: &Path,
+    contract: Option<&str>,
+    keep: Keep,
+) -> Result<RepoFacts, String> {
     let commit = crate::git::rev_parse(repo, "HEAD^{commit}").map_err(|e| e.message)?;
     let Some(commit) = commit else {
         if crate::git::head_unborn(repo).map_err(|e| e.message)? {
@@ -258,7 +308,7 @@ pub fn at_head(store: &dyn FactStore, repo: &Path, contract: Option<&str>) -> Re
         }
         return Err(format!("git rev-parse HEAD failed in {}", repo.display()));
     };
-    let documents = store.documents(repo, &commit, contract)?;
+    let documents = store.documents(repo, &commit, contract, keep)?;
     Ok(RepoFacts {
         commit: Some(commit),
         documents,
@@ -270,8 +320,9 @@ pub fn at_heads(
     store: &dyn FactStore,
     repos: &[&Path],
     contract: Option<&str>,
+    keep: Keep,
 ) -> Vec<Result<RepoFacts, String>> {
-    crate::parallel::map(repos, |repo| at_head(store, repo, contract))
+    crate::parallel::map(repos, |repo| at_head(store, repo, contract, keep))
 }
 
 /// Text from a document (or a path in a tree) for a person: each character that would hide, reorder or blank out

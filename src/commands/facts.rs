@@ -38,7 +38,7 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
         _ => setup.indices(&target),
     };
     let paths: Vec<&std::path::Path> = which.iter().map(|&i| setup.repos[i].path.as_path()).collect();
-    let read = facts::at_heads(&TreeStore, &paths, contract);
+    let read = facts::at_heads(&TreeStore, &paths, contract, facts::Keep::Documents);
     let partial = read.iter().any(|r| r.as_ref().map_or(true, RepoFacts::partial));
     let exit = if partial { Exit::Partial } else { Exit::Ok };
 

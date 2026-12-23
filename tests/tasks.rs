@@ -1,0 +1,200 @@
+//! `task.review` items from repository facts' `tasks/1` (`docs/concepts/repository-facts.md` §5), beyond what
+//! `docs/reference/cli/tasks.md` shows: only the main checkout's `HEAD` is read (not its working tree, not a
+//! worktree), a re-dated task is new again, the date is compared with today, a document's path never reaches argv
+//! unless it is a file at `HEAD`, and reading changes no repository. Today is pinned (`GROVE_TEST_TODAY`), which only
+//! the `test-hooks` feature reads.
+#![cfg(feature = "test-hooks")]
+
+mod common;
+
+use std::fmt::Write;
+use std::path::Path;
+
+use common::{World, run};
+use serde_json::Value;
+
+/// The `task.review` items of `grove inbox --json`, with today at `today`.
+fn tasks(world: &World, today: &str) -> Vec<Value> {
+    let mut cmd = world.grove(&["inbox", "--json"]);
+    cmd.env("GROVE_TEST_TODAY", today);
+    let out = run(cmd);
+    // broken's documents make every inbox of this world partial.
+    assert_eq!(out.code, 3, "{}", out.stderr);
+    let json = out.json();
+    assert_eq!(json["sources"]["facts"]["state"], "failed");
+    json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "task.review")
+        .cloned()
+        .collect()
+}
+
+fn ids(items: &[Value]) -> Vec<String> {
+    let mut ids: Vec<String> = items
+        .iter()
+        .map(|i| i["id"].as_str().unwrap().to_string())
+        .collect();
+    ids.sort();
+    ids
+}
+
+const NOTEBOOK: &str = "task:git.example.org/daniel/notebook:notebook/tasks/2026-12/";
+
+#[test]
+fn reads_the_main_checkouts_head_only() {
+    let world = World::facts();
+    let items = tasks(&world, common::TODAY);
+    let ids = ids(&items);
+    let stray = format!("task:testhost:{}:", world.src("stray").display());
+    assert_eq!(
+        ids,
+        [
+            format!("{NOTEBOOK}orchestrator-sampling.md"),
+            format!("{NOTEBOOK}publish-guide.md"),
+            format!("{stray}../../.ssh/id_ed25519"),
+            format!("{stray}notebook/tasks/gone.md"),
+        ]
+    );
+    // The worktree's committed task and the working tree's edit are not read.
+    assert!(
+        !ids.iter()
+            .any(|i| i.contains("draft.md") || i.contains("uncommitted.md"))
+    );
+    for item in &items {
+        assert_eq!(item["tier"], "needs_you");
+        assert_eq!(item["verb"], "Read task");
+    }
+}
+
+#[test]
+fn compares_surface_on_with_today() {
+    let world = World::facts();
+    let notebook = |today: &str| {
+        let mut ids = ids(&tasks(&world, today));
+        ids.retain(|i| i.starts_with(NOTEBOOK));
+        ids.iter()
+            .map(|i| i.trim_start_matches(NOTEBOOK).to_string())
+            .collect::<Vec<_>>()
+    };
+    // Before publish-guide's due date, nothing; try-search surfaces on its review date and stays; the completed
+    // task never does.
+    assert_eq!(notebook("2027-01-01"), Vec::<String>::new());
+    assert_eq!(notebook("2027-01-02"), ["publish-guide.md"]);
+    assert_eq!(
+        notebook("2027-01-19"),
+        ["orchestrator-sampling.md", "publish-guide.md"]
+    );
+    assert_eq!(
+        notebook("2027-01-20"),
+        ["orchestrator-sampling.md", "publish-guide.md", "try-search.md"]
+    );
+    assert!(!notebook("2030-01-01").iter().any(|t| t.contains("pick-host")));
+}
+
+#[test]
+fn a_path_that_is_no_file_at_head_never_runs() {
+    let world = World::facts();
+    let items = tasks(&world, common::TODAY);
+    for item in items
+        .iter()
+        .filter(|i| i["repo"] != "git.example.org/daniel/notebook")
+    {
+        assert_eq!(item["next"], Value::Array(Vec::new()), "{item}");
+        assert_eq!(item["class"], "none");
+        assert_eq!(item["facts"]["path"]["value"], Value::Null);
+        assert!(
+            item["sentence"]
+                .as_str()
+                .unwrap()
+                .contains("is not a file at HEAD"),
+            "{item}"
+        );
+    }
+    for item in items
+        .iter()
+        .filter(|i| i["repo"] == "git.example.org/daniel/notebook")
+    {
+        let checkout = world.src("notebook").display().to_string();
+        let path = item["facts"]["tree_path"]["value"].as_str().unwrap();
+        assert_eq!(
+            item["next"][0]["argv"],
+            serde_json::json!(["git", "-C", checkout, "show", format!("HEAD:{path}")])
+        );
+        assert_eq!(item["next"][0]["class"], "read");
+        assert_eq!(
+            item["facts"]["path"]["value"],
+            Value::String(format!("{checkout}/{path}"))
+        );
+    }
+}
+
+#[test]
+fn a_re_dated_task_is_new_again() {
+    let world = World::facts();
+    let id = format!("{NOTEBOOK}publish-guide.md");
+    let rev = |world: &World| {
+        tasks(world, common::TODAY)
+            .iter()
+            .find(|i| i["id"] == id.as_str())
+            .map(|i| i["rev"].as_str().unwrap().to_string())
+            .expect("publish-guide's item")
+    };
+    let before = rev(&world);
+    // The task was looked at: its `updated` moves, and its due date stays past. Committed, as the kit would.
+    let nb = world.src("notebook");
+    let doc = "notebook/tasks/tasks.facts.json";
+    let committed = world.git(&nb, &["show", &format!("HEAD:{doc}")]);
+    let edited = committed.replace(r#""updated": "2026-12-18""#, r#""updated": "2027-01-04""#);
+    assert_ne!(committed, edited);
+    std::fs::write(nb.join(doc), edited).unwrap();
+    world.git(&nb, &["commit", "-q", "-am", "notebook: publish-guide looked at"]);
+    assert_ne!(rev(&world), before);
+}
+
+/// HEAD, its ref, local branches and tags, and the index's bytes of a checkout.
+fn fingerprint(world: &World, checkout: &Path) -> String {
+    let mut print = world.git(checkout, &["rev-parse", "HEAD"]);
+    print += &world.git(checkout, &["rev-parse", "--symbolic-full-name", "HEAD"]);
+    print += &world.git(checkout, &["for-each-ref", "refs/heads", "refs/tags"]);
+    print += &world.git(checkout, &["--no-optional-locks", "status", "--porcelain=v2"]);
+    let index = world.git(
+        checkout,
+        &["rev-parse", "--path-format=absolute", "--git-path", "index"],
+    );
+    write!(print, "{:?}", std::fs::read(index.trim()).unwrap()).unwrap();
+    print
+}
+
+#[test]
+fn reading_tasks_changes_no_repository() {
+    let world = World::facts();
+    let checkouts: Vec<_> = ["notebook", "worktrees/notebook/draft", "broken", "stray"]
+        .iter()
+        .map(|c| world.src(c))
+        .collect();
+    let index_time = |c: &Path| {
+        let index = world.git(c, &["rev-parse", "--path-format=absolute", "--git-path", "index"]);
+        std::fs::metadata(index.trim()).unwrap().modified().unwrap()
+    };
+    let before: Vec<_> = checkouts
+        .iter()
+        .map(|c| (fingerprint(&world, c), index_time(c)))
+        .collect();
+    let id = format!("{NOTEBOOK}publish-guide.md");
+    for args in [
+        &["inbox"][..],
+        &["inbox", "notebook", "--json"],
+        &["show", &id],
+        &["do", &id, "--execute"],
+    ] {
+        let out = run(world.grove(args));
+        assert!([0, 3].contains(&out.code), "grove {args:?}: {}", out.stderr);
+    }
+    let after: Vec<_> = checkouts
+        .iter()
+        .map(|c| (fingerprint(&world, c), index_time(c)))
+        .collect();
+    assert_eq!(before, after);
+}

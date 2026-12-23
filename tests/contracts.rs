@@ -448,7 +448,7 @@ fn tasks_1_items_from_the_golden_fixture() {
         .filter(|t| t["active"] == true && t["surface_on"].is_string())
         .map(|t| t["path"].as_str().unwrap().to_string())
         .collect();
-    assert!(!expected.is_empty());
+    assert_ne!(expected.len(), 0);
     commit_facts(
         &world,
         &[("notebook/tasks/tasks.facts.json", &tasks_fixture("active.json"))],

@@ -232,6 +232,7 @@ fn sources() -> Sources {
         forge: State::Ok,
         runner: State::Ok,
         asks: State::Ok,
+        facts: State::Ok,
     }
 }
 

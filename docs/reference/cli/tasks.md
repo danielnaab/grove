@@ -1,0 +1,186 @@
+---
+status: draft
+sources:
+  - "grove repository facts note (docs/concepts/repository-facts.md), §4 and §5 (task.review) and §7, decided by Daniel 2026-12-23"
+  - "notebook-kit's tasks/1 (tests/contracts/tasks-1.schema.json, copied from notebook-kit; tests/contracts/README.md): active and surface_on are the kit's"
+  - tests/fixtures/world.sh, section facts (the world these transcripts run in)
+---
+
+# Tasks to review: `task.review`
+
+A notebook that uses notebook-kit's tasks commits a [repository facts](../../concepts/repository-facts.md) document
+under the contract **`tasks/1`** (`notebook/tasks/tasks.facts.json`, say), which the kit writes when it regenerates
+its files. For every task the kit works out whether it is `active` and its `surface_on`: the earlier of its
+`review_on` and `due`. grove compares that one date with today, the host's local date, and never reads a task's
+frontmatter or knows its status words. Each active task whose `surface_on` is today or earlier is one
+**`task.review`** item:
+
+| | |
+|---|---|
+| verb | `Read task`, group `tasks`, tier needs you |
+| id | `task:REPO:PATH`, with the repository's canonical forge identity (else `HOST:PATH` of its checkout, as for every item) and the task's path in the tree; the same on every host |
+| rev | the task's `surface_on`, `status` and `updated`: a task that was looked at and re-dated is new again, also when it was snoozed or dismissed |
+| title | `NAME: review SLUG (review_on DATE)`, or `(due DATE)`, whichever date `surface_on` is (`review_on` when both are), with `, overdue N d` when it is past |
+| facts | `task` (its id), `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `tree_path` (its path in the tree), `path` (the file in the main checkout, absolute), `commit` (what the document was read at); each with source `facts:DOCUMENT` |
+| next | `git -C CHECKOUT show HEAD:PATH` in the main checkout, class **`read`**: it prints the task as committed |
+| ends when | the task's `surface_on` moves past today, or the task is no longer active |
+
+A due date is a date, not permission to do the task's work: the item only prints the task.
+
+Documents are read at the main checkout's `HEAD`, never from the working tree or a worktree, and production
+repositories are read too: reading a blob changes nothing. **A fact never becomes a command:** the step is grove's
+own template, and the one value it takes from the document, the task's path, is used only when it is a regular file
+in that commit's tree. A task whose path is not (`../../.ssh/id_ed25519`, or a file that is not there) is still an
+item, with nothing to run. Text from a document is shown with control, bidirectional and invisible characters as
+`\u{…}`.
+
+A document grove cannot read makes the inbox's `facts` source unknown (`? facts: …`, exit 3): not JSON, no
+`contract`, not `tasks/1`'s shape, or over 1 MiB. A document under a contract grove has no items for is listed by
+[`grove status` and `grove facts`](facts.md) and gives no items here; a repository without facts files says nothing.
+
+## In this world
+
+Today is pinned to 2027-01-05. `notebook` (a clone of `git.example.org/daniel/notebook`) commits four tasks: one
+whose review date is today, one due three days ago, one whose review date is still to come, and a completed one.
+Its working tree holds an uncommitted edit of the document, and its worktree `draft` commits another: grove reads
+neither. `broken` commits three documents grove cannot read, so every inbox here notes the `facts` source and exits 3.
+
+```console
+$ grove inbox notebook
+? 3
+tasks
+  79fff0  Read task  notebook: review orchestrator-sampling (review_on 2027-01-05)  read
+    next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/orchestrator-sampling.md
+  8375ed  Read task  notebook: review publish-guide (due 2027-01-02, overdue 3 d)   read
+    next: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
+
+housekeeping (grove inbox --tier housekeeping lists it)
+  notebook  1 unpushed · 1 dirty
+
+2 need you: 2 tasks · housekeeping: 2 in 1 repository
+? runs: pot not found on PATH
+? pins: tuteur not found on PATH
+? facts: broken: bad.facts.json: not JSON: EOF while parsing a list at line 2 column 0; broken: big.facts.json: over 1 MiB; broken: notebook/schema.facts.json: not tasks/1: tasks is missing
+
+```
+
+`grove show` says which date has come, the command, and the task's file in the checkout (`path`):
+
+```console
+$ grove show 8375
+Read task · notebook: review publish-guide (due 2027-01-02, overdue 3 d)
+The task "Publish the setup guide" (ready) asks to be looked at: it is due 2027-01-02. Read it; then work on it, re-date it or close it in its notebook.
+
+  git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
+
+read, runs here (testhost)
+ends when the task's surface_on moves past today, or the task is no longer active
+
+details
+  kind   task.review
+  short  8375ed
+  id     task:git.example.org/daniel/notebook:notebook/tasks/2026-12/publish-guide.md
+  repo   git.example.org/daniel/notebook
+  at     2027-01-02
+  rev    f1810ac513c1
+
+facts
+  commit      [..]  facts:notebook/tasks/tasks.facts.json, now
+  due         2027-01-02                                              facts:notebook/tasks/tasks.facts.json, now
+  path        ~/src/notebook/notebook/tasks/2026-12/publish-guide.md  facts:notebook/tasks/tasks.facts.json, now
+  review_on   2027-01-10                                              facts:notebook/tasks/tasks.facts.json, now
+  status      ready                                                   facts:notebook/tasks/tasks.facts.json, now
+  surface_on  2027-01-02                                              facts:notebook/tasks/tasks.facts.json, now
+  task        notebook/tasks/2026-12/publish-guide.md                 facts:notebook/tasks/tasks.facts.json, now
+  title       Publish the setup guide                                 facts:notebook/tasks/tasks.facts.json, now
+  tree_path   notebook/tasks/2026-12/publish-guide.md                 facts:notebook/tasks/tasks.facts.json, now
+  updated     2026-12-18                                              facts:notebook/tasks/tasks.facts.json, now
+
+```
+
+In `grove/1`, the item's facts are as the document has them, each with its source and when it was read, and the step
+is argv:
+
+```console
+$ grove show task:git.example.org/daniel/notebook:notebook/tasks/2026-12/orchestrator-sampling.md --json
+{
+  "schema": "grove/1",
+  "command": "show",
+  "host": "testhost",
+  "observed_at": "[..]",
+  "item": {
+    "id": "task:git.example.org/daniel/notebook:notebook/tasks/2026-12/orchestrator-sampling.md",
+    "short": "79fff0",
+    "rev": "[..]",
+    "kind": "task.review",
+    "verb": "Read task",
+    "group": "tasks",
+    "tier": "needs_you",
+    "title": "notebook: review orchestrator-sampling (review_on 2027-01-05)",
+...
+    "next": [
+      {
+        "argv": [
+          "git",
+          "-C",
+          "[HOME]/src/notebook",
+          "show",
+          "HEAD:notebook/tasks/2026-12/orchestrator-sampling.md"
+        ],
+        "cwd": "[HOME]/src/notebook",
+        "class": "read"
+      }
+    ],
+...
+}
+
+```
+
+`stray` commits a valid `tasks/1` document whose two surfaced tasks name paths that are not files at its `HEAD`.
+They are items with nothing to run (`none`), and each one's sentence says why: "Its path, ../../.ssh/id_ed25519, is
+not a file at HEAD, so grove has nothing to run". (`stray` has no remote, so its items' ids, and their handles, hold
+its checkout's path, which differs from world to world.)
+
+```console
+$ grove inbox stray
+? 3
+tasks
+  [..]  Read task  stray: review gone (review_on 2027-01-05)               none
+  [..]  Read task  stray: review id_ed25519 (due 2027-01-04, overdue 1 d)  none
+
+2 need you: 2 tasks
+? runs: pot not found on PATH
+? pins: tuteur not found on PATH
+? facts: broken: bad.facts.json: not JSON: EOF while parsing a list at line 2 column 0; broken: big.facts.json: over 1 MiB; broken: notebook/schema.facts.json: not tasks/1: tasks is missing
+
+```
+
+`broken`'s documents give no items, and the source says why:
+
+```console
+$ grove inbox broken
+? 3
+nothing needs you
+? runs: pot not found on PATH
+? pins: tuteur not found on PATH
+? facts: broken: bad.facts.json: not JSON: EOF while parsing a list at line 2 column 0; broken: big.facts.json: over 1 MiB; broken: notebook/schema.facts.json: not tasks/1: tasks is missing
+
+```
+
+`grove do` prints the task as committed (a `read` step runs on one key, or without a terminal with `--execute`):
+
+```console
+$ grove do 8375 --execute
+task.review  8375ed  notebook: review publish-guide (due 2027-01-02, overdue 3 d)
+  on testhost, class read
+  1  git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
+step 1 of 1: git -C ~/src/notebook show HEAD:notebook/tasks/2026-12/publish-guide.md
+---
+title: publish-guide
+---
+
+The task publish-guide.
+step 1 of 1: exit 0
+still in the inbox: grove show 8375ed
+
+```

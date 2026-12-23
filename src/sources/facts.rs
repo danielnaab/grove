@@ -102,7 +102,9 @@ impl FactStore for TreeStore {
                         total += size;
                         let bytes = read_blob(repo, entry, &mut doc);
                         if keep == Keep::Documents && doc.value.is_ok() {
+                            // The bytes are what is printed; the parsed body is not needed.
                             doc.raw = bytes;
+                            doc.known = None;
                         }
                     }
                 }

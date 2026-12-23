@@ -38,8 +38,8 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
         _ => setup.indices(&target),
     };
     // Read 8 repositories at a time (`parallel::map`'s workers), print them and drop them before the next 8: what
-    // is held is at most 8 repositories' documents as bytes (8 MiB each, `facts::MAX_BYTES`) and one document
-    // parsed, however many repositories there are.
+    // is held is at most 8 repositories' documents as bytes (8 MiB each, `facts::MAX_BYTES`), one document parsed
+    // to print, and in `--json` one repository's text, however many repositories there are.
     let (mut documents, mut unknown, mut with, mut failed) = (0, 0, 0, 0);
     let mut partial = false;
     let mut first = true;
@@ -69,13 +69,17 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
                     facts: RepoJson::of(ctx, facts, Body::Document),
                 })
                 .expect("grove's JSON models always serialize");
-                crate::out!("{}\n", if first { "" } else { "," });
+                // One write per repository: its lines indented under `"repos"`, escaped as JSON.
+                let mut out = String::with_capacity(text.len() + 64);
+                out.push_str(if first { "\n" } else { ",\n" });
                 for (n, line) in text.lines().enumerate() {
                     if n > 0 {
-                        crate::out!("\n");
+                        out.push('\n');
                     }
-                    crate::out!("    {}", facts::shown_json(line));
+                    out.push_str("    ");
+                    out.push_str(&facts::shown_json(line));
                 }
+                crate::out!("{out}");
                 first = false;
                 continue;
             }

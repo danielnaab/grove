@@ -394,3 +394,45 @@ fn grove_sync_still_fetches_into_a_partial_clone() {
     let lazy = world.src("lazy");
     assert_eq!(world.git(&lazy, &["rev-parse", "origin/main"]), pushed);
 }
+
+/// `grove facts --json` is written a repository at a time (8 read at once): over every repository of the world
+/// (more than 8) it is still one JSON document, each repository once, in order; with none, `"repos": []`.
+#[test]
+fn facts_json_over_every_repository_is_one_document() {
+    let world = World::facts();
+    let all = run(world.grove(&["ls", "--json"])).json();
+    let names: Vec<&str> = all["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert!(names.len() > 8, "{names:?}");
+    let out = run(world.grove(&["facts", "--json"]));
+    assert_eq!(out.code, 3, "{}", out.stderr);
+    let json = out.json();
+    assert_eq!(json["schema"], "grove/1");
+    assert_eq!(json["command"], "facts");
+    let listed: Vec<&str> = json["repos"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| r["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(listed, names);
+    // The envelope written around each repository is serde's pretty form.
+    assert!(
+        out.stdout
+            .starts_with("{\n  \"schema\": \"grove/1\",\n  \"command\": \"facts\",\n  \"repos\": [\n    {\n")
+    );
+    assert!(out.stdout.ends_with("\n    }\n  ]\n}\n"));
+
+    let ws = world.home.join(".workstation");
+    let config = ws.join("grove/grove.toml");
+    std::fs::write(&config, "version = 1\n\n[discover]\nscan = [\"~/nowhere/*\"]\n").unwrap();
+    world.git(&ws, &["commit", "-q", "-am", "no repositories"]);
+    let out = run(world.grove(&["facts", "--json"]));
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert_eq!(out.json()["repos"], serde_json::json!([]));
+    assert!(out.stdout.ends_with("\"repos\": []\n}\n"), "{}", out.stdout);
+}

@@ -99,13 +99,15 @@ sequences included) reach the terminal when a person runs it (decided: §7, deci
   tree. **rev** covers `surface_on`, `status` and `updated`, so a task that was looked at and re-dated is new again.
 - **One checkout per repository:** two clones of one forge repository share its identity. The one whose facts
   documents changed last decides for all its tasks: the committer time of the last commit reachable from its `HEAD`
-  that touched a `*.facts.json` path (`git log -1 --format=%ct HEAD -- ':(glob)**/*.facts.json'`, read only for
-  identities two checkouts share); with the same time, the first in path order. So a stale clone (behind, or
+  that touched a `*.facts.json` path (`git log -1 --format='%H %ct' HEAD -- ':(glob)**/?*.facts.json'`, read only
+  for identities two checkouts share); with the same time, the first in path order. So a stale clone (behind, or
   production and never fetched) cannot bring back a task the other re-dated, even with newer commits of other files
-  (the reviews, 2026-12-23). A clone whose `HEAD` cannot be read (not unborn) is left out and named: the facts source
-  is partial (`NAME: HEAD unreadable`), not quietly decided by the other. The inbox does not read the other clones,
-  so they give no items (`grove status` and `grove facts` still read each checkout). A clone on another branch whose
-  last change to facts is newer decides too, even when that branch removed the tasks document.
+  (the reviews, 2026-12-23). A clone whose `HEAD` cannot be read (not unborn) is left out and named: the facts
+  source is partial (`NAME: HEAD unreadable`), not quietly decided by the other. The inbox does not read the other
+  clones, so they give no items (`grove status` and `grove facts` still read each checkout). A shallow clone whose
+  last change to facts would be its boundary commit (git sees it add every file) counts as one whose facts never
+  changed. A clone on another branch whose last change to facts is newer decides too, even when that branch removed
+  the tasks document.
 - **Order:** within the tasks group, the most overdue task first (`surface_on` ascending, then id; §7, decision 5).
 - **Title:** `potting-shed: review orchestrator-sampling (review_on 2027-01-04)`, or `(due …)`, with `overdue N d`
   when the date is past.

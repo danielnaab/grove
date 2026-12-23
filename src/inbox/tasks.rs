@@ -70,8 +70,14 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
                 let files = match facts::Files::at(&repo.path, &doc.commit) {
                     Ok(files) => files,
                     Err(why) => {
-                        // The tasks still show, without steps; the source says why.
-                        unread.push((shown(&why), shown(&doc.path)));
+                        // The tasks still show, without steps; the source says why (the document was read, so it is
+                        // not among those not read).
+                        failed.push(format!(
+                            "{}: {}: tasks without steps: {}",
+                            repo.name,
+                            shown(&doc.path),
+                            shown(&why)
+                        ));
                         facts::Files::default()
                     }
                 };

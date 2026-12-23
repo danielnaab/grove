@@ -31,7 +31,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   documents changed last decides (an unreadable clone `HEAD` is partial), so a stale one cannot bring back a
   re-dated task.
 - **The inbox's `facts` source**: any unreadable facts document (in each repository's deciding checkout) makes the
-  inbox partial (`? facts: REPO: PATH: reason`, exit 3), as in `grove status` and `grove facts`.
+  inbox partial, exit 3, as in `grove status` and `grove facts`: `? facts: NAME: PATH: reason`, `NAME: N documents
+  not read (reason)` for several with one reason, `NAME: HEAD unreadable` for a clone that could not be compared.
 - `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `sources.facts`; the `task.review` item's
   facts (`task`, `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `commit`, `path`, `tree_path`;
   and `overdue_days`, from the local date).

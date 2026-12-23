@@ -223,7 +223,7 @@ fn one_item_per_task_path() {
     assert_eq!(ids, unique);
     assert_eq!(
         ids.iter().filter(|id| id.contains("/daniel/notebook:")).count(),
-        2
+        3
     );
 }
 

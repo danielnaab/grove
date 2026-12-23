@@ -129,12 +129,9 @@ fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, Vec<String>
     let mut chosen: Vec<(String, &Repo, Option<std::time::SystemTime>)> = Vec::new();
     let mut unreadable = Vec::new();
     for ((repo, time), identity) in repos.iter().zip(times).zip(identities.iter().cloned()) {
-        let time = match time {
-            Ok(time) => time,
-            Err(()) => {
-                unreadable.push(format!("{}: HEAD unreadable", repo.name));
-                continue;
-            }
+        let Ok(time) = time else {
+            unreadable.push(format!("{}: HEAD unreadable", repo.name));
+            continue;
         };
         match chosen.iter_mut().find(|(id, _, _)| *id == identity) {
             Some(slot) if time > slot.2 => *slot = (identity, repo, time),

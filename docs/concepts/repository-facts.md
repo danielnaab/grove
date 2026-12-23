@@ -1,0 +1,110 @@
+---
+status: draft
+sources:
+  - "Daniel's decisions, 2026-12-23 (potting-shed: task grove-repo-exports, notebook/tasks/2026-12/grove-repo-exports.md; the cross-tool design, notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md): the name, discovery by file name, unknown contracts shown without items, step 1 from the tree"
+  - "grove at 4d3ca14: AGENTS.md (hard rules), docs/concepts/facts.md, docs/concepts/inbox.md §1-3, docs/concepts/tiers.md §1"
+  - "notebook-kit v3.2.3: docs/tasks.md (metadata, when to surface tasks), tools/check-tasks.py"
+  - "graft at 0ab8f24: docs/specifications/graft/state-queries.md; notes/2026-03-06-grove-ui-review.md ('not cached')"
+---
+
+# Repository facts (step 1: facts from the tree)
+
+Until now every source grove reads is a contract from a named tool (`status/1`, `runs/1`, `doctor/1`,
+`landing-plan/1`, the forges), and a repository cannot contribute data of its own. **Repository facts** let it: a
+repository, or a pattern it pins, commits a JSON document under a contract, and grove reads it at `HEAD` as facts.
+The first case is notebook-kit's `tasks/1`, which gives the inbox `task.review`: a task whose review or due date
+has arrived.
+
+This note covers step 1 only. The whole design (facts about a commit stored as git notes, typed pot recipes that
+produce them, the trigger question) is the cross-tool record in potting-shed
+(`notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md`); grove's step 2 gets its own note.
+
+graft v1 had state queries: a command in `graft.yaml`, cached by commit. grove v1 showed "(not cached)" with no way
+to fill it, because grove could not run the queries. Step 1 needs no run at all: the producer writes the document
+when the repository's own tools regenerate their files, and the commit carries it.
+
+## 1. Discovery
+
+A repository has facts when its main checkout's `HEAD` tree holds a file whose name ends in `.facts.json`, at any
+depth. grove lists them with `git ls-tree -r --name-only -z HEAD` and reads each with `git cat-file blob`, both
+read-only, and needs no `grove.toml` line: a pattern reaches every repository that pins it by generating the file.
+
+- **`HEAD`, not the working tree**, as with landing plans (inbox Decision 5): a fact is what was committed.
+- **The main checkout only.** A worktree's branch is work in progress; its facts are not the repository's.
+- **Production repositories are read too.** Reading a blob changes nothing.
+- **Size cap:** a document over 1 MiB is not read; its facts are `unknown` ("over 1 MiB").
+- grove keeps no cache in step 1: listing and reading take milliseconds (593 paths in potting-shed: 18 ms). The
+  blob id is the cache key if one is ever needed.
+
+## 2. The document
+
+```json
+{
+  "contract": "tasks/1",
+  "producer": { "tool": "notebook-kit", "version": "3.3.0" },
+  "tasks": [ … ]
+}
+```
+
+- `contract` is `NAME/MAJOR`. Its owner (the producing tool) keeps a schema and fixtures, as tuteur does for
+  `status/1`; grove copies them into `tests/contracts/` like the others.
+- `producer` is informational. It is shown, never trusted.
+- The document never names its commit: its subject is the commit that holds it.
+
+## 3. Facts and `grove status`
+
+Each document is a fact of its repository, with `source` `facts:PATH` (the path in the tree) and `observed_at` now,
+plus the commit it was read at. `grove status REPO` gets a section **facts** listing each document: path, contract,
+producer, and for a contract grove knows a one-line summary (`tasks/1: 23 active, 2 to review`).
+
+- **A contract grove has no producer for** is listed (path, contract, producer) and gives no items.
+- **Invalid JSON, a missing `contract`, or a document that fails its known contract's schema** is `unknown` with the
+  reason, and the command exits 3 (partial), as any failed source. A repository with no facts files is not partial.
+
+`grove facts [ADDRESS] [--contract NAME/MAJOR] [--json]` prints the documents themselves, wrapped in `grove/1` with
+`source`, `observed_at` and the commit, for agents that want the data rather than items (`grove facts potting-shed
+--contract tasks/1 --json`). Address rules as elsewhere; no query language.
+
+## 4. A fact never becomes a command
+
+A document supplies values. Every `next` step is built by grove's producer code from fixed argv templates; no argv,
+path outside the repository, or URL is taken from a document. A path in a document is used only after it resolves,
+inside the repository's main checkout, to a file at `HEAD`. A wrong or hostile document can mislead a title; it cannot
+run anything.
+
+## 5. `task.review` (the `tasks/1` producer)
+
+| kind | source | one item per | next (class) | ends when |
+|---|---|---|---|---|
+| `task.review` | `tasks/1` | task with `active` true and `surface_on` on or before today (the host's local date) | `git -C CHECKOUT show HEAD:PATH` (read; see below) | `surface_on` moves past today, or the task is no longer active |
+
+- **The kit decides, grove compares.** `active` and `surface_on` (the earlier of `review_on` and `due`) are worked out
+  by notebook-kit; grove never reads frontmatter or knows the status vocabulary. It compares one date with today.
+- **id** `task:REPO_ID:PATH`, with the repository's canonical forge identity (inbox §2) and the task's path in the
+  tree. **rev** covers `surface_on`, `status` and `updated`, so a task that was looked at and re-dated is new again.
+- **Title:** `potting-shed: review orchestrator-sampling (review_on 2027-01-04)`, or `(due …)`, with `overdue N d`
+  when the date is past.
+- **Tier:** `needs_you`. A review date is a request to Daniel; a due date is not permission to execute
+  (notebook-kit's tasks doc), so the item never runs the task's work.
+- **next:** there is no `grove open --path` today. Step 1 takes the smallest honest step: a `read` step that prints the
+  task (`git -C CHECKOUT show HEAD:PATH`), and the absolute path in the detail pane. A proper "open in editor" verb
+  is a separate decision.
+- **Hiding:** snooze and dismiss as for any item; a re-dated task has a new `rev` and comes back.
+
+Not in step 1: `task.unblocked` (no task uses `blocked_by` yet), the runs/2 `thread` join (inbox §17), a PR's
+`Task:` line resolved to its task, stale in-progress tasks.
+
+## 6. Code
+
+- `src/sources/facts.rs`: discovery and reading, behind a `FactStore` with one implementation, the tree store. Step 2
+  adds a notes store (`refs/notes/facts/*` and `refs/notes/remotes/*/facts/*`) without changing callers: a reader asks
+  for (repository, commit, contract).
+- `src/inbox/tasks.rs`: the `tasks/1` producer.
+- Tests: `tests/contracts/tasks-1/` (notebook-kit's fixtures), a world repository that commits a
+  `notebook/tasks/tasks.facts.json`, transcripts for `grove status`, `grove facts` and `grove inbox` with a fixed
+  clock (the ask fixture lesson: grove #69), and the partial cases above.
+
+## 7. Open for Daniel
+
+1. **`next` of `task.review`:** print the task (`read`, recommended for step 1), or add an open-in-editor verb now.
+2. **`grove facts` in step 1** (recommended: it is small, and it is what agents would use), or later.

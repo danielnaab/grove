@@ -81,7 +81,9 @@ pub fn parse(value: &Value) -> Result<Tasks, String> {
     }
     let skipped = field(top, "skipped")?.as_array().ok_or("skipped is not a list")?;
     for (i, s) in skipped.iter().enumerate() {
-        let s = s.as_object().ok_or_else(|| format!("skipped[{i}] is not an object"))?;
+        let s = s
+            .as_object()
+            .ok_or_else(|| format!("skipped[{i}] is not an object"))?;
         for key in ["path", "reason"] {
             string(s, key).map_err(|e| format!("skipped[{i}].{e}"))?;
         }
@@ -114,7 +116,9 @@ fn task(value: &Value) -> Result<Task, String> {
         optional_string(t, key)?;
     }
     for key in ["contexts", "blocked_by", "blockers_open"] {
-        let list = field(t, key)?.as_array().ok_or_else(|| format!("{key} is not a list"))?;
+        let list = field(t, key)?
+            .as_array()
+            .ok_or_else(|| format!("{key} is not a list"))?;
         if list.iter().any(|v| !v.is_string()) {
             return Err(format!("{key} is not a list of strings"));
         }

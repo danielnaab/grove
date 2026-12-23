@@ -247,22 +247,27 @@ pub fn at_head(store: &dyn FactStore, repo: &Path, contract: Option<&str>) -> Re
 }
 
 /// The facts of each repository (by main checkout) at its `HEAD`, read 8 at a time, in order.
-pub fn at_heads(store: &dyn FactStore, repos: &[&Path], contract: Option<&str>) -> Vec<Result<RepoFacts, String>> {
+pub fn at_heads(
+    store: &dyn FactStore,
+    repos: &[&Path],
+    contract: Option<&str>,
+) -> Vec<Result<RepoFacts, String>> {
     crate::parallel::map(repos, |repo| at_head(store, repo, contract))
 }
 
 /// Text from a document (or a path in a tree) for a person: each character that would hide, reorder or blank out
 /// what they read (`asks::hides_text`: control, bidi and invisible characters) as `\u{XXXX}`.
 pub fn shown(text: &str) -> String {
-    text.chars().fold(String::with_capacity(text.len()), |mut out, c| {
-        if crate::asks::hides_text(c) {
-            use std::fmt::Write;
-            let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
-        } else {
-            out.push(c);
-        }
-        out
-    })
+    text.chars()
+        .fold(String::with_capacity(text.len()), |mut out, c| {
+            if crate::asks::hides_text(c) {
+                use std::fmt::Write;
+                let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+            } else {
+                out.push(c);
+            }
+            out
+        })
 }
 
 /// Whether `path`, taken from a document, is a regular file in `commit`'s tree of the repository at `repo`: the
@@ -321,7 +326,10 @@ mod tests {
         assert_eq!(doc(b"{").value.unwrap_err().split(':').next(), Some("not JSON"));
         assert_eq!(doc(b"[]").value.unwrap_err(), "not a JSON object");
         assert_eq!(doc(b"{}").value.unwrap_err(), "no contract");
-        assert_eq!(doc(br#"{"contract": 1}"#).value.unwrap_err(), "contract is not NAME/MAJOR");
+        assert_eq!(
+            doc(br#"{"contract": 1}"#).value.unwrap_err(),
+            "contract is not NAME/MAJOR"
+        );
         let other = doc(br#"{"contract": "build/2", "producer": {"tool": "x"}}"#);
         assert!(other.value.is_ok());
         assert_eq!(other.contract.as_deref(), Some("build/2"));

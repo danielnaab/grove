@@ -112,9 +112,23 @@ mod tests {
     #[test]
     fn parses_real_days_only() {
         assert_eq!(Date::parse("1970-01-01"), Some(Date(0)));
-        assert_eq!(Date::parse("2027-01-04").map(|d| d.to_string()), Some("2027-01-04".into()));
-        assert_eq!(Date::parse("2028-02-29").map(|d| d.to_string()), Some("2028-02-29".into()));
-        for bad in ["2027-02-29", "2027-13-01", "2027-00-10", "2027-1-04", "2027-01-04T00", "", "abcd-ef-gh"] {
+        assert_eq!(
+            Date::parse("2027-01-04").map(|d| d.to_string()),
+            Some("2027-01-04".into())
+        );
+        assert_eq!(
+            Date::parse("2028-02-29").map(|d| d.to_string()),
+            Some("2028-02-29".into())
+        );
+        for bad in [
+            "2027-02-29",
+            "2027-13-01",
+            "2027-00-10",
+            "2027-1-04",
+            "2027-01-04T00",
+            "",
+            "abcd-ef-gh",
+        ] {
             assert_eq!(Date::parse(bad), None, "{bad}");
         }
         assert_eq!(Date::parse("1969-12-31"), Some(Date(-1)));

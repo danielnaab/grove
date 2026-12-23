@@ -8,6 +8,9 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+/// Today, for the facts world's transcripts and tests (`GROVE_TEST_TODAY`).
+pub const TODAY: &str = "2027-01-05";
+
 pub mod submodules;
 
 pub struct World {
@@ -39,6 +42,12 @@ impl World {
     /// The world plus pot runners' status files and the repository they run (`world.sh DIR runner`).
     pub fn runner() -> World {
         World::build_with(&["runner"])
+    }
+
+    /// The world plus repositories that commit `*.facts.json` documents (`world.sh DIR facts`). Today is pinned to
+    /// 2027-01-05 (`GROVE_TEST_TODAY`, read with the `test-hooks` feature).
+    pub fn facts() -> World {
+        World::build_with(&["facts"])
     }
 
     fn build_with(args: &[&str]) -> World {
@@ -93,6 +102,8 @@ impl World {
             // With the test-hooks feature, a pot runner's status file owned by the test's user stands in for a
             // root-owned one (src/sources/runner.rs); without it the variable is ignored.
             ("GROVE_TEST_RUNNER_OWNER", self.uid().to_string()),
+            // With the test-hooks feature, today's date (src/date.rs), so the facts world's task dates do not age.
+            ("GROVE_TEST_TODAY", TODAY.into()),
         ]
     }
 
@@ -181,6 +192,30 @@ impl World {
             .env("GIT_AUTHOR_EMAIL", "fixture@example.org")
             .env("GIT_COMMITTER_NAME", "Fixture")
             .env("GIT_COMMITTER_EMAIL", "fixture@example.org")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    /// `git ARGS` in `dir` as [`World::git`], with the author and committer date `date` (`2027-01-03T12:00:00Z`).
+    pub fn git_at(&self, dir: &Path, date: &str, args: &[&str]) -> String {
+        let out = Command::new(which("git"))
+            .env_clear()
+            .envs(self.env())
+            .env("GIT_AUTHOR_NAME", "Fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.org")
+            .env("GIT_COMMITTER_NAME", "Fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.org")
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date)
             .arg("-C")
             .arg(dir)
             .args(args)

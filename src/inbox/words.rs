@@ -29,13 +29,14 @@ pub fn verb(kind: &str) -> &'static str {
         "forge.ci" => "Open CI",
         "forge.credential" => "Add token",
         "ask" => "Do",
+        "task.review" => "Read task",
         _ => "Look",
     }
 }
 
 /// Each verb's short form, for the dashboard's verb column (`docs/concepts/inbox.md` §16): one word of at most six
 /// characters, so the column stays narrow. The full verb is in the detail pane, the status line and `grove inbox`.
-pub const WORDS: [(&str, &str); 24] = [
+pub const WORDS: [(&str, &str); 25] = [
     ("Push", "Push"),
     ("Fast-forward", "Sync"),
     ("See changes", "Look"),
@@ -59,6 +60,7 @@ pub const WORDS: [(&str, &str); 24] = [
     ("Land and tag", "Tag"),
     ("Merge", "Merge"),
     ("Do", "Do"),
+    ("Read task", "Task"),
     ("Look", "Look"),
 ];
 
@@ -291,7 +293,54 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
                 quoted(why)
             )
         }
+        "task.review" => task_sentence(facts),
         _ => format!("{title}."),
+    }
+}
+
+/// A `task.review` (repository facts §5): which date has come, and what to do; or that its path is no file at
+/// `HEAD`, so there is nothing to run. Text from the document is already escaped in the facts (`facts::shown`).
+fn task_sentence(facts: &BTreeMap<String, Fact<Value>>) -> String {
+    let get = |name: &str| text(facts, name);
+    // Already escaped (`facts::shown`): quoted as it is, not escaped again.
+    let title = format!("\"{}\"", get("title").unwrap_or_default());
+    let status = get("status").map(|s| format!(" ({s})")).unwrap_or_default();
+    let surface_on = get("surface_on");
+    let late = facts
+        .get("overdue_days")
+        .and_then(|f| f.get())
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let ago = match late {
+        0 => String::new(),
+        1 => ", 1 day ago".into(),
+        n => format!(", {n} days ago"),
+    };
+    let date = if get("review_on").is_some() && get("review_on") == surface_on {
+        let review_on = get("review_on").unwrap_or_default();
+        if late == 0 {
+            format!("its review date, {review_on}, has come")
+        } else {
+            format!("its review date was {review_on}{ago}")
+        }
+    } else if get("due").is_some() && get("due") == surface_on {
+        let due = get("due").unwrap_or_default();
+        if late == 0 {
+            format!("it is due today, {due}")
+        } else {
+            format!("it was due {due}{ago}")
+        }
+    } else {
+        format!("it surfaces on {}{ago}", surface_on.unwrap_or("?"))
+    };
+    let lead = format!("The task {title}{status} asks to be looked at: {date}.");
+    if get("path").is_some() {
+        format!("{lead} Read it; then work on it, re-date it or close it in its notebook.")
+    } else {
+        format!(
+            "{lead} Its path, {}, is not a file at HEAD, so grove has nothing to run: look at the notebook's tasks.",
+            get("tree_path").unwrap_or("?")
+        )
     }
 }
 
@@ -490,6 +539,7 @@ mod tests {
             "forge.ci",
             "forge.credential",
             "ask",
+            "task.review",
             "odd.kind",
         ] {
             let verb = verb(kind);

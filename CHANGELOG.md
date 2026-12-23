@@ -2,6 +2,53 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Added
+
+- **Repository facts, step 1** ([repository facts](docs/concepts/repository-facts.md); Daniel, 2026-12-23). A
+  repository can contribute data of its own: a JSON document whose file name ends in `.facts.json`, a regular file
+  committed at any depth of its main checkout's `HEAD` tree (a symlink or submodule of that name is skipped), under
+  a contract (`{"contract": "NAME/MAJOR", "producer": …}`). grove finds them with `git ls-tree` and reads them with
+  `git cat-file blob`, both reads, with no `grove.toml` line and no cache; production repositories are read too,
+  worktrees and working trees are not. A document over 1 MiB is not read, nor are a repository's documents past 64
+  or past 8 MiB in all (sized before reading; each is `unknown`). One that is not JSON, has no `contract`, or fails
+  the shape of a contract grove knows is `unknown` with the reason, and the command exits 3; a contract grove does
+  not know is listed and gives no items. The reader is a `FactStore` keyed by (repository, commit, contract), so
+  step 2's git notes can be added without changing callers.
+- **`grove status`** has a **facts** section: each document's path, contract, producer, and for `tasks/1` a summary
+  (`3 active, 2 to review`).
+- **`grove facts [ADDRESS] [--contract NAME/MAJOR] [--json]`** prints the documents themselves, each with its
+  `source` (`facts:PATH`), `observed_at` and commit ([facts.md](docs/reference/cli/facts.md)).
+- **`task.review`**: notebook-kit's `tasks/1` turns into inbox items ([tasks.md](docs/reference/cli/tasks.md)). One
+  per active task whose `surface_on` (worked out by the kit: the earlier of `review_on` and `due`) is on or before
+  today, the host's local date; grove never reads frontmatter. Id `task:REPO_ID:PATH`; it is new again when the
+  task's `surface_on`, `status` or `updated` changes. Needs you; its step prints the task (`git -C CHECKOUT show
+  HEAD:PATH --`, read; the `--` so a file named `HEAD:…` cannot make it ambiguous). Nothing in a document becomes a
+  command: the step is a fixed template, and the task's path is used only when it is a file in the commit's tree;
+  when it is not, the item has nothing to run. The items are in a group of their own, `tasks` (`2 need you: 2
+  tasks`), the most overdue first. Two clones of one repository give one item per task: the clone whose facts
+  documents changed last decides (an unreadable clone `HEAD` is partial), so a stale one cannot bring back a
+  re-dated task.
+- **The inbox's `facts` source**: any unreadable facts document (in each repository's deciding checkout) makes the
+  inbox partial, exit 3, as in `grove status` and `grove facts`: `? facts: NAME: PATH: reason`, `NAME: N documents
+  not read (reason)` for several with one reason, `NAME: HEAD unreadable` for a clone that could not be compared.
+- `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `sources.facts`; the `task.review` item's
+  facts (`task`, `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `commit`, `path`, `tree_path`;
+  and `overdue_days`, from the local date).
+
+### Changed
+
+- **No git read lazily fetches** (git 2.44 or later). Every git command grove runs has `GIT_NO_LAZY_FETCH=1`: in
+  a partial clone, an object it does not have is an error (so a fact is `unknown`), never a fetch that reaches the
+  network and writes packs into the repository. `grove sync`'s `git fetch` runs with it too and still fetches (it
+  brings what the remote sends, by the clone's own filter); only a fetch of objects behind it is ruled out.
+
+### Tests
+
+- notebook-kit's `tasks/1` schema and fixtures (8017758) in `tests/contracts/`; a facts world
+  (`world.sh DIR facts`) with today pinned by `GROVE_TEST_TODAY`, which only the `test-hooks` feature reads.
+
 ## 0.13.0
 
 ### Added

@@ -8,6 +8,9 @@
 //!   `unknown` and the exit code is 3.
 //! - `ok`.
 //!
+//! Repository facts (`facts`: `*.facts.json` at a main checkout's `HEAD`, such as notebook-kit's `tasks/1`) run no
+//! tool: they are read from git objects.
+//!
 //! Contracts: `status/1` from `tuteur status --json` (pins), `runs/1` or `runs/2` from `pot runs --json` (runs),
 //! `release/1` from `tuteur release verify --json` (a provider's latest release, checked; tuteur 0.3.1) and
 //! `doctor/1` from `pot doctor --json` (this host's pot, for its report; pot 0.7.0). Their schemas and golden
@@ -20,6 +23,7 @@
 //! is not installed. Facts name the tool that answered; the report's `tuteur` source covers both.
 
 mod doctor;
+pub mod facts;
 pub mod landing;
 mod pot;
 mod release;

@@ -6,7 +6,12 @@
 //! submodules: `ls-files --stage` (the gitlinks), `rev-parse --absolute-git-dir`, `config --get-regexp
 //! submodule.*.gitdir`, `status --porcelain=v2 --ignore-submodules=none`, and in each submodule git dir
 //! (`--git-dir`) `rev-parse HEAD`, `symbolic-ref HEAD`, `for-each-ref`, `refs/stash` and `rev-list --all --reflog
-//! --not --remotes`.
+//! --not --remotes`. For landing plans and repository facts: `ls-tree -r -z`, `cat-file -s` and `cat-file blob`
+//! (by path or by id), `show-ref --verify` and `symbolic-ref HEAD`, `rev-parse --verify HEAD^{commit}`, and between
+//! two clones `log -1 --format='%H %ct' --no-show-signature HEAD -- PATHSPEC` and the `shallow` file.
+//!
+//! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch (git 2.44
+//! or later; an older git ignores the variable).
 //!
 //! The only command that changes anything is `fetch` (for `grove sync`), with
 //! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs (and `FETCH_HEAD`) only.
@@ -25,6 +30,15 @@ fn git(dir: &Path) -> Command {
         .arg("-C")
         .arg(dir)
         .env("GIT_TERMINAL_PROMPT", "0")
+        // No lazy fetch: in a partial clone a missing object is an error, not a fetch that writes packs into the
+        // repository (and reaches the network). `grove sync`'s `fetch` gets it too: the fetch itself is unaffected
+        // (it brings what the remote sends, by the clone's own filter), and nothing else is fetched behind it.
+        .env("GIT_NO_LAZY_FETCH", "1")
+        // grove's pathspecs mean what they say, whatever the person's environment asks of git's.
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
+        .env_remove("GIT_ICASE_PATHSPECS")
         .env("GIT_PAGER", "cat")
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null());
@@ -42,6 +56,13 @@ fn git_at(git_dir: &Path) -> Command {
         .arg("--work-tree")
         .arg(git_dir)
         .env("GIT_TERMINAL_PROMPT", "0")
+        // No lazy fetch, as in `git` above.
+        .env("GIT_NO_LAZY_FETCH", "1")
+        // grove's pathspecs mean what they say, whatever the person's environment asks of git's.
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
+        .env_remove("GIT_ICASE_PATHSPECS")
         .env("GIT_PAGER", "cat")
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null());
@@ -569,6 +590,124 @@ pub fn ls_tree(top: &Path, rev: &str, prefix: &Path) -> Result<Vec<String>> {
         .filter(|p| !p.is_empty())
         .map(str::to_string)
         .collect())
+}
+
+/// One entry of a tree listing (`git ls-tree -r -z`): a file at a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeEntry {
+    /// `100644`, `100755` (regular files), `120000` (a symlink), `160000` (a submodule).
+    pub mode: String,
+    pub oid: String,
+    pub path: String,
+}
+
+impl TreeEntry {
+    pub fn regular_file(&self) -> bool {
+        self.mode == "100644" || self.mode == "100755"
+    }
+}
+
+/// Every file in `rev`'s tree (`git ls-tree -r -z --full-tree REV`), with object ids: no sizes, so no object but the
+/// trees is read. `None` when git fails (no such commit).
+pub fn tree_entries(top: &Path, rev: &str) -> Result<Option<Vec<TreeEntry>>> {
+    let Some(out) = read(top, &["ls-tree", "-r", "-z", "--full-tree", rev, "--"])? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        out.split('\0')
+            .filter_map(|record| {
+                let (meta, path) = record.split_once('\t')?;
+                let mut meta = meta.split_whitespace();
+                let mode = meta.next()?.to_string();
+                let _kind = meta.next()?;
+                let oid = meta.next()?.to_string();
+                Some(TreeEntry {
+                    mode,
+                    oid,
+                    path: path.to_string(),
+                })
+            })
+            .collect(),
+    ))
+}
+
+/// An object's size in bytes (`git cat-file -s OID`), or `None` when git cannot read it.
+pub fn object_size(top: &Path, oid: &str) -> Result<Option<u64>> {
+    Ok(read(top, &["cat-file", "-s", oid])?.and_then(|s| s.trim().parse().ok()))
+}
+
+/// The exact bytes of the blob `oid` (`git cat-file blob OID`), or `None` when git cannot read it.
+pub fn blob_by_id(top: &Path, oid: &str) -> Result<Option<Vec<u8>>> {
+    let mut cmd = git(top);
+    cmd.args(["cat-file", "blob", oid]);
+    let out = run(cmd)?;
+    Ok(out.status.success().then_some(out.stdout))
+}
+
+/// The last commit reachable from `HEAD` that changed a path matching `pathspec` (`git log -1 --format='%H %ct'
+/// --no-show-signature HEAD -- PATHSPEC`): its id and committer time; `None` when no commit did. An error when git
+/// fails (no `HEAD` commit) or prints what is not that.
+pub fn last_change(dir: &Path, pathspec: &str) -> Result<std::result::Result<Option<Commit>, String>> {
+    let what = || format!("git log HEAD -- {pathspec} in {}", dir.display());
+    let Some(out) = read(
+        dir,
+        &[
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%H %ct",
+            "HEAD",
+            "--",
+            pathspec,
+        ],
+    )?
+    else {
+        return Ok(Err(format!("{} failed", what())));
+    };
+    let line = out.trim();
+    if line.is_empty() {
+        return Ok(Ok(None));
+    }
+    let mut parts = line.split(' ');
+    let parsed = match (
+        parts.next(),
+        parts.next().and_then(|t| t.parse().ok()),
+        parts.next(),
+    ) {
+        (Some(sha), Some(secs), None) => Some(Commit {
+            sha: sha.to_string(),
+            time: SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs),
+        }),
+        _ => None,
+    };
+    Ok(parsed
+        .ok_or_else(|| format!("{} printed {line:?}", what()))
+        .map(Some))
+}
+
+/// The shallow boundary commits of a shallow clone (`$GIT_DIR/shallow`, read as a file); none in a full clone.
+pub fn shallow_boundaries(dir: &Path) -> Result<Vec<String>> {
+    let Some(path) = read(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-path", "shallow"],
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(std::fs::read_to_string(path.trim())
+        .map(|text| text.lines().map(str::to_string).collect())
+        .unwrap_or_default())
+}
+
+/// Whether `HEAD` is unborn: it names a branch that does not exist yet (a repository with no commit). A `HEAD` that
+/// names a broken ref, or one git cannot read at all, is not (`git show-ref` exits 1 only for a missing ref).
+pub fn head_unborn(dir: &Path) -> Result<bool> {
+    let Some(branch) = read(dir, &["symbolic-ref", "-q", "HEAD"])? else {
+        return Ok(false);
+    };
+    let mut cmd = git(dir);
+    cmd.args(["show-ref", "--verify", "-q", branch.trim()]);
+    Ok(run(cmd)?.status.code() == Some(1))
 }
 
 /// The exact bytes of `path` at `rev` (`git cat-file blob REV:PATH`), or `None` when it is not there.

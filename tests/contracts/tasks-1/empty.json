@@ -1,0 +1,10 @@
+{
+  "contract": "tasks/1",
+  "producer": {
+    "tool": "notebook-kit",
+    "version": "3.3.0"
+  },
+  "skipped": [],
+  "tasks": [],
+  "tasks_path": "notebook/tasks"
+}

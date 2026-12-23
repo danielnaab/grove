@@ -76,6 +76,7 @@ cuts nothing.
 | Land plan | Land | | Open PR, Open CI | Open |
 | Land | Land | | Land and tag | Tag |
 | Add token | Token | | Look | Look |
+| Read task | Task | | | |
 
 **Layouts.** The list has 60% of the width and the detail pane 40% by default; `z` gives the list 75%, then the
 detail pane the whole main area (the list hidden: `j` and `k` still move the selection, and the status line says

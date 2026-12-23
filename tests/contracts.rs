@@ -354,3 +354,118 @@ fn grove_ask_1_schema_matches_what_grove_ask_add_reads() {
     }
     assert!(checked >= 5);
 }
+
+/// Commit `files` (path in the tree, contents) in delta, replacing what an earlier call committed there.
+fn commit_facts(world: &World, files: &[(&str, &[u8])]) {
+    let delta = world.src("delta");
+    for (path, bytes) in files {
+        let file = delta.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, bytes).unwrap();
+        world.git(&delta, &["add", path]);
+    }
+    world.git(&delta, &["commit", "-q", "--allow-empty", "-m", "facts"]);
+}
+
+fn tasks_fixture(name: &str) -> Vec<u8> {
+    std::fs::read(fixture(&format!("tasks-1/{name}"))).unwrap()
+}
+
+/// `tasks/1` (notebook-kit's): each golden fixture, committed as a `*.facts.json` document, is read as valid (exit 0);
+/// and the document is unknown (exit 3) when any field the schema requires is missing, at the top or in a task.
+#[test]
+fn tasks_1_from_the_golden_fixtures() {
+    let world = World::build();
+    for name in ["active.json", "empty.json", "skipped.json"] {
+        commit_facts(
+            &world,
+            &[("notebook/tasks/tasks.facts.json", &tasks_fixture(name))],
+        );
+        let status = run(world.grove(&["status", "delta"]));
+        assert_eq!(status.code, 0, "{name}: {}{}", status.stdout, status.stderr);
+        assert!(status.stdout.contains("tasks/1"), "{name}: {}", status.stdout);
+    }
+
+    let schema: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(fixture("tasks-1.schema.json")).unwrap()).unwrap();
+    let required = |v: &serde_json::Value| -> Vec<String> {
+        v["required"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|k| k.as_str().unwrap().to_string())
+            .collect()
+    };
+    let active: serde_json::Value = serde_json::from_slice(&tasks_fixture("active.json")).unwrap();
+    let mut variants = Vec::new();
+    for key in required(&schema) {
+        let mut doc = active.clone();
+        doc.as_object_mut().unwrap().remove(&key);
+        variants.push((format!("top-level {key}"), doc));
+    }
+    for key in required(&schema["$defs"]["task"]) {
+        let mut doc = active.clone();
+        doc["tasks"][0].as_object_mut().unwrap().remove(&key);
+        variants.push((format!("task {key}"), doc));
+    }
+    for (what, value) in [
+        ("a date that is no date", serde_json::json!("2026-02-30")),
+        ("a date that is a number", serde_json::json!(20_260_101)),
+    ] {
+        let mut doc = active.clone();
+        doc["tasks"][0]["due"] = value;
+        variants.push((what.to_string(), doc));
+    }
+    assert!(variants.len() > 20);
+    for (what, doc) in variants {
+        commit_facts(
+            &world,
+            &[(
+                "notebook/tasks/tasks.facts.json",
+                &serde_json::to_vec(&doc).unwrap(),
+            )],
+        );
+        let status = run(world.grove(&["status", "delta"]));
+        assert_eq!(
+            status.code, 3,
+            "without {what}: {}{}",
+            status.stdout, status.stderr
+        );
+    }
+}
+
+/// `tasks/1`'s `active.json` with today pinned (2027-01-05, after every date in it): each active task with a
+/// `surface_on` is a `task.review` item; the completed task and the active ones without a date are not.
+#[cfg(feature = "test-hooks")]
+#[test]
+fn tasks_1_items_from_the_golden_fixture() {
+    let world = World::build();
+    let active: serde_json::Value = serde_json::from_slice(&tasks_fixture("active.json")).unwrap();
+    let expected: Vec<String> = active["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|t| t["active"] == true && t["surface_on"].is_string())
+        .map(|t| t["path"].as_str().unwrap().to_string())
+        .collect();
+    assert_ne!(expected.len(), 0);
+    commit_facts(
+        &world,
+        &[("notebook/tasks/tasks.facts.json", &tasks_fixture("active.json"))],
+    );
+    let inbox = run(world.grove(&["inbox", "delta", "--json"]));
+    let items: Vec<String> = inbox.json()["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "task.review")
+        .map(|i| i["id"].as_str().unwrap().to_string())
+        .collect();
+    assert_eq!(items.len(), expected.len(), "{items:?}");
+    for path in &expected {
+        assert!(
+            items.iter().any(|id| id.ends_with(&format!(":{path}"))),
+            "{path}: {items:?}"
+        );
+    }
+}

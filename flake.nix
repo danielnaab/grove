@@ -90,7 +90,8 @@
               cargoDenyChecks = "bans licenses sources";
             };
 
-            # test-hooks: a pot runner's status file owned by the test's user stands in for a root-owned one.
+            # test-hooks: a pot runner's status file owned by the test's user stands in for a root-owned one, and
+            # GROVE_TEST_TODAY (YYYY-MM-DD) pins today's date for the facts world's tasks.
             grove-test = craneLib.cargoTest (
               commonArgs
               // {

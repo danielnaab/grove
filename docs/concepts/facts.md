@@ -1,6 +1,7 @@
 ---
 status: current
 sources:
+  - "Repository facts, step 1 (docs/concepts/repository-facts.md §1-§3: the facts:PATH source), Daniel 2026-12-23"
   - grove design record, "Facts" (quoted in the G0 brief, 2026-11-21)
   - "grove forge adapters note (docs/concepts/forge.md), §2 and §7, decided by Daniel 2026-12-01"
 ---
@@ -21,6 +22,7 @@ Everything grove reports is a **fact**: a value, where it came from (`source`), 
 | `pot` | runs (`pot runs --json`, contract `runs/1` or `runs/2`) |
 | `tuteur release verify` | a provider's latest release, checked: signature, release branch, mirrors (`tuteur release verify --json`, contract `release/1`, tuteur 0.3.1) |
 | `pot doctor --json` | a host's pot, in its report: version, root, on or off, backends (contract `doctor/1`, pot 0.7.0) |
+| `facts:PATH` | a repository's own documents (`*.facts.json`) at its main checkout's `HEAD`, under a contract such as notebook-kit's `tasks/1`; `facts` for the listing as a whole ([repository facts](repository-facts.md)) |
 | `forgejo`, `github` | open pull requests, review requests, CI on pull requests and default branches, and the credential's login, read by grove's own read-only adapters ([forge](forge.md)) |
 
 ## Unknown is a result

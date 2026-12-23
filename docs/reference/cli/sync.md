@@ -70,6 +70,9 @@ repository
   production  no                                                 grove.toml, now
   last sync   failed[..]
 
+facts at [..]
+  none        facts, now
+
 $ grove sync gamma
 REPO   REMOTE  RESULT               SYNC
 gamma          skipped: production  ↓1

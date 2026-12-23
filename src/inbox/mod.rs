@@ -4,7 +4,7 @@
 //! review, stops), `pins` (pins behind their provider's latest release), `hosts` (switches, stale reports) and
 //! `doctor` (rows pot doctor marks, here and in reports), `plans` (landing plans to sign or land), `release`
 //! (providers with unreleased commits), `forge` (pull requests and red CI, from the forge adapters) and `runner` (pot
-//! runners' stops, from their published status).
+//! runners' stops, from their published status) and `tasks` (tasks to review, from repository facts' `tasks/1`).
 //! Nothing is stored: an item that the producers no longer emit has ended.
 //!
 //! - `id` says what an item is about (`KIND:HOST:…`), never its state, so it is stable across refreshes.
@@ -29,6 +29,7 @@ pub mod row;
 mod runner;
 mod runs;
 pub mod saved;
+mod tasks;
 pub mod tier;
 pub mod words;
 
@@ -48,7 +49,7 @@ use crate::output;
 use crate::step::{self, Class, Step};
 
 /// Groups, in the order the inbox shows them.
-pub const GROUPS: [&str; 6] = ["release", "runs", "repos", "hosts", "forge", "asks"];
+pub const GROUPS: [&str; 7] = ["release", "runs", "repos", "tasks", "hosts", "forge", "asks"];
 
 pub use tier::{AGENTS, ELSEWHERE, HOUSEKEEPING, NEEDS_YOU, WAITING_ON};
 
@@ -128,7 +129,7 @@ pub struct Item {
     /// about one.
     pub repo: Option<String>,
     /// When the item's state began, when grove knows it: a commit's time (RFC 3339, UTC), or pot's time as pot
-    /// prints it (local, no zone).
+    /// prints it (local, no zone), or a date (`YYYY-MM-DD`: a `task.review`'s `surface_on`).
     pub at: Option<String>,
     pub facts: BTreeMap<String, Fact<Value>>,
     pub class: Class,
@@ -696,6 +697,9 @@ pub struct Sources {
     /// Asks in grove's state (`grove ask add`). Absent from an inbox saved before asks.
     #[serde(default = "ok")]
     pub asks: State,
+    /// Repository facts at each main checkout's `HEAD` (`*.facts.json`). Absent from an inbox saved before them.
+    #[serde(default = "ok")]
+    pub facts: State,
 }
 
 fn no_runners() -> State {
@@ -718,6 +722,7 @@ impl Sources {
             &self.forge,
             &self.runner,
             &self.asks,
+            &self.facts,
         ]
         .into_iter()
         .any(|s| matches!(s, State::Failed(_)))
@@ -735,6 +740,7 @@ impl Sources {
             ("forge", &self.forge),
             ("runner", &self.runner),
             ("asks", &self.asks),
+            ("facts", &self.facts),
         ]
         .into_iter()
         .filter(|(_, s)| matches!(s, State::Failed(_)))
@@ -863,6 +869,7 @@ impl Inbox {
             ("forge", &self.sources.forge),
             ("runner", &self.sources.runner),
             ("asks", &self.sources.asks),
+            ("facts", &self.sources.facts),
         ] {
             let chosen = match (what, state) {
                 ("landing" | "runner", State::Absent(_)) => true,
@@ -988,33 +995,36 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
 /// host reports, then the hosts and `pot doctor`; the forges. Their drafts are put together in one fixed order, so
 /// the result does not depend on which finishes first.
 pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mode) -> Result<Inbox> {
-    let (git_read, pins_read, pot_read, hosts_read, forge_read, runner_read) = std::thread::scope(|scope| {
-        let git = scope.spawn(|| git::items(ctx, setup));
-        let pins = scope.spawn(|| pins::items(ctx, setup));
-        let pot = scope.spawn(|| {
-            let sources = crate::sources::Sources::load();
-            let (run_drafts, pot) = runs::items(ctx, setup, &sources);
-            let (plans, landing) = plans::load(ctx, setup);
-            let plan_drafts = plans::items(ctx, &plans);
-            let settling = plans::read_entries(ctx, setup, &plans);
-            let release_drafts = release::items(ctx, setup, &sources, &plans);
-            (run_drafts, pot, plan_drafts, settling, landing, release_drafts)
+    let (git_read, pins_read, pot_read, hosts_read, forge_read, runner_read, tasks_read) =
+        std::thread::scope(|scope| {
+            let git = scope.spawn(|| git::items(ctx, setup));
+            let pins = scope.spawn(|| pins::items(ctx, setup));
+            let pot = scope.spawn(|| {
+                let sources = crate::sources::Sources::load();
+                let (run_drafts, pot) = runs::items(ctx, setup, &sources);
+                let (plans, landing) = plans::load(ctx, setup);
+                let plan_drafts = plans::items(ctx, &plans);
+                let settling = plans::read_entries(ctx, setup, &plans);
+                let release_drafts = release::items(ctx, setup, &sources, &plans);
+                (run_drafts, pot, plan_drafts, settling, landing, release_drafts)
+            });
+            let hosts = scope.spawn(|| {
+                let reports = crate::hosts::reports(ctx);
+                (hosts::items(ctx, setup, &reports), doctor::items(ctx, &reports))
+            });
+            let forge = scope.spawn(|| forge::items(ctx, setup, forge));
+            let runner = scope.spawn(|| runner::items(ctx, setup));
+            let tasks = scope.spawn(|| tasks::items(ctx, setup));
+            (
+                git.join().expect("the git reader does not panic"),
+                pins.join().expect("the pins reader does not panic"),
+                pot.join().expect("the pot reader does not panic"),
+                hosts.join().expect("the hosts reader does not panic"),
+                forge.join().expect("the forge reader does not panic"),
+                runner.join().expect("the runner reader does not panic"),
+                tasks.join().expect("the facts reader does not panic"),
+            )
         });
-        let hosts = scope.spawn(|| {
-            let reports = crate::hosts::reports(ctx);
-            (hosts::items(ctx, setup, &reports), doctor::items(ctx, &reports))
-        });
-        let forge = scope.spawn(|| forge::items(ctx, setup, forge));
-        let runner = scope.spawn(|| runner::items(ctx, setup));
-        (
-            git.join().expect("the git reader does not panic"),
-            pins.join().expect("the pins reader does not panic"),
-            pot.join().expect("the pot reader does not panic"),
-            hosts.join().expect("the hosts reader does not panic"),
-            forge.join().expect("the forge reader does not panic"),
-            runner.join().expect("the runner reader does not panic"),
-        )
-    });
     let (mut drafts, git, folds) = git_read;
     let (run_drafts, pot, mut plan_drafts, settling, landing, release_drafts) = pot_read;
     let ((host_drafts, hosts), (doctor_drafts, doctor)) = hosts_read;
@@ -1022,6 +1032,8 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     drafts.extend(run_drafts);
     let (runner_drafts, runner) = runner_read;
     drafts.extend(runner_drafts);
+    let (task_drafts, facts) = tasks_read;
+    drafts.extend(task_drafts);
     let (pin_drafts, tuteur) = pins_read?;
     drafts.extend(pin_drafts);
     drafts.extend(host_drafts);
@@ -1045,6 +1057,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
         forge,
         runner,
         asks: State::Ok,
+        facts,
     };
     // Asks last: an ask that ends when another item ends reads the others.
     let (ask_drafts, asks) = asks::items(ctx, setup, &items, &|id| source_ok(&sources, id));
@@ -1100,6 +1113,7 @@ fn source_ok(sources: &Sources, id: &str) -> bool {
         "pr" | "ci" | "credential" => &sources.forge,
         "runner" => &sources.runner,
         "ask" => &sources.asks,
+        "task" => &sources.facts,
         _ => return false,
     };
     *state == State::Ok
@@ -1183,7 +1197,17 @@ pub(crate) fn under_temporary(ctx: &Context, path: &Path) -> bool {
 /// In the inbox's order (`order`), with the runs of one thread next to each other: the thread stands where its newest
 /// item would.
 pub(crate) fn sort(items: &mut Vec<Item>) {
-    items.sort_by(|a, b| order(a).cmp(&order(b)));
+    items.sort_by(|a, b| {
+        let (ga, ta, ia) = order(a);
+        let (gb, tb, ib) = order(b);
+        // Tasks: the most overdue first (`surface_on` ascending; Daniel, 2026-12-23). Else newest first.
+        let time = if a.group == "tasks" && b.group == "tasks" {
+            ta.0.cmp(&tb.0)
+        } else {
+            ta.cmp(&tb)
+        };
+        ga.cmp(&gb).then(time).then(ia.cmp(ib))
+    });
     let mut rest: Vec<Item> = std::mem::take(items);
     while !rest.is_empty() {
         let first = rest.remove(0);
@@ -1204,7 +1228,7 @@ fn thread_key(item: &Item) -> Option<&str> {
         .find_map(|name| item.facts.get(*name)?.value.as_ref().ok()?.as_str())
 }
 
-/// Sort key: group order, then newest first (no time last), then id.
+/// Sort key: group order, then newest first (no time last; the tasks group oldest first, in `sort`), then id.
 fn order(item: &Item) -> (usize, std::cmp::Reverse<Option<&str>>, &str) {
     let group = GROUPS
         .iter()
@@ -1269,7 +1293,7 @@ fn finish(ctx: &Context, d: Draft, inside_pot: bool) -> Item {
 }
 
 /// An id's first parts: `git.dirty:HOST`, `run:HOST`, `stop:HOST`, `runner:HOST`, `pin:HOST`, `host:HOST`, `report:HOST`,
-/// `doctor:HOST`; and `plan`, `release`, `pr` and `ci`, whose ids are the same on every host.
+/// `doctor:HOST`; and `plan`, `release`, `pr`, `ci` and `task`, whose ids are the same on every host.
 fn prefix(kind: &str, host: &str) -> String {
     if kind.starts_with("plan.") {
         return "plan".into();
@@ -1282,6 +1306,9 @@ fn prefix(kind: &str, host: &str) -> String {
     }
     if kind == "forge.ci" {
         return "ci".into();
+    }
+    if kind == "task.review" {
+        return "task".into();
     }
     if kind == "forge.credential" {
         return format!("credential:{host}");
@@ -1690,6 +1717,7 @@ mod tests {
                 forge: State::Ok,
                 runner: State::Ok,
                 asks: State::Ok,
+                facts: State::Ok,
             },
             forge_at: None,
             theme: crate::theme::Theme::default(),

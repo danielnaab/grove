@@ -1,0 +1,36 @@
+{
+  "contract": "tasks/1",
+  "producer": {
+    "tool": "notebook-kit",
+    "version": "3.3.0"
+  },
+  "skipped": [
+    {
+      "path": "notebook/tasks/2026-01/broken.md",
+      "reason": "missing/invalid frontmatter or duplicate metadata keys"
+    }
+  ],
+  "tasks": [
+    {
+      "active": true,
+      "blocked_by": [],
+      "blockers_open": [],
+      "completed": null,
+      "contexts": [],
+      "created": "2026-01-07",
+      "description": "One sentence about try full-text search.",
+      "due": "2026-03-01",
+      "id": "notebook/tasks/2026-01/try-search.md",
+      "owner": "The owner",
+      "path": "notebook/tasks/2026-01/try-search.md",
+      "priority": null,
+      "project": "tools",
+      "review_on": null,
+      "status": "later",
+      "surface_on": "2026-03-01",
+      "title": "Try full-text search",
+      "updated": "2026-01-07"
+    }
+  ],
+  "tasks_path": "notebook/tasks"
+}

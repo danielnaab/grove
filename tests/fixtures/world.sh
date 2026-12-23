@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build grove's fixture world: a throwaway HOME with checkouts in every state grove reports.
 #
-#   tests/fixtures/world.sh DIR [estate | runner]   # DIR must be empty or absent
+#   tests/fixtures/world.sh DIR [estate | runner | facts]   # DIR must be empty or absent
 #
 # Layout (HOME = DIR/home), described for readers in tests/fixtures/README.md:
 #
@@ -20,13 +20,14 @@
 #
 # With `estate`, the world also has providers, consumers and host reports for `grove rollout` and `grove here`
 # (see the end of this file and tests/fixtures/README.md). With `runner`, it has pot runners' status files
-# (pot-runner-status/1) and a checkout of the repository they run (runner.md, tests/runner.rs).
+# (pot-runner-status/1) and a checkout of the repository they run (runner.md, tests/runner.rs). With `facts`, it
+# has repositories that commit `*.facts.json` documents (repository facts: facts.md, tasks.md, tests/facts.rs).
 #
 # Every commit has a fixed author, committer and date, so commit IDs are the same on every run (except the
 # estate's ~/.workstation commits, which hold a public key made on each run).
 set -euo pipefail
 
-root=${1:?usage: world.sh DIR [estate | runner]}
+root=${1:?usage: world.sh DIR [estate | runner | facts]}
 estate=${2:-}
 mkdir -p "$root"
 root=$(cd "$root" && pwd -P)
@@ -187,6 +188,104 @@ owners = ["daniel"]
 TOML
   g -C "$ws" add grove/grove.toml
   g -C "$ws" commit -q -m "grove: runners"
+  exit 0
+fi
+
+# ---- facts: repositories that commit *.facts.json documents (docs/concepts/repository-facts.md). ----
+#
+# The transcripts pin today to 2027-01-05 (GROVE_TEST_TODAY, with the test-hooks feature).
+#
+#   home/src/notebook   a clone of https://git.example.org/daniel/notebook. Its HEAD commits
+#                       notebook/tasks/tasks.facts.json (tasks/1, notebook-kit 3.3.0) and the task files it names:
+#                         orchestrator-sampling  active, review_on 2027-01-05 (today)
+#                         publish-guide          active, due 2027-01-02 (overdue 3 d), review_on 2027-01-10
+#                         write-notes            active, due 2027-01-05 (today)
+#                         try-search             active, review_on 2027-01-20 (not yet)
+#                         pick-host/README.md    completed (not active)
+#                       and build/info.facts.json (build-info/1, a contract grove does not know). Its working tree
+#                       has an uncommitted edit of the tasks document, and its worktree (branch draft) commits another
+#                       one: neither is read.
+#   home/src/worktrees/notebook/draft   notebook's worktree
+#   home/src/broken     local only: bad.facts.json (not JSON), big.facts.json (over 1 MiB) and
+#                       notebook/schema.facts.json (tasks/1 without its tasks): each unknown, partial
+#   home/src/stray      a clone of daniel/stray: stray.facts.json, a valid tasks/1 whose surfaced tasks name paths that are not
+#                       files at HEAD (../../.ssh/id_ed25519, and a file that is not there): items without a step
+#   home/src/plain      local only, no facts files
+if [ "$estate" = facts ]; then
+  # task ID PATH TITLE STATUS ACTIVE UPDATED DUE REVIEW_ON SURFACE_ON: one tasks/1 task (null dates as null).
+  task() {
+    j() { if [ "$1" = null ]; then printf null; else printf '"%s"' "$1"; fi; }
+    printf '    {"active": %s, "blocked_by": [], "blockers_open": [], "completed": %s, "contexts": [],\n' \
+      "$5" "$( [ "$4" = completed ] && j "$6" || j null)"
+    printf '     "created": "2026-12-01", "description": "One sentence about %s.", "due": %s, "id": "%s",\n' \
+      "$3" "$(j "$7")" "$1"
+    printf '     "owner": "The owner", "path": "%s", "priority": null, "project": "tools", "review_on": %s,\n' \
+      "$2" "$(j "$8")"
+    printf '     "status": "%s", "surface_on": %s, "title": "%s", "updated": "%s"}' "$4" "$(j "$9")" "$3" "$6"
+  }
+  # tasks_doc TASK...: a tasks/1 document holding the tasks given (each already rendered by task).
+  tasks_doc() {
+    printf '{\n  "contract": "tasks/1",\n  "producer": {"tool": "notebook-kit", "version": "3.3.0"},\n'
+    printf '  "skipped": [],\n  "tasks_path": "notebook/tasks",\n  "tasks": [\n'
+    local first=1 t
+    for t in "$@"; do
+      [ "$first" = 1 ] || printf ',\n'
+      first=0
+      printf '%s' "$t"
+    done
+    printf '\n  ]\n}\n'
+  }
+
+  remote notebook
+  clone notebook
+  nb="$src/notebook"
+  d="notebook/tasks/2026-12"
+  mkdir -p "$nb/$d/pick-host" "$nb/build"
+  for f in orchestrator-sampling publish-guide write-notes try-search pick-host/README; do
+    printf -- '---\ntitle: %s\n---\n\nThe task %s.\n' "$f" "$f" >"$nb/$d/$f.md"
+  done
+  tasks_doc \
+    "$(task "$d/orchestrator-sampling.md" "$d/orchestrator-sampling.md" "Sample the orchestrator" in-progress true 2026-12-20 null 2027-01-05 2027-01-05)" \
+    "$(task "$d/publish-guide.md" "$d/publish-guide.md" "Publish the setup guide" ready true 2026-12-18 2027-01-02 2027-01-10 2027-01-02)" \
+    "$(task "$d/write-notes.md" "$d/write-notes.md" "Write the release notes" ready true 2026-12-21 2027-01-05 null 2027-01-05)" \
+    "$(task "$d/try-search.md" "$d/try-search.md" "Try full-text search" later true 2026-12-10 null 2027-01-20 2027-01-20)" \
+    "$(task "$d/pick-host/README.md" "$d/pick-host/README.md" "Pick a host" completed false 2026-12-15 null 2026-12-01 null)" \
+    >"$nb/notebook/tasks/tasks.facts.json"
+  printf '{"contract": "build-info/1", "producer": {"tool": "builder", "version": "0.1.0"}, "built": "2026-12-30"}\n' \
+    >"$nb/build/info.facts.json"
+  g -C "$nb" add notebook build
+  g -C "$nb" commit -q -m "notebook: tasks and their facts"
+  g -C "$nb" push -q origin main
+  mkdir -p "$src/worktrees/notebook"
+  g -C "$nb" worktree add -q -b draft "$src/worktrees/notebook/draft"
+  tasks_doc "$(task "$d/draft.md" "$d/draft.md" "A draft task" ready true 2026-12-20 2027-01-01 null 2027-01-01)" \
+    >"$src/worktrees/notebook/draft/notebook/tasks/tasks.facts.json"
+  g -C "$src/worktrees/notebook/draft" commit -q -am "draft: another task"
+  tasks_doc "$(task "$d/uncommitted.md" "$d/uncommitted.md" "Not committed" ready true 2026-12-20 2027-01-01 null 2027-01-01)" \
+    >"$nb/notebook/tasks/tasks.facts.json"
+
+  g init -q "$src/broken"
+  mkdir -p "$src/broken/notebook"
+  printf '{"contract": "tasks/1", "tasks": [\n' >"$src/broken/bad.facts.json"
+  { printf '{"contract": "big/1", "pad": "'; head -c 1100000 /dev/zero | tr '\0' x; printf '"}\n'; } \
+    >"$src/broken/big.facts.json"
+  printf '{"contract": "tasks/1", "producer": {"tool": "notebook-kit", "version": "3.3.0"}, "tasks_path": "notebook/tasks", "skipped": []}\n' \
+    >"$src/broken/notebook/schema.facts.json"
+  g -C "$src/broken" add .
+  g -C "$src/broken" commit -q -m "broken: facts grove cannot read"
+
+  remote stray
+  clone stray
+  tasks_doc \
+    "$(task outside ../../.ssh/id_ed25519 "Read a key" ready true 2026-12-20 2027-01-04 null 2027-01-04)" \
+    "$(task gone notebook/tasks/gone.md "A task whose file is gone" ready true 2026-12-20 null 2027-01-05 2027-01-05)" \
+    >"$src/stray/stray.facts.json"
+  g -C "$src/stray" add .
+  g -C "$src/stray" commit -q -m "stray: tasks whose paths are not files here"
+  g -C "$src/stray" push -q origin main
+
+  g init -q "$src/plain"
+  commit "$src/plain" README "plain: initial"
   exit 0
 fi
 

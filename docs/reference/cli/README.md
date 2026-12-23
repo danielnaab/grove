@@ -16,6 +16,8 @@ not installed. That is why pins and runs show as `?`.
   one of the commands below)
 - [`grove ls`](ls.md): list repositories
 - [`grove status`](status.md): one repository, fact by fact
+- [`grove facts`](facts.md): the facts documents repositories commit (`*.facts.json` at `HEAD`), as committed, and
+  `grove status`'s facts section (runs in a world of its own)
 - [`grove sync`](sync.md): fetch everything, merge nothing
 - [`grove open`](open.md): the forge page
 - [`grove rollout`](rollout.md): each provider's latest release against its consumers and hosts (the
@@ -26,6 +28,8 @@ not installed. That is why pins and runs show as `?`.
 - [`grove do`](do.md): run an item's steps as you, confirmed by class (the only command that changes anything)
 - [`grove snooze`, `grove dismiss`, `grove unhide`](snooze.md): hide an item until a time or until it changes
 - [`grove log`](log.md): what `grove do` ran
+- [`grove inbox`'s tasks](tasks.md): `task.review` items from notebook-kit's `tasks/1` repository facts (runs in the
+  facts world)
 - [`grove inbox`'s runner grants](runner.md): a pot runner's stops, from the status its host publishes (runs in a
   world of its own)
 - [`grove ask`](ask.md): a step an agent files for you to run, as an inbox item (at least `push`, expires within
@@ -52,6 +56,7 @@ Daily:
 Look:
   ls       List repositories: branch, tree, ahead/behind, pins, runs
   status   Everything grove knows about one repository, with sources and ages
+  facts    The facts documents repositories commit (*.facts.json at HEAD), as committed
   forge    Open pull requests, review requests and CI from the forges in [forges], read only
   rollout  Each provider's latest release against every pin of it, in repositories and on hosts
   here     What this host owes: pull, bump, switch, with the commands

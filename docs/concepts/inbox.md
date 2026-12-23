@@ -1,6 +1,7 @@
 ---
 status: current
 sources:
+  - "Repository facts, step 1 (docs/concepts/repository-facts.md §5: task.review), Daniel 2026-12-23"
   - "potting-shed: session record 2026-11-30, grove G2 revised (Decisions 1-14 and Defaults): notebook/records/sessions/2026-11/2026-11-30-grove-dashboard.md"
   - "potting-shed: grove design 2026-11-19, §3 The surface and §4 Facts (notebook/records/sessions/2026-11/2026-11-19-grove-design/design.md)"
   - "potting-shed: release flow task and its stage 3 design §2-§6 (notebook/tasks/2026-11/release-flow.md, notebook/records/sessions/2026-11/2026-11-28-roadmap-team/design-release-flow.md)"
@@ -57,6 +58,7 @@ each step its action class, so grove never guesses a class from a command line.
 | `forge.pr` | forge facts | open PR requesting Daniel's review, his own, an agent's `agent/*` PR, or an upgrade bot's (`patterns/upgrade`, or a branch in `[inbox] upgrade_branches`; [tiers note](tiers.md) §2.4) | `grove open REPO --pr N` (read); Land, or Land and tag, when ready (§14); Merge (merge) when it is yours and merge-ready ([reserved steps](reserved-steps.md) §1) | closed or merged |
 | `forge.credential` | the forge's credential command | forge whose read credential is missing | how to make and save a read token (manual, §14) | the command prints a token |
 | `forge.ci` | forge facts | red CI on a default branch | `grove open REPO --ci` (read) | green, or a newer commit |
+| `task.review` | repository facts' `tasks/1` (notebook-kit's), at each main checkout's `HEAD` ([repository facts](repository-facts.md) §5) | active task whose `surface_on` is on or before today (the host's local date) | `git -C CHECKOUT show HEAD:PATH --` (read), only when PATH is a file at `HEAD`; otherwise none | `surface_on` moves past today, or the task is no longer active |
 | `ask` | asks in grove's state (`grove ask add`, [reserved steps](reserved-steps.md) §3) | open ask | its steps as filed, each `max(declared, push)`, `argv[0]` resolved to an absolute path | its `ends_when` holds (a logged run, another item's end, a path), it expires (within 7 days), or `grove ask rm` |
 
 Notes on the choices:
@@ -105,6 +107,7 @@ An item has two derived keys.
 | `release.unreleased` | `release:FORGE_HOST/OWNER/NAME` | `origin/main` SHA, latest tag |
 | `plan.*` | `plan:PLAN_ID` | file digest, `.sig` present, outcome digest |
 | `forge.*` | `pr:FORGE_HOST/OWNER/NAME#N`, `ci:FORGE_HOST/OWNER/NAME@BRANCH` | head SHA, CI state, `review_requested`, `draft` |
+| `task.review` | `task:REPO:PATH` (the repository's canonical identity, the task's path in the tree; the same on every host) | `surface_on`, `status`, `updated` ([repository facts](repository-facts.md) §5) |
 
 A repository's `FORGE_HOST/OWNER/NAME` is its **canonical forge identity** (forge note §5, decision 6): its primary
 remote's `owner/name` under the host of the forge's `url`, when the remote's host is that host or one of the
@@ -330,7 +333,7 @@ Every TUI function is one of these commands, and the TUI calls the same library 
 | command | does | TUI |
 |---|---|---|
 | `grove` | the TUI on a tty; otherwise exactly `grove inbox` | - |
-| `grove inbox [ADDRESS] [--all] [--json]` | items, newest first, grouped (release, runs, repos, hosts, forge) | the inbox pane |
+| `grove inbox [ADDRESS] [--all] [--json]` | items, newest first, grouped (release, runs, repos, tasks, hosts, forge) | the inbox pane |
 | `grove show ITEM [--json]` | one item: facts with sources and ages, steps, class, where, `signs` | the detail pane |
 | `grove do ITEM… [--rev] [--show] [--execute]` | §4 | Enter, and `y` in the confirm dialog |
 | `grove snooze ITEM [DUR]`, `grove dismiss ITEM`, `grove unhide ITEM` | §5 | `s`, `d`, `u` |
@@ -388,8 +391,9 @@ One package, a library and the binary (a workspace adds Cargo ceremony for no ga
 src/lib.rs           pub mod inbox, act, hide, log, releases; the 0.3 modules move under it unchanged
 src/main.rs          clap; `grove` with no command and a tty -> tui::run, else commands::inbox
 src/inbox/mod.rs     Item, Id, Rev, Class, Step; collect(ctx, setup) -> Inbox (items, sources, hidden)
-src/inbox/{git,runs,pins,hosts,doctor,release,plans,forge}.rs   one producer per source: facts -> items
+src/inbox/{git,runs,pins,hosts,doctor,release,plans,forge,tasks}.rs   one producer per source: facts -> items
 src/sources/landing.rs   landing-plan/1 files, .sig, .outcome.json; the lander's --dry-run --json
+src/sources/facts.rs     repository facts (*.facts.json at HEAD) behind FactStore; facts/tasks.rs reads tasks/1
 src/act.rs           resolve, rederive, may_run(item, host) -> Result<Plan, WhyNot>, confirm policy, run(plan, Confirm)
 src/hide.rs          hidden.json: snooze, dismiss, unhide, prune
 src/log.rs           actions.jsonl: append, read, pair
@@ -453,7 +457,7 @@ stops in agents' scratch clones under `/tmp`, and a release item naming a releas
 decided (2026-12-01) that the inbox gets two tiers; v0.12 made them four (2026-12-12).
 
 - **`needs_you`**: plans (`plan.*`), `run.stopped` and `run.review`, `runner.stopped`, `host.*` and `pot.doctor` of
-  this host, `forge.credential`, asks, and a `forge.pr` whose next step is Daniel's (his review, his own, a release
+  this host, `forge.credential`, asks, `task.review`, and a `forge.pr` whose next step is Daniel's (his review, his own, a release
   branch to land through its plan, his merge, or no merge facts). Listed in full.
 - **`agents`**: `release.unreleased`, `forge.ci`, and an agent's `forge.pr` whose next step is the agent's (a
   draft, CI pending or red, a conflict, a release branch to rebase, or a merge an agent may do), and an upgrade
@@ -668,7 +672,8 @@ gh-dash, lazygit and k9s, he decided:
   repository is cut at 16 characters and the reference at 10, with `…`. The CI mark of §15 moves into its column.
 - **Short verbs** (`inbox::words::WORDS`): one word of at most six characters, `Push`, `Sync` (Fast-forward),
   `Look` (See changes), `Clean`, `Review`, `Grant`, `Bump` (Upgrade pin), `Switch`, `Report`, `Fix`, `Prep`,
-  `Sign`, `Land` (Land plan, Land), `Tag` (Land and tag), `Open` (Open PR, Open CI), `Token` (Add token). The full
+  `Sign`, `Land` (Land plan, Land), `Tag` (Land and tag), `Open` (Open PR, Open CI), `Token` (Add token), `Task`
+  (Read task). The full
   verb stays in the detail pane, the status line, the menu, `grove show` and `grove inbox`.
 - **Whose**, one character: `●` yours, `◆` an agent's, `!` asks your review, from the `pull` fact; its words leave
   the title. Only pull requests have one.

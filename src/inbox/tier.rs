@@ -10,7 +10,7 @@
 //! 4. `release.unreleased`: `agents` (§2.1).
 //! 5. `forge.ci`: `agents` (§2.2).
 //! 6. `forge.pr`: whose next step it is (§2.3, `pull`; an upgrade bot's is `agents`, §2.4).
-//! 7. Every other kind: `needs_you`.
+//! 7. Every other kind (`task.review` among them): `needs_you`.
 
 use std::collections::BTreeMap;
 
@@ -172,6 +172,7 @@ mod tests {
             "host.step",
             "pot.doctor",
             "ask",
+            "task.review",
         ] {
             assert_eq!(of(kind, "Do", &none, "here", "here"), NEEDS_YOU, "{kind}");
         }

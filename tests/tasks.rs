@@ -769,3 +769,25 @@ fn a_treeless_clones_history_is_unreadable() {
         }
     }
 }
+
+/// Documents not JSON for one kind of error, at different lines and columns, are one entry.
+#[test]
+fn unread_documents_group_by_the_errors_kind() {
+    let world = World::facts();
+    let plain = world.src("plain");
+    for (n, text) in ["{", " {", "\n\n{"].iter().enumerate() {
+        std::fs::write(plain.join(format!("bad-{n}.facts.json")), text).unwrap();
+    }
+    world.git(&plain, &["add", "-A"]);
+    world.git(&plain, &["commit", "-q", "-m", "three bad documents"]);
+    let reason = facts_reason(&world);
+    assert!(
+        reason.contains("plain: 3 documents not read (not JSON: EOF while parsing an object)"),
+        "{reason}"
+    );
+    // A single one still says where.
+    assert!(
+        reason.contains("broken: bad.facts.json: not JSON: ") && reason.contains(" at line "),
+        "{reason}"
+    );
+}

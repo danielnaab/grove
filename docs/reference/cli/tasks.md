@@ -37,7 +37,8 @@ files; the inbox reads only the deciding clone. A clone whose `HEAD` cannot be r
 HEAD unreadable`), and so does a comparison of times that one clone cannot make: a shallow clone whose last change to
 facts is its boundary commit (`NAME: shallow, cannot tell whether it is newer than OTHER`), or a clone whose history
 cannot be read without fetching, as a treeless one (`NAME: history unreadable, …`). Several documents of a repository
-not read for one reason are one entry: `NAME: N documents not read (REASON)`.
+not read for one kind of reason are one entry: `NAME: N documents not read (REASON)`, without serde_json's line and
+column.
 
 Documents are read at the main checkout's `HEAD`, never from the working tree or a worktree, and production
 repositories are read too: reading a blob changes nothing. **A fact never becomes a command:** the step is grove's

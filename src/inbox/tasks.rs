@@ -12,8 +12,8 @@
 //! is unknown (not JSON, no contract, not `tasks/1`'s shape, over 1 MiB, past the repository's 64 documents
 //! or 8 MiB): the same rule as `grove status` and `grove facts`; when a clone of a repository another checkout
 //! shares has a `HEAD` that cannot be read; and when choosing between clones came down to a time one of them cannot
-//! tell (shallow, or a history that cannot be read without fetching). A document of a contract grove does not know gives no items and is no
-//! failure.
+//! tell (shallow, or a history that cannot be read without fetching). A document of a contract grove does not know
+//! gives no items and is no failure.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -102,22 +102,37 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
 }
 
 /// A repository's documents not read, for the source's reason: `NAME: PATH: REASON` for one, `NAME: N documents not
-/// read (REASON)` for several with one reason; in the order each reason first came.
+/// read (KIND)` for several of one kind; in the order each kind first came. The kind is the reason without
+/// `serde_json`'s trailing ` at line L column C`, so documents not JSON for one error at different places are one
+/// entry.
 fn unread_reasons(name: &str, unread: &[(String, String)]) -> Vec<String> {
-    let mut reasons: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut kinds: Vec<(&str, Vec<(&str, &str)>)> = Vec::new();
     for (reason, path) in unread {
-        match reasons.iter_mut().find(|(r, _)| r == reason) {
-            Some((_, paths)) => paths.push(path),
-            None => reasons.push((reason, vec![path])),
+        let kind = kind(reason);
+        match kinds.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, docs)) => docs.push((reason, path)),
+            None => kinds.push((kind, vec![(reason, path)])),
         }
     }
-    reasons
+    kinds
         .into_iter()
-        .map(|(reason, paths)| match paths.as_slice() {
-            [one] => format!("{name}: {one}: {reason}"),
-            _ => format!("{name}: {} documents not read ({reason})", paths.len()),
+        .map(|(kind, docs)| match docs.as_slice() {
+            [(reason, path)] => format!("{name}: {path}: {reason}"),
+            _ => format!("{name}: {} documents not read ({kind})", docs.len()),
         })
         .collect()
+}
+
+/// `reason` without a trailing ` at line L column C` (`serde_json`'s position of an error), when it has one.
+fn kind(reason: &str) -> &str {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    reason
+        .rsplit_once(" at line ")
+        .filter(|(_, at)| {
+            at.split_once(" column ")
+                .is_some_and(|(line, column)| digits(line) && digits(column))
+        })
+        .map_or(reason, |(kind, _)| kind)
 }
 
 /// The checkouts whose tasks count, and the source's reasons for how they were chosen: a shared checkout whose `HEAD`

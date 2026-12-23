@@ -29,8 +29,8 @@ pub const OVER_CAP: &str = "over 1 MiB";
 
 /// Where facts about a commit are kept. A reader asks for (repository, commit, contract).
 pub trait FactStore: Sync {
-    /// The documents about `commit` of the repository whose main checkout is `repo`, only those under `contract`
-    /// when one is given, in path order. `Err`: the store could not be read at all.
+    /// The documents about `commit` of the repository whose main checkout is `repo`, in path order: only those under
+    /// `contract` when one is given (and those whose contract could not be read, which are unknown). `Err`: the store could not be read at all.
     fn documents(&self, repo: &Path, commit: &str, contract: Option<&str>) -> Result<Vec<Document>, String>;
 }
 
@@ -46,7 +46,9 @@ impl FactStore for TreeStore {
         let mut documents = Vec::new();
         for entry in entries.iter().filter(|e| is_facts_file(&e.path)) {
             let doc = read_entry(repo, commit, entry);
-            if contract.is_none_or(|c| doc.contract.as_deref() == Some(c)) {
+            // A document that could not be read far enough to tell its contract may be the one asked for: it is
+            // kept, unknown, so a filtered read is partial too.
+            if contract.is_none_or(|c| doc.contract.as_deref().is_none_or(|d| d == c)) {
                 documents.push(doc);
             }
         }
@@ -244,6 +246,25 @@ pub fn at_head(store: &dyn FactStore, repo: &Path, contract: Option<&str>) -> Re
     })
 }
 
+/// The facts of each repository (by main checkout) at its `HEAD`, read 8 at a time, in order.
+pub fn at_heads(store: &dyn FactStore, repos: &[&Path], contract: Option<&str>) -> Vec<Result<RepoFacts, String>> {
+    crate::parallel::map(repos, |repo| at_head(store, repo, contract))
+}
+
+/// Text from a document (or a path in a tree) for a person: each character that would hide, reorder or blank out
+/// what they read (`asks::hides_text`: control, bidi and invisible characters) as `\u{XXXX}`.
+pub fn shown(text: &str) -> String {
+    text.chars().fold(String::with_capacity(text.len()), |mut out, c| {
+        if crate::asks::hides_text(c) {
+            use std::fmt::Write;
+            let _ = write!(out, "\\u{{{:x}}}", u32::from(c));
+        } else {
+            out.push(c);
+        }
+        out
+    })
+}
+
 /// Whether `path`, taken from a document, is a regular file in `commit`'s tree of the repository at `repo`: the
 /// only way a document's path is ever used (§4). A path that is absolute, has `.` or `..` parts, or names anything
 /// but a regular file is not.
@@ -308,6 +329,12 @@ mod tests {
         let bad = doc(br#"{"contract": "tasks/1"}"#);
         assert_eq!(bad.contract.as_deref(), Some("tasks/1"));
         assert!(bad.value.unwrap_err().starts_with("not tasks/1: "));
+    }
+
+    #[test]
+    fn shows_hidden_characters() {
+        assert_eq!(shown("plain/path.md"), "plain/path.md");
+        assert_eq!(shown("a\u{1b}[31m\u{202e}b"), "a\\u{1b}[31m\\u{202e}b");
     }
 
     #[test]

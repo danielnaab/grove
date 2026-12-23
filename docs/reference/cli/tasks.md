@@ -141,6 +141,7 @@ $ grove show task:git.example.org/daniel/notebook:notebook/tasks/2026-12/orchest
         "cwd": "[HOME]/src/notebook",
         "class": "read"
       }
+    ],
 ...
 }
 

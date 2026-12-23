@@ -465,12 +465,17 @@ fn facts_reason(world: &World) -> String {
 
 /// A clone of notebook at `~/src/notebook2`, with the forge identity of the first.
 fn second_clone(world: &World) -> std::path::PathBuf {
+    clone_named(world, "notebook2")
+}
+
+/// A clone of notebook at `~/src/NAME`, with the forge identity of the first.
+fn clone_named(world: &World, name: &str) -> std::path::PathBuf {
     let remote = world.root.join("remotes/notebook.git");
     world.git(
         &world.home.join("src"),
-        &["clone", "-q", &remote.display().to_string(), "notebook2"],
+        &["clone", "-q", &remote.display().to_string(), name],
     );
-    let second = world.src("notebook2");
+    let second = world.src(name);
     world.git(
         &second,
         &[
@@ -537,4 +542,80 @@ fn unread_documents_are_counted_per_reason() {
     assert!(!reason.contains("bad-0.facts.json"), "{reason}");
     // A single one still names its path.
     assert!(reason.contains("broken: bad.facts.json: not JSON: "), "{reason}");
+}
+
+/// What does not count as a change of facts: a file named only `.facts.json` (no document), and anything grove's
+/// pathspec would miss under `GIT_LITERAL_PATHSPECS` from the person's environment.
+#[test]
+fn only_document_changes_decide_between_clones() {
+    for case in ["dotfile", "literal pathspecs"] {
+        let world = World::facts();
+        // First in path order, so that only a time can make the other decide.
+        let second = clone_named(&world, "a-notebook");
+        re_date_publish_guide(&world, &world.src("notebook"));
+        if case == "dotfile" {
+            std::fs::write(second.join(".facts.json"), "{}\n").unwrap();
+            world.git(&second, &["add", ".facts.json"]);
+            world.git_at(
+                &second,
+                "2030-01-01T00:00:00Z",
+                &["commit", "-q", "-m", "not a document"],
+            );
+        }
+        let mut cmd = world.grove(&["inbox", "--json"]);
+        cmd.env("GROVE_TEST_TODAY", common::TODAY);
+        if case == "literal pathspecs" {
+            // Nothing would match: every clone would be "no change", and the first in path order would decide.
+            cmd.env("GIT_LITERAL_PATHSPECS", "1");
+        }
+        let items = run(cmd).json()["items"].clone();
+        let paths: Vec<String> = items
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|i| i["kind"] == "task.review" && i["repo"] == "git.example.org/daniel/notebook")
+            .map(|i| i["next"][0]["argv"][2].as_str().unwrap_or_default().to_string())
+            .collect();
+        assert_eq!(paths.len(), 2, "{case}: {paths:?}");
+        for path in &paths {
+            assert_eq!(path, &world.src("notebook").display().to_string(), "{case}");
+        }
+    }
+}
+
+/// A shallow clone's boundary commit says nothing of when its facts changed (git treats it as adding every file):
+/// it does not decide over a full clone that re-dated a task.
+#[test]
+fn a_shallow_boundary_does_not_decide() {
+    let world = World::facts();
+    let remote = world.root.join("remotes/notebook.git");
+    let url = format!("file://{}", remote.display());
+    world.git(&world.root, &["clone", "-q", &url, "elsewhere"]);
+    let elsewhere = world.root.join("elsewhere");
+    std::fs::write(elsewhere.join("OTHER"), "other\n").unwrap();
+    world.git(&elsewhere, &["add", "OTHER"]);
+    world.git_at(
+        &elsewhere,
+        "2030-01-01T00:00:00Z",
+        &["commit", "-q", "-m", "not about tasks"],
+    );
+    world.git(&elsewhere, &["push", "-q", "origin", "HEAD:main"]);
+    world.git(
+        &world.home.join("src"),
+        &["clone", "-q", "--depth", "1", &url, "notebook2"],
+    );
+    let second = world.src("notebook2");
+    world.git(
+        &second,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://git.example.org/daniel/notebook.git",
+        ],
+    );
+    re_date_publish_guide(&world, &world.src("notebook"));
+    let items = notebook_tasks(&world);
+    let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"]);
 }

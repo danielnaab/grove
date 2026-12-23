@@ -117,7 +117,8 @@ fn unread_reasons(name: &str, unread: &[(String, String)]) -> Vec<String> {
 /// last decides for all its tasks: the committer time of the last commit reachable from its `HEAD` that touched a
 /// `*.facts.json` path. So a stale clone (behind, or never fetched) cannot bring back a task the other re-dated, even
 /// with newer commits of other files. With the same time, the first in path order; a clone whose documents no commit
-/// touched (or whose `HEAD` is unborn) is older than any that has some. A clone whose `HEAD` cannot be read is left
+/// touched (or whose `HEAD` is unborn, or whose last such commit is its shallow boundary) is older than any that has
+/// some. A clone whose `HEAD` cannot be read is left
 /// out, and named, so the source is partial rather than quietly decided by the other.
 fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, Vec<String>) {
     let identities: Vec<String> = repos.iter().map(|r| repo_identity(ctx, r)).collect();
@@ -155,8 +156,16 @@ fn facts_changed(repo: &Repo) -> Result<Option<std::time::SystemTime>, ()> {
         }
         Err(_) => return Err(()),
     }
-    match crate::git::last_change(&repo.path, ":(glob)**/*.facts.json") {
-        Ok(Ok(time)) => Ok(time),
+    // `?*`: a file named only `.facts.json` is no document (`facts::is_facts_file`).
+    match crate::git::last_change(&repo.path, ":(glob)**/?*.facts.json") {
+        // A shallow clone's boundary commit seems to add every file: it says nothing of when the facts changed, so
+        // the clone counts as one whose facts no commit touched.
+        Ok(Ok(Some(commit))) => match crate::git::shallow_boundaries(&repo.path) {
+            Ok(boundaries) if boundaries.contains(&commit.sha) => Ok(None),
+            Ok(_) => Ok(Some(commit.time)),
+            Err(_) => Err(()),
+        },
+        Ok(Ok(None)) => Ok(None),
         _ => Err(()),
     }
 }

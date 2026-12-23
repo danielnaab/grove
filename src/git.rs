@@ -33,6 +33,11 @@ fn git(dir: &Path) -> Command {
         // repository (and reaches the network). `grove sync`'s `fetch` gets it too: the fetch itself is unaffected
         // (it brings what the remote sends, by the clone's own filter), and nothing else is fetched behind it.
         .env("GIT_NO_LAZY_FETCH", "1")
+        // grove's pathspecs mean what they say, whatever the person's environment asks of git's.
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
+        .env_remove("GIT_ICASE_PATHSPECS")
         .env("GIT_PAGER", "cat")
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null());
@@ -52,6 +57,11 @@ fn git_at(git_dir: &Path) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         // No lazy fetch, as in `git` above.
         .env("GIT_NO_LAZY_FETCH", "1")
+        // grove's pathspecs mean what they say, whatever the person's environment asks of git's.
+        .env_remove("GIT_LITERAL_PATHSPECS")
+        .env_remove("GIT_GLOB_PATHSPECS")
+        .env_remove("GIT_NOGLOB_PATHSPECS")
+        .env_remove("GIT_ICASE_PATHSPECS")
         .env("GIT_PAGER", "cat")
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null());
@@ -633,18 +643,59 @@ pub fn blob_by_id(top: &Path, oid: &str) -> Result<Option<Vec<u8>>> {
     Ok(out.status.success().then_some(out.stdout))
 }
 
-/// The committer time of the last commit reachable from `HEAD` that changed a path matching `pathspec` (`git log -1
-/// --format=%ct HEAD -- PATHSPEC`); `None` when no commit did. An error when git fails (no `HEAD` commit).
-pub fn last_change(dir: &Path, pathspec: &str) -> Result<std::result::Result<Option<SystemTime>, String>> {
-    let Some(out) = read(dir, &["log", "-1", "--format=%ct", "HEAD", "--", pathspec])? else {
-        return Ok(Err(format!(
-            "git log HEAD -- {pathspec} failed in {}",
-            dir.display()
-        )));
+/// The last commit reachable from `HEAD` that changed a path matching `pathspec` (`git log -1 --format='%H %ct'
+/// --no-show-signature HEAD -- PATHSPEC`): its id and committer time; `None` when no commit did. An error when git
+/// fails (no `HEAD` commit) or prints what is not that.
+pub fn last_change(dir: &Path, pathspec: &str) -> Result<std::result::Result<Option<Commit>, String>> {
+    let what = || format!("git log HEAD -- {pathspec} in {}", dir.display());
+    let Some(out) = read(
+        dir,
+        &[
+            "log",
+            "-1",
+            "--no-show-signature",
+            "--format=%H %ct",
+            "HEAD",
+            "--",
+            pathspec,
+        ],
+    )?
+    else {
+        return Ok(Err(format!("{} failed", what())));
     };
-    Ok(Ok(out.trim().parse().ok().map(|secs| {
-        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs)
-    })))
+    let line = out.trim();
+    if line.is_empty() {
+        return Ok(Ok(None));
+    }
+    let mut parts = line.split(' ');
+    let parsed = match (
+        parts.next(),
+        parts.next().and_then(|t| t.parse().ok()),
+        parts.next(),
+    ) {
+        (Some(sha), Some(secs), None) => Some(Commit {
+            sha: sha.to_string(),
+            time: SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs),
+        }),
+        _ => None,
+    };
+    Ok(parsed
+        .ok_or_else(|| format!("{} printed {line:?}", what()))
+        .map(Some))
+}
+
+/// The shallow boundary commits of a shallow clone (`$GIT_DIR/shallow`, read as a file); none in a full clone.
+pub fn shallow_boundaries(dir: &Path) -> Result<Vec<String>> {
+    let Some(path) = read(
+        dir,
+        &["rev-parse", "--path-format=absolute", "--git-path", "shallow"],
+    )?
+    else {
+        return Ok(Vec::new());
+    };
+    Ok(std::fs::read_to_string(path.trim())
+        .map(|text| text.lines().map(str::to_string).collect())
+        .unwrap_or_default())
 }
 
 /// Whether `HEAD` is unborn: it names a branch that does not exist yet (a repository with no commit). A `HEAD` that

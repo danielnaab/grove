@@ -43,7 +43,9 @@ impl Task {
                 return dir;
             }
         }
-        file.strip_suffix(".md").unwrap_or(file)
+        let slug = file.strip_suffix(".md").unwrap_or(file);
+        // A path that ends in `/` has no file name: the whole path names it.
+        if slug.is_empty() { &self.path } else { slug }
     }
 }
 

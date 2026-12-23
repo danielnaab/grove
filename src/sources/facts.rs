@@ -162,6 +162,7 @@ pub fn is_contract_name(text: &str) -> bool {
             .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'))
         && !major.is_empty()
         && major.bytes().all(|b| b.is_ascii_digit())
+        && (major == "0" || !major.starts_with('0'))
 }
 
 /// One document, read at `commit`.
@@ -373,7 +374,15 @@ mod tests {
         assert!(!is_facts_file("a.facts.json.bak"));
         assert!(is_contract_name("tasks/1"));
         assert!(is_contract_name("build-info/12"));
-        for bad in ["tasks", "tasks/", "/1", "Tasks/1", "tasks/v1", "tasks/1/2"] {
+        for bad in [
+            "tasks",
+            "tasks/",
+            "/1",
+            "Tasks/1",
+            "tasks/v1",
+            "tasks/1/2",
+            "tasks/01",
+        ] {
             assert!(!is_contract_name(bad), "{bad}");
         }
     }

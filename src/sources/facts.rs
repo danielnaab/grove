@@ -409,7 +409,10 @@ mod tests {
         assert_eq!(text, r#"{"t":"a \"q\" \\ \u001b \u202e \udb40\udc41"}"#);
         assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap(), value);
         let pretty = serde_json::to_string_pretty(&value).unwrap();
-        assert_eq!(serde_json::from_str::<serde_json::Value>(&shown_json(&pretty)).unwrap(), value);
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&shown_json(&pretty)).unwrap(),
+            value
+        );
     }
 
     #[test]

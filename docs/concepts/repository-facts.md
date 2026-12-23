@@ -1,7 +1,7 @@
 ---
 status: draft
 sources:
-  - "Daniel's decisions, 2026-12-23 (potting-shed: task grove-repo-exports, notebook/tasks/2026-12/grove-repo-exports.md; the cross-tool design, notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md): the name, discovery by file name, unknown contracts shown without items, step 1 from the tree"
+  - "Daniel's decisions, 2026-12-23, including §7 (potting-shed: task grove-repo-exports, notebook/tasks/2026-12/grove-repo-exports.md; the cross-tool design, notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md): the name, discovery by file name, unknown contracts shown without items, step 1 from the tree"
   - "grove at 4d3ca14: AGENTS.md (hard rules), docs/concepts/facts.md, docs/concepts/inbox.md §1-3, docs/concepts/tiers.md §1"
   - "notebook-kit v3.2.3: docs/tasks.md (metadata, when to surface tasks), tools/check-tasks.py"
   - "graft at 0ab8f24: docs/specifications/graft/state-queries.md; notes/2026-03-06-grove-ui-review.md ('not cached')"
@@ -51,7 +51,7 @@ read-only, and needs no `grove.toml` line: a pattern reaches every repository th
 - `producer` is informational. It is shown, never trusted.
 - The document never names its commit: its subject is the commit that holds it.
 
-## 3. Facts and `grove status`
+## 3. Facts, `grove status` and `grove facts`
 
 Each document is a fact of its repository, with `source` `facts:PATH` (the path in the tree) and `observed_at` now,
 plus the commit it was read at. `grove status REPO` gets a section **facts** listing each document: path, contract,
@@ -86,9 +86,8 @@ run anything.
   when the date is past.
 - **Tier:** `needs_you`. A review date is a request to Daniel; a due date is not permission to execute
   (notebook-kit's tasks doc), so the item never runs the task's work.
-- **next:** there is no `grove open --path` today. Step 1 takes the smallest honest step: a `read` step that prints the
-  task (`git -C CHECKOUT show HEAD:PATH`), and the absolute path in the detail pane. A proper "open in editor" verb
-  is a separate decision.
+- **next:** a `read` step that prints the task (`git -C CHECKOUT show HEAD:PATH`), with the absolute path in the
+  detail pane (§7, decision 1).
 - **Hiding:** snooze and dismiss as for any item; a re-dated task has a new `rev` and comes back.
 
 Not in step 1: `task.unblocked` (no task uses `blocked_by` yet), the runs/2 `thread` join (inbox §17), a PR's
@@ -104,7 +103,8 @@ Not in step 1: `task.unblocked` (no task uses `blocked_by` yet), the runs/2 `thr
   `notebook/tasks/tasks.facts.json`, transcripts for `grove status`, `grove facts` and `grove inbox` with a fixed
   clock (the ask fixture lesson: grove #69), and the partial cases above.
 
-## 7. Open for Daniel
+## 7. Decisions (Daniel, 2026-12-23)
 
-1. **`next` of `task.review`:** print the task (`read`, recommended for step 1), or add an open-in-editor verb now.
-2. **`grove facts` in step 1** (recommended: it is small, and it is what agents would use), or later.
+1. **`task.review`'s next** prints the task: `git -C CHECKOUT show HEAD:PATH`, class `read`. An open-in-editor verb is
+   a separate decision, later.
+2. **`grove facts` is in step 1.**

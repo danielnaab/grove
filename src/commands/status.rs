@@ -184,7 +184,7 @@ fn render_facts(ctx: &Context, facts: &std::result::Result<RepoFacts, String>) -
         let contract = doc.contract.as_deref().map_or_else(|| "?".into(), facts::shown);
         let summary = match &doc.value {
             Ok(_) => doc.summary(today).unwrap_or_default(),
-            Err(_) => "?".into(),
+            Err(_) => String::new(),
         };
         let fact = Fact {
             value: doc.value.as_ref().map(|_| ()).map_err(|e| facts::shown(e)),

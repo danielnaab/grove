@@ -53,10 +53,17 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
                 continue;
             }
             // The tree is listed once per document, and only when a task surfaces.
-            let files = facts::Files::at(&repo.path, &doc.commit);
+            let files = match facts::Files::at(&repo.path, &doc.commit) {
+                Ok(files) => files,
+                Err(why) => {
+                    // The tasks still show, without steps; the source says why.
+                    failed.push(format!("{}: {}: {}", repo.name, shown(&doc.path), shown(&why)));
+                    facts::Files::default()
+                }
+            };
             for task in surfaced {
                 // One item per task path: the first document (in path order) and the first task win.
-                if seen.insert(task.path.clone()) {
+                if seen.insert(shown(&task.path)) {
                     drafts.push(draft(ctx, repo, doc, task, &files, today));
                 }
             }
@@ -135,7 +142,8 @@ fn draft(
         host: None,
         kind: KIND,
         group: "tasks",
-        id: format!("{}:{}", repo_identity(ctx, repo), task.path),
+        // Escaped like every other text from the document: an id is shown (`grove show`, a short that two share).
+        id: format!("{}:{}", repo_identity(ctx, repo), shown(&task.path)),
         title: format!(
             "{}: review {} ({})",
             repo.name,

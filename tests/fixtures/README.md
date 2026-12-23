@@ -86,7 +86,8 @@ the transcripts do not age.
    `facts.md` and `tasks.md` (`world.sh DIR facts`; these two, and `runner.md`, only with the `test-hooks` feature).
 2. Run grove with this environment: `HOME=<world>/home`, `GROVE_HOST=testhost`, `PATH` holding only a
    symlink to `git` (so `tuteur`, `graft`, `pot` and `xdg-open` are absent), `BROWSER=`, `NO_COLOR=1`, `TZ=UTC`,
-   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=<world>/home/.gitconfig` (absent outside the estate), `GIT_CONFIG_COUNT=0` and an empty `GIT_CONFIG_PARAMETERS`, and `XDG_STATE_HOME` inside the world. trycmd
+   `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=<world>/home/.gitconfig` (absent outside the estate), `GIT_CONFIG_COUNT=0` and an empty `GIT_CONFIG_PARAMETERS`, `XDG_STATE_HOME` inside the world, and for the `test-hooks` feature
+   `GROVE_TEST_RUNNER_OWNER` (the test's uid) and `GROVE_TEST_TODAY=2027-01-05`. trycmd
    inherits the test's environment otherwise, so every variable that could reach outside the world is set.
 3. Register the `[HOME]` substitution and run `trycmd` over `docs/reference/cli/*.md`. Each `NAME.in/`
    directory next to a transcript (for example `config-check.in/`) is copied into a sandbox and becomes the

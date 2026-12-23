@@ -11,11 +11,7 @@ pub const CONTRACT: &str = "tasks/1";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Tasks {
-    /// The notebook's tasks folder, in the tree.
-    pub tasks_path: String,
     pub tasks: Vec<Task>,
-    /// Files the kit could not read as tasks.
-    pub skipped: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,11 +91,7 @@ pub fn parse(value: &Value) -> Result<Tasks, String> {
         .enumerate()
         .map(|(i, t)| task(t).map_err(|e| format!("tasks[{i}].{e}")))
         .collect::<Result<Vec<_>, _>>()?;
-    Ok(Tasks {
-        tasks_path: tasks_path.to_string(),
-        tasks,
-        skipped: skipped.len(),
-    })
+    Ok(Tasks { tasks })
 }
 
 fn task(value: &Value) -> Result<Task, String> {

@@ -23,7 +23,7 @@ pub const SOURCE: &str = "facts";
 
 pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Result<Exit> {
     if let Some(c) = contract {
-        if !crate::sources::facts::is_contract_name(c) {
+        if !facts::is_contract_name(c) {
             return Err(Error::new(format!(
                 "--contract takes NAME/MAJOR, such as tasks/1, not {}",
                 facts::shown(c)
@@ -85,10 +85,12 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
                     match &doc.value {
                         Ok(value) => {
                             let text = serde_json::to_string_pretty(value).expect("a JSON value serializes");
-                            // Pretty JSON escapes newlines inside strings, so each line is one line of it.
+                            // Pretty JSON escapes control characters inside strings, so each line is one line
+                            // of it; the characters it leaves raw that would hide or reorder text are escaped
+                            // as JSON escapes, so the document stays valid JSON.
                             for line in text.lines() {
                                 out.push_str("  ");
-                                out.push_str(&facts::shown(line));
+                                out.push_str(&facts::shown_json(line));
                                 out.push('\n');
                             }
                         }
@@ -123,11 +125,18 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
 fn header(name: &str, doc: &Document) -> String {
     let contract = doc.contract.as_deref().map_or_else(|| "?".into(), facts::shown);
     let producer = producer_display(doc);
-    format!(
-        "{name}  {}  {contract}  {producer}  at {}",
+    let parts = [
+        name.to_string(),
         facts::shown(&doc.path),
-        short(&doc.commit)
-    )
+        contract,
+        producer,
+        format!("at {}", short(&doc.commit)),
+    ];
+    parts
+        .into_iter()
+        .filter(|p| !p.is_empty())
+        .collect::<Vec<_>>()
+        .join("  ")
 }
 
 /// `2 documents in 1 of 9 repos, 1 unknown`, `1 document in 1 repo`, `no tasks/1 documents in 9 repos`.
@@ -167,7 +176,7 @@ fn summary_line(
 pub(crate) fn producer_display(doc: &Document) -> String {
     match &doc.producer {
         Some(p) => facts::shown(&p.display()),
-        None if doc.value.is_err() => "?".into(),
+        None if doc.value.is_err() => String::new(),
         None => "no producer".into(),
     }
 }

@@ -290,35 +290,56 @@ pub fn shown(text: &str) -> String {
         })
 }
 
+/// JSON text (serde's, which escapes control characters and backslashes) for a person: each character it leaves raw
+/// that would hide or reorder what they read (`asks::hides_text`: bidi and invisible characters) as a JSON escape
+/// (`\u202e`, a surrogate pair above U+FFFF), so the text stays valid JSON with the same value.
+pub fn shown_json(text: &str) -> String {
+    text.chars()
+        .fold(String::with_capacity(text.len()), |mut out, c| {
+            if crate::asks::hides_text(c) {
+                use std::fmt::Write;
+                let mut units = [0u16; 2];
+                for unit in c.encode_utf16(&mut units) {
+                    let _ = write!(out, "\\u{unit:04x}");
+                }
+            } else {
+                out.push(c);
+            }
+            out
+        })
+}
+
 /// The regular files in a commit's tree, listed once (`git ls-tree -r`), to check a document's paths against.
 #[derive(Debug, Clone, Default)]
 pub struct Files(std::collections::HashSet<String>);
 
 impl Files {
-    /// The regular files at `commit` of the repository at `repo`; none when git cannot list them.
-    pub fn at(repo: &Path, commit: &str) -> Files {
+    /// The regular files at `commit` of the repository at `repo`, or why git could not list them.
+    pub fn at(repo: &Path, commit: &str) -> Result<Files, String> {
         let entries = crate::git::tree_entries(repo, commit)
-            .ok()
-            .flatten()
-            .unwrap_or_default();
-        Files(
+            .map_err(|e| e.message)?
+            .ok_or_else(|| format!("git ls-tree {commit} failed in {}", repo.display()))?;
+        Ok(Files(
             entries
                 .into_iter()
                 .filter(crate::git::TreeEntry::regular_file)
                 .map(|e| e.path)
                 .collect(),
-        )
+        ))
     }
 
     /// Whether `path`, taken from a document, is one of them: the only way a document's path is ever used (§4). A
-    /// path that is absolute, has empty, `.` or `..` parts, or holds a control character never is.
+    /// path that is absolute, has empty, `.` or `..` parts, or holds a character that would hide or reorder what a
+    /// person reads (`asks::hides_text`), or U+FFFD (what a name that is not UTF-8 is listed with), never is.
     pub fn has(&self, path: &str) -> bool {
         let plain = !path.is_empty()
             && !path.starts_with('/')
             && path
                 .split('/')
                 .all(|part| !part.is_empty() && part != "." && part != "..")
-            && !path.chars().any(char::is_control);
+            && !path
+                .chars()
+                .any(|c| crate::asks::hides_text(c) || c == '\u{fffd}');
         plain && self.0.contains(path)
     }
 }
@@ -381,9 +402,27 @@ mod tests {
     }
 
     #[test]
+    fn json_stays_json() {
+        let value = serde_json::json!({"t": "a \"q\" \\ \u{1b} \u{202e} \u{e0041}"});
+        let text = shown_json(&serde_json::to_string(&value).unwrap());
+        assert_eq!(text, r#"{"t":"a \"q\" \\ \u001b \u202e \udb40\udc41"}"#);
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&text).unwrap(), value);
+    }
+
+    #[test]
     fn plain_paths_only() {
         // Each is in the tree's list, and still never used.
-        for bad in ["", "/etc/passwd", "../x", "a/../b", "a//b", "./a", "a\nb"] {
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "a/../b",
+            "a//b",
+            "./a",
+            "a\nb",
+            "a\u{202e}b",
+            "a\u{fffd}b",
+        ] {
             let files = Files([bad.to_string()].into_iter().collect());
             assert!(!files.has(bad), "{bad:?}");
         }

@@ -264,3 +264,58 @@ fn a_production_repositorys_facts_are_read() {
         assert_eq!(item["class"], "read", "{item}");
     }
 }
+
+/// No byte that drives a terminal (a control character but the newline) and no bidi or invisible character.
+fn plain_for_a_terminal(text: &str) -> bool {
+    !text.chars().any(|c| {
+        (c.is_control() && c != '\n')
+            || matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    })
+}
+
+/// A hostile document can mislead a title, never drive the terminal (§4): a task path and title holding ESC and a
+/// right-to-left override reach `grove inbox`, `grove show` and `grove facts` escaped, in the id too; a path holding
+/// one is never a file to run, even when the tree has it; and `grove facts` still prints valid JSON.
+#[test]
+fn hostile_text_is_escaped_everywhere() {
+    let world = World::facts();
+    let stray = world.src("stray");
+    std::fs::write(stray.join("a\u{202e}dm.md"), "a task\n").unwrap();
+    let doc = world.git(&stray, &["show", "HEAD:stray.facts.json"]);
+    let doc = doc
+        .replace("../../.ssh/id_ed25519", r"t/\u001b[2J\u001b[31mx.md")
+        .replace("notebook/tasks/gone.md", r"a\u202edm.md")
+        .replace("Read a key", r#"Say \"hi\" \u202e"#);
+    std::fs::write(stray.join("stray.facts.json"), doc).unwrap();
+    world.git(&stray, &["add", "-A"]);
+    world.git(&stray, &["commit", "-q", "-m", "hostile text"]);
+
+    let items: Vec<Value> = tasks(&world, common::TODAY)
+        .into_iter()
+        .filter(|i| i["repo"] == "git.example.org/daniel/stray")
+        .collect();
+    assert_eq!(items.len(), 2);
+    for item in &items {
+        assert!(plain_for_a_terminal(item["id"].as_str().unwrap()), "{item}");
+        assert_eq!(item["next"], Value::Array(Vec::new()), "{item}");
+        let short = item["short"].as_str().unwrap();
+        let show = run(world.grove(&["show", short]));
+        assert_eq!(show.code, 0, "{}", show.stderr);
+        assert!(plain_for_a_terminal(&show.stdout), "{}", show.stdout);
+    }
+    let inbox = run(world.grove(&["inbox", "stray"]));
+    assert!(plain_for_a_terminal(&inbox.stdout), "{}", inbox.stdout);
+
+    let facts = run(world.grove(&["facts", "stray"]));
+    assert!(plain_for_a_terminal(&facts.stdout), "{}", facts.stdout);
+    // The document under its header line is still JSON, with the committed values.
+    let body = facts
+        .stdout
+        .lines()
+        .skip(1)
+        .take_while(|l| !l.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let value: Value = serde_json::from_str(&body).unwrap_or_else(|e| panic!("{e}: {body}"));
+    assert_eq!(value["tasks"][0]["title"], "Say \"hi\" \u{202e}");
+}

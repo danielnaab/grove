@@ -20,7 +20,7 @@ frontmatter or knows its status words. Each active task whose `surface_on` is to
 | verb | `Read task`, group `tasks`, tier needs you |
 | id | `task:REPO:PATH`, with the repository's canonical forge identity (else `HOST:PATH` of its checkout, as for every item) and the task's path in the tree; the same on every host |
 | rev | the task's `surface_on`, `status` and `updated`: a task that was looked at and re-dated is new again, also when it was snoozed or dismissed |
-| title | `NAME: review SLUG (review_on DATE)`, or `(due DATE)`, whichever date `surface_on` is (`review_on` when both are), with `, overdue N d` when it is past |
+| title | `NAME: review SLUG (review_on DATE)`, or `(due DATE)`, whichever date `surface_on` is (`review_on` when both are; `(surface_on DATE)` when neither is), with `, overdue N d` when it is past |
 | facts | `task` (its id), `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `tree_path` (its path in the tree), `path` (the file in the main checkout, absolute), `commit` (what the document was read at); each with source `facts:DOCUMENT` |
 | next | `git -C CHECKOUT show HEAD:PATH` in the main checkout, class **`read`**: it prints the task as committed |
 | ends when | the task's `surface_on` moves past today, or the task is no longer active |

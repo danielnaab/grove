@@ -68,9 +68,9 @@ repository
   last sync   none recorded  grove state, now
 
 facts at [..]
-  ?           ?                   ?  facts:bad.facts.json: not JSON: EOF while parsing a list at line 2 column 0, now
-  ?           ?                   ?  facts:big.facts.json: over 1 MiB, now
-  tasks/1     notebook-kit 3.3.0  ?  facts:notebook/schema.facts.json: not tasks/1: tasks is missing, now
+  ?                                 facts:bad.facts.json: not JSON: EOF while parsing a list at line 2 column 0, now
+  ?                                 facts:big.facts.json: over 1 MiB, now
+  tasks/1     notebook-kit 3.3.0    facts:notebook/schema.facts.json: not tasks/1: tasks is missing, now
 
 ```
 
@@ -179,10 +179,10 @@ Every repository:
 ```console
 $ grove facts
 ? 3
-broken  bad.facts.json  ?  ?  at [..]
+broken  bad.facts.json  ?  at [..]
   ? not JSON: [..]
 
-broken  big.facts.json  ?  ?  at [..]
+broken  big.facts.json  ?  at [..]
   ? over 1 MiB
 
 broken  notebook/schema.facts.json  tasks/1  notebook-kit 3.3.0  at [..]
@@ -207,10 +207,10 @@ whose contract could not be read too, since any of them may be the one asked for
 ```console
 $ grove facts broken --contract tasks/1
 ? 3
-broken  bad.facts.json  ?  ?  at [..]
+broken  bad.facts.json  ?  at [..]
   ? not JSON: [..]
 
-broken  big.facts.json  ?  ?  at [..]
+broken  big.facts.json  ?  at [..]
   ? over 1 MiB
 
 broken  notebook/schema.facts.json  tasks/1  notebook-kit 3.3.0  at [..]

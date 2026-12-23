@@ -7,11 +7,12 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 ### Added
 
 - **Repository facts, step 1** ([repository facts](docs/concepts/repository-facts.md); Daniel, 2026-12-23). A
-  repository can contribute data of its own: a JSON document whose file name ends in `.facts.json`, committed at
-  any depth of its main checkout's `HEAD` tree, under a contract (`{"contract": "NAME/MAJOR", "producer": …}`).
+  repository can contribute data of its own: a JSON document whose file name ends in `.facts.json`, a regular file
+  committed at any depth of its main checkout's `HEAD` tree (a symlink or submodule of that name is skipped), under a contract (`{"contract": "NAME/MAJOR", "producer": …}`).
   grove finds them with `git ls-tree` and reads them with `git cat-file blob`, both reads, with no `grove.toml`
   line and no cache; production repositories are read too, worktrees and working trees are not. A document over
-  1 MiB is not read. One that is not JSON, has no `contract`, or fails the shape of a contract grove knows is
+  1 MiB is not read, nor are a repository's documents past 64 or past 8 MiB in all (sized before reading; each is
+  `unknown`). One that is not JSON, has no `contract`, or fails the shape of a contract grove knows is
   `unknown` with the reason, and the command exits 3; a contract grove does not know is listed and gives no items.
   The reader is a `FactStore` keyed by (repository, commit, contract), so step 2's git notes can be added without
   changing callers.
@@ -23,9 +24,11 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   per active task whose `surface_on` (worked out by the kit: the earlier of `review_on` and `due`) is on or before
   today, the host's local date; grove never reads frontmatter. Id `task:REPO_ID:PATH`; it is new again when the
   task's `surface_on`, `status` or `updated` changes. Needs you; its step prints the task (`git -C CHECKOUT show
-  HEAD:PATH`, read). Nothing in a document becomes a command: the step is a fixed template, and the task's path is
-  used only when it is a file in the commit's tree; when it is not, the item has nothing to run. The items are in
-  a group of their own, `tasks` (`2 need you: 2 tasks`).
+  HEAD:PATH --`, read; the `--` so a file named `HEAD:…` cannot make it ambiguous). Nothing in a document becomes a
+  command: the step is a fixed template, and the task's path is used only when it is a file in the commit's tree;
+  when it is not, the item has nothing to run. The items are in a group of their own, `tasks` (`2 need you: 2
+  tasks`), the most overdue first. Two clones of one repository give one item per task: the clone whose `HEAD`
+  commit is newest decides, so a stale one cannot bring back a re-dated task.
 - **The inbox's `facts` source**: any unreadable facts document makes the inbox partial (`? facts: REPO: PATH:
   reason`, exit 3), as in `grove status` and `grove facts`.
 - `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `sources.facts`; the `task.review` item's

@@ -4,6 +4,8 @@ sources:
   - "Daniel's decisions, 2026-12-23, including §7 (potting-shed: task grove-repo-exports, notebook/tasks/2026-12/grove-repo-exports.md; the cross-tool design, notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md): the name, discovery by file name, unknown contracts shown without items, step 1 from the tree"
   - "grove at 4d3ca14: AGENTS.md (hard rules), docs/concepts/facts.md, docs/concepts/inbox.md §1-3, docs/concepts/tiers.md §1"
   - "notebook-kit v3.2.3: docs/tasks.md (metadata, when to surface tasks), tools/check-tasks.py"
+  - "Daniel's decisions after the build's review, 2026-12-23 (§7, 3-5): only regular files count, the step ends in `--`, the most overdue task first"
+  - "An independent review of agent/repository-facts, 2026-12-23: the per-repository caps (§1) and one checkout per repository identity (§5)"
   - "graft at 0ab8f24: docs/specifications/graft/state-queries.md; notes/2026-03-06-grove-ui-review.md ('not cached')"
 ---
 
@@ -25,14 +27,20 @@ when the repository's own tools regenerate their files, and the commit carries i
 
 ## 1. Discovery
 
-A repository has facts when its main checkout's `HEAD` tree holds a file whose name ends in `.facts.json`, at any
-depth. grove lists them with `git ls-tree -r --name-only -z HEAD` and reads each with `git cat-file blob`, both
-read-only, and needs no `grove.toml` line: a pattern reaches every repository that pins it by generating the file.
+A repository has facts when its main checkout's `HEAD` tree holds a regular file whose name ends in `.facts.json`, at
+any depth; a symlink or a submodule of that name is skipped, silently (§7, decision 3). grove lists them with `git
+ls-tree -r -z HEAD`, sizes each with `git cat-file -s` and reads it with `git cat-file blob`, all read-only (and never
+a lazy fetch: `GIT_NO_LAZY_FETCH=1`), and needs no `grove.toml` line: a pattern reaches every repository that pins it by generating the file.
 
 - **`HEAD`, not the working tree**, as with landing plans (inbox Decision 5): a fact is what was committed.
 - **The main checkout only.** A worktree's branch is work in progress; its facts are not the repository's.
 - **Production repositories are read too.** Reading a blob changes nothing.
 - **Size cap:** a document over 1 MiB is not read; its facts are `unknown` ("over 1 MiB").
+- **Per repository:** at most 64 documents, and at most 8 MiB of them, by their sizes before reading. A document past
+  either is not read and is `unknown` (partial): "more than 64 documents in the tree", "the documents in the tree pass
+  8 MiB" (once the budget is passed, no later document is read). `grove status` and the inbox keep only what they
+  show (contract, producer, the parsed `tasks/1` or the reason), not the documents (the review, 2026-12-23: 200
+  paths naming one 1 MiB blob had taken `grove status` to 3.2 GB).
 - grove keeps no cache in step 1: listing and reading take milliseconds (593 paths in potting-shed: 18 ms). The
   blob id is the cache key if one is ever needed.
 
@@ -70,7 +78,10 @@ producer, and for a contract grove knows a one-line summary (`tasks/1: 23 active
 A document supplies values. Every `next` step is built by grove's producer code from fixed argv templates; no argv,
 path outside the repository, or URL is taken from a document. A path in a document is used only after it resolves,
 inside the repository's main checkout, to a file at `HEAD`. A wrong or hostile document can mislead a title; it cannot
-run anything.
+run anything. Its text reaches a person escaped (control, bidi and invisible characters as `\u{…}`), in ids too.
+
+Known limit: the step prints the task file as committed, through git's pager, so the file's own bytes (escape
+sequences included) reach the terminal when a person runs it (decided: §7, decision 1).
 
 ## 5. `task.review` (the `tasks/1` producer)
 
@@ -82,6 +93,11 @@ run anything.
   by notebook-kit; grove never reads frontmatter or knows the status vocabulary. It compares one date with today.
 - **id** `task:REPO_ID:PATH`, with the repository's canonical forge identity (inbox §2) and the task's path in the
   tree. **rev** covers `surface_on`, `status` and `updated`, so a task that was looked at and re-dated is new again.
+- **One checkout per repository:** two clones of one forge repository share its identity. The one whose `HEAD`
+  commit is newest (committer time) decides for all its tasks, the first in path order when the times are equal; the
+  others' documents give no items. So a stale clone (behind, or production and never fetched) cannot bring back a
+  task the other re-dated (the review, 2026-12-23).
+- **Order:** within the tasks group, the most overdue task first (`surface_on` ascending, then id; §7, decision 5).
 - **Title:** `potting-shed: review orchestrator-sampling (review_on 2027-01-04)`, or `(due …)`, with `overdue N d`
   when the date is past.
 - **Tier:** `needs_you`. A review date is a request to Daniel; a due date is not permission to execute
@@ -105,6 +121,10 @@ Not in step 1: `task.unblocked` (no task uses `blocked_by` yet), the runs/2 `thr
 
 ## 7. Decisions (Daniel, 2026-12-23)
 
-1. **`task.review`'s next** prints the task: `git -C CHECKOUT show HEAD:PATH --`, class `read`. An open-in-editor verb is
-   a separate decision, later.
+1. **`task.review`'s next** prints the task: `git -C CHECKOUT show HEAD:PATH --` (the `--`: decision 4), class
+   `read`. An open-in-editor verb is a separate decision, later.
 2. **`grove facts` is in step 1.**
+3. **Only regular files count**: a tree entry named `*.facts.json` that is a symlink (mode 120000) or a gitlink
+   (160000) is skipped, silently: not unknown, not partial.
+4. **The step ends in `--`**, so a file named `HEAD:…` can never make `HEAD:PATH` ambiguous.
+5. **The most overdue task comes first** in the tasks group, not the inbox's newest first.

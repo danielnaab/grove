@@ -24,15 +24,20 @@ frontmatter or knows its status words. Each active task whose `surface_on` is to
 | facts | `task` (its id), `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `tree_path` (its path in the tree), `path` (the file in the main checkout, absolute), `commit` (what the document was read at); each with source `facts:DOCUMENT` |
 | next | `git -C CHECKOUT show HEAD:PATH --` in the main checkout, class **`read`**: it prints the task as committed |
 | ends when | the task's `surface_on` moves past today, or the task is no longer active |
+| order | in the tasks group, the most overdue first (`surface_on` ascending), then by id |
 
 A due date is a date, not permission to do the task's work: the item only prints the task.
+
+Two clones of one repository share its identity, so one decides for all its tasks: the one whose `HEAD` commit is
+newest, or the first in path order when the times are equal. A stale clone (behind, or never fetched) cannot bring
+back a task the other re-dated.
 
 Documents are read at the main checkout's `HEAD`, never from the working tree or a worktree, and production
 repositories are read too: reading a blob changes nothing. **A fact never becomes a command:** the step is grove's
 own template, and the one value it takes from the document, the task's path, is used only when it is a regular file
-in that commit's tree. A task whose path is not (`../../.ssh/id_ed25519`, or a file that is not there) is still an
-item, with nothing to run. Text from a document is shown with control, bidirectional and invisible characters as
-`\u{…}`.
+in that commit's tree; the step ends in `--`, so a file named `HEAD:…` cannot make it ambiguous. A task whose path
+is not (`../../.ssh/id_ed25519`, or a file that is not there) is still an item, with nothing to run. Text from a
+document is shown with control, bidirectional and invisible characters as `\u{…}`.
 
 A document grove cannot read makes the inbox's `facts` source unknown (`? facts: …`, exit 3): not JSON, no
 `contract`, not `tasks/1`'s shape, or over 1 MiB. A document under a contract grove has no items for is listed by

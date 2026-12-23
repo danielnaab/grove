@@ -370,3 +370,27 @@ fn documents_are_capped_per_repository() {
         );
     }
 }
+
+/// `grove sync`'s fetch runs with `GIT_NO_LAZY_FETCH` as every git command does, and still fetches into a partial
+/// clone: it brings what the remote sends, by the clone's own filter.
+#[test]
+fn grove_sync_still_fetches_into_a_partial_clone() {
+    let world = World::facts();
+    let remote = world.root.join("remotes/notebook.git");
+    world.git(&remote, &["config", "uploadpack.allowFilter", "true"]);
+    let url = format!("file://{}", remote.display());
+    let src = world.home.join("src");
+    world.git(&src, &["clone", "-q", "--filter=blob:none", &url, "lazy"]);
+    world.git(&world.root, &["clone", "-q", &url, "elsewhere"]);
+    let elsewhere = world.root.join("elsewhere");
+    std::fs::write(elsewhere.join("NEW"), "new\n").unwrap();
+    world.git(&elsewhere, &["add", "NEW"]);
+    world.git(&elsewhere, &["commit", "-q", "-m", "from elsewhere"]);
+    world.git(&elsewhere, &["push", "-q", "origin", "HEAD:main"]);
+    let pushed = world.git(&elsewhere, &["rev-parse", "HEAD"]);
+
+    let out = run(world.grove(&["sync", "lazy"]));
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    let lazy = world.src("lazy");
+    assert_eq!(world.git(&lazy, &["rev-parse", "origin/main"]), pushed);
+}

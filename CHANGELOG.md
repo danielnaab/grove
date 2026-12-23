@@ -36,7 +36,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 - **No git read lazily fetches** (git 2.44 or later). Every git command grove runs has `GIT_NO_LAZY_FETCH=1`: in
   a partial clone, an object it does not have is an error (so a fact is `unknown`), never a fetch that reaches the
-  network and writes packs into the repository. `grove sync`'s `git fetch` is unchanged.
+  network and writes packs into the repository. `grove sync`'s `git fetch` runs with it too and still fetches (it
+  brings what the remote sends, by the clone's own filter); only a fetch of objects behind it is ruled out.
 
 ### Tests
 

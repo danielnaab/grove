@@ -1,0 +1,119 @@
+{
+  "contract": "tasks/1",
+  "producer": {
+    "tool": "notebook-kit",
+    "version": "3.3.0"
+  },
+  "skipped": [],
+  "tasks": [
+    {
+      "active": false,
+      "blocked_by": [],
+      "blockers_open": [],
+      "completed": "2026-01-10",
+      "contexts": [],
+      "created": "2026-01-02",
+      "description": "One sentence about pick a host.",
+      "due": null,
+      "id": "notebook/tasks/2026-01/pick-host/README.md",
+      "owner": "The owner",
+      "path": "notebook/tasks/2026-01/pick-host/README.md",
+      "priority": null,
+      "project": "docs",
+      "review_on": "2026-01-08",
+      "status": "completed",
+      "surface_on": null,
+      "title": "Pick a host",
+      "updated": "2026-01-10"
+    },
+    {
+      "active": true,
+      "blocked_by": [
+        "notebook/tasks/2026-01/write-guide.md"
+      ],
+      "blockers_open": [
+        "notebook/tasks/2026-01/write-guide.md"
+      ],
+      "completed": null,
+      "contexts": [],
+      "created": "2026-01-06",
+      "description": "One sentence about publish the setup guide.",
+      "due": null,
+      "id": "notebook/tasks/2026-01/publish-guide.md",
+      "owner": "The owner",
+      "path": "notebook/tasks/2026-01/publish-guide.md",
+      "priority": null,
+      "project": "docs",
+      "review_on": null,
+      "status": "waiting",
+      "surface_on": null,
+      "title": "Publish the setup guide",
+      "updated": "2026-01-06"
+    },
+    {
+      "active": true,
+      "blocked_by": [
+        "notebook/tasks/2026-01/pick-host/README.md"
+      ],
+      "blockers_open": [],
+      "completed": null,
+      "contexts": [],
+      "created": "2026-01-08",
+      "description": "One sentence about tidy old links.",
+      "due": null,
+      "id": "notebook/tasks/2026-01/tidy-links.md",
+      "owner": "The owner",
+      "path": "notebook/tasks/2026-01/tidy-links.md",
+      "priority": null,
+      "project": "docs",
+      "review_on": null,
+      "status": "ready",
+      "surface_on": null,
+      "title": "Tidy old links",
+      "updated": "2026-01-08"
+    },
+    {
+      "active": true,
+      "blocked_by": [],
+      "blockers_open": [],
+      "completed": null,
+      "contexts": [],
+      "created": "2026-01-07",
+      "description": "One sentence about try full-text search.",
+      "due": "2026-03-01",
+      "id": "notebook/tasks/2026-01/try-search.md",
+      "owner": "The owner",
+      "path": "notebook/tasks/2026-01/try-search.md",
+      "priority": null,
+      "project": "tools",
+      "review_on": null,
+      "status": "later",
+      "surface_on": "2026-03-01",
+      "title": "Try full-text search",
+      "updated": "2026-01-07"
+    },
+    {
+      "active": true,
+      "blocked_by": [],
+      "blockers_open": [],
+      "completed": null,
+      "contexts": [
+        "writing"
+      ],
+      "created": "2026-01-05",
+      "description": "One sentence about write the setup guide.",
+      "due": "2026-02-15",
+      "id": "notebook/tasks/2026-01/write-guide.md",
+      "owner": "The owner",
+      "path": "notebook/tasks/2026-01/write-guide.md",
+      "priority": "high",
+      "project": "docs",
+      "review_on": "2026-02-01",
+      "status": "in-progress",
+      "surface_on": "2026-02-01",
+      "title": "Write the setup guide",
+      "updated": "2026-01-20"
+    }
+  ],
+  "tasks_path": "notebook/tasks"
+}

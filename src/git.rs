@@ -571,6 +571,53 @@ pub fn ls_tree(top: &Path, rev: &str, prefix: &Path) -> Result<Vec<String>> {
         .collect())
 }
 
+/// One entry of a tree listing (`git ls-tree -r -l -z`): a file at a commit.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TreeEntry {
+    /// `100644`, `100755` (regular files), `120000` (a symlink), `160000` (a submodule).
+    pub mode: String,
+    pub oid: String,
+    /// The blob's size in bytes; `None` for a submodule.
+    pub size: Option<u64>,
+    pub path: String,
+}
+
+impl TreeEntry {
+    pub fn regular_file(&self) -> bool {
+        self.mode == "100644" || self.mode == "100755"
+    }
+}
+
+/// Every file in `rev`'s tree, or only `path` and what is under it (`git ls-tree -r -l -z REV [-- PATH]`), with
+/// object ids and sizes. `None` when git fails (no such commit).
+pub fn tree_entries(top: &Path, rev: &str, path: Option<&str>) -> Result<Option<Vec<TreeEntry>>> {
+    let mut args = vec!["ls-tree", "-r", "-l", "-z", "--full-tree", rev, "--"];
+    if let Some(path) = path {
+        args.push(path);
+    }
+    let Some(out) = read(top, &args)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        out.split('\0')
+            .filter_map(|record| {
+                let (meta, path) = record.split_once('\t')?;
+                let mut meta = meta.split_whitespace();
+                let mode = meta.next()?.to_string();
+                let _kind = meta.next()?;
+                let oid = meta.next()?.to_string();
+                let size = meta.next()?.parse().ok();
+                Some(TreeEntry {
+                    mode,
+                    oid,
+                    size,
+                    path: path.to_string(),
+                })
+            })
+            .collect(),
+    ))
+}
+
 /// The exact bytes of `path` at `rev` (`git cat-file blob REV:PATH`), or `None` when it is not there.
 pub fn blob(top: &Path, rev: &str, path: &str) -> Result<Option<Vec<u8>>> {
     let mut cmd = git(top);

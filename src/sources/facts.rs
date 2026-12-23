@@ -1,0 +1,320 @@
+//! Repository facts (`docs/concepts/repository-facts.md`): JSON documents a repository commits under a contract,
+//! read at its main checkout's `HEAD` as facts about that commit.
+//!
+//! Readers ask a [`FactStore`] for (repository, commit, contract). Step 1 has one store, [`TreeStore`]: every file
+//! whose name ends in `.facts.json`, at any depth of the commit's tree (`git ls-tree -r`), read with `git cat-file
+//! blob`. Both are reads. Step 2 adds a notes store without changing callers.
+//!
+//! A document is `{"contract": "NAME/MAJOR", "producer": {...}, ...}`. A document over 1 MiB is not read; one that
+//! is not JSON, has no `contract`, or fails the schema of a contract grove knows (`tasks/1`) is `unknown` with the
+//! reason. A contract grove does not know is listed, with no items. `producer` is shown, never trusted. Nothing in
+//! a document becomes a command (§4): callers build steps from fixed templates, and a path from a document is used
+//! only once [`file_at`] says it is a regular file in the commit's tree.
+
+pub mod tasks;
+
+use std::path::Path;
+
+use serde::Serialize;
+use serde_json::Value;
+
+use crate::date::Date;
+
+/// A document larger than this is not read (§1).
+pub const SIZE_CAP: u64 = 1 << 20;
+/// What a document's file name ends in.
+pub const SUFFIX: &str = ".facts.json";
+/// The reason for a document over [`SIZE_CAP`].
+pub const OVER_CAP: &str = "over 1 MiB";
+
+/// Where facts about a commit are kept. A reader asks for (repository, commit, contract).
+pub trait FactStore: Sync {
+    /// The documents about `commit` of the repository whose main checkout is `repo`, only those under `contract`
+    /// when one is given, in path order. `Err`: the store could not be read at all.
+    fn documents(&self, repo: &Path, commit: &str, contract: Option<&str>) -> Result<Vec<Document>, String>;
+}
+
+/// Step 1's store: `*.facts.json` files in the commit's tree.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TreeStore;
+
+impl FactStore for TreeStore {
+    fn documents(&self, repo: &Path, commit: &str, contract: Option<&str>) -> Result<Vec<Document>, String> {
+        let entries = crate::git::tree_entries(repo, commit, None)
+            .map_err(|e| e.message)?
+            .ok_or_else(|| format!("git ls-tree {commit} failed in {}", repo.display()))?;
+        let mut documents = Vec::new();
+        for entry in entries.iter().filter(|e| is_facts_file(&e.path)) {
+            let doc = read_entry(repo, commit, entry);
+            if contract.is_none_or(|c| doc.contract.as_deref() == Some(c)) {
+                documents.push(doc);
+            }
+        }
+        Ok(documents)
+    }
+}
+
+/// `NAME.facts.json`, at any depth, with a non-empty NAME.
+fn is_facts_file(path: &str) -> bool {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    name.len() > SUFFIX.len() && name.ends_with(SUFFIX)
+}
+
+fn read_entry(repo: &Path, commit: &str, entry: &crate::git::TreeEntry) -> Document {
+    let mut doc = Document {
+        path: entry.path.clone(),
+        blob: entry.oid.clone(),
+        commit: commit.to_string(),
+        contract: None,
+        producer: None,
+        value: Err(String::new()),
+        known: None,
+    };
+    if !entry.regular_file() {
+        doc.value = Err(format!("not a regular file (mode {})", entry.mode));
+        return doc;
+    }
+    if entry.size.is_some_and(|s| s > SIZE_CAP) {
+        doc.value = Err(OVER_CAP.into());
+        return doc;
+    }
+    let bytes = match crate::git::blob(repo, commit, &entry.path) {
+        Ok(Some(bytes)) => bytes,
+        Ok(None) => {
+            doc.value = Err(format!("git cat-file blob {commit}:{} failed", entry.path));
+            return doc;
+        }
+        Err(e) => {
+            doc.value = Err(e.message);
+            return doc;
+        }
+    };
+    parse_into(&mut doc, &bytes);
+    doc
+}
+
+/// Read `bytes` into `doc`: its contract, producer and value, and for a contract grove knows, the parsed body.
+pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > SIZE_CAP {
+        doc.value = Err(OVER_CAP.into());
+        return;
+    }
+    let value: Value = match serde_json::from_slice(bytes) {
+        Ok(v) => v,
+        Err(e) => {
+            doc.value = Err(format!("not JSON: {e}"));
+            return;
+        }
+    };
+    let Some(object) = value.as_object() else {
+        doc.value = Err("not a JSON object".into());
+        return;
+    };
+    let contract = match object.get("contract") {
+        None => {
+            doc.value = Err("no contract".into());
+            return;
+        }
+        Some(Value::String(c)) if is_contract_name(c) => c.clone(),
+        Some(_) => {
+            doc.value = Err("contract is not NAME/MAJOR".into());
+            return;
+        }
+    };
+    doc.contract = Some(contract.clone());
+    doc.producer = object.get("producer").and_then(Producer::of);
+    if contract == tasks::CONTRACT {
+        match tasks::parse(&value) {
+            Ok(t) => doc.known = Some(Known::Tasks(t)),
+            Err(e) => {
+                doc.value = Err(format!("not {contract}: {e}"));
+                return;
+            }
+        }
+    }
+    doc.value = Ok(value);
+}
+
+/// `NAME/MAJOR`: a lowercase name (letters, digits, `-`, `_`, `.`), a slash, and a whole number.
+fn is_contract_name(text: &str) -> bool {
+    let Some((name, major)) = text.split_once('/') else {
+        return false;
+    };
+    !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'))
+        && !major.is_empty()
+        && major.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// One document, read at `commit`.
+#[derive(Debug, Clone)]
+pub struct Document {
+    /// The path in the tree.
+    pub path: String,
+    /// The blob's id: what a cache would be keyed by.
+    pub blob: String,
+    /// The commit it was read at: its subject.
+    pub commit: String,
+    /// `None` when it could not be read far enough to tell.
+    pub contract: Option<String>,
+    pub producer: Option<Producer>,
+    /// The document as committed, or why it is unknown.
+    pub value: Result<Value, String>,
+    /// The parsed body, for a contract grove knows, when it is valid.
+    pub known: Option<Known>,
+}
+
+impl Document {
+    /// The fact's source: `facts:PATH`.
+    pub fn source(&self) -> String {
+        format!("facts:{}", self.path)
+    }
+
+    /// The `tasks/1` body, when this is a valid one.
+    pub fn tasks(&self) -> Option<&tasks::Tasks> {
+        match &self.known {
+            Some(Known::Tasks(t)) => Some(t),
+            None => None,
+        }
+    }
+
+    /// For a contract grove knows, one line about it as of `today`: `23 active, 2 to review`.
+    pub fn summary(&self, today: Date) -> Option<String> {
+        self.tasks().map(|t| t.summary(today))
+    }
+}
+
+/// The bodies of the contracts grove knows.
+#[derive(Debug, Clone)]
+pub enum Known {
+    Tasks(tasks::Tasks),
+}
+
+/// Who wrote a document, as it says. Informational: shown, never trusted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Producer {
+    pub tool: String,
+    pub version: Option<String>,
+}
+
+impl Producer {
+    fn of(value: &Value) -> Option<Producer> {
+        let tool = value.get("tool")?.as_str()?.to_string();
+        let version = value.get("version").and_then(Value::as_str).map(str::to_string);
+        Some(Producer { tool, version })
+    }
+
+    /// `notebook-kit 3.3.0`.
+    pub fn display(&self) -> String {
+        match &self.version {
+            Some(v) => format!("{} {v}", self.tool),
+            None => self.tool.clone(),
+        }
+    }
+}
+
+/// A repository's facts at its main checkout's `HEAD`.
+#[derive(Debug, Clone, Default)]
+pub struct RepoFacts {
+    /// `HEAD`'s commit; `None` when the repository has no commit yet (and so no facts).
+    pub commit: Option<String>,
+    pub documents: Vec<Document>,
+}
+
+impl RepoFacts {
+    /// Whether any document is unknown (the command exits 3).
+    pub fn partial(&self) -> bool {
+        self.documents.iter().any(|d| d.value.is_err())
+    }
+}
+
+/// The facts of the repository whose main checkout is `repo`, at its `HEAD`, from `store`; only `contract`'s when
+/// one is given. `Err`: `HEAD` or the store could not be read.
+pub fn at_head(store: &dyn FactStore, repo: &Path, contract: Option<&str>) -> Result<RepoFacts, String> {
+    let commit = crate::git::rev_parse(repo, "HEAD^{commit}").map_err(|e| e.message)?;
+    let Some(commit) = commit else {
+        return Ok(RepoFacts::default());
+    };
+    let documents = store.documents(repo, &commit, contract)?;
+    Ok(RepoFacts {
+        commit: Some(commit),
+        documents,
+    })
+}
+
+/// Whether `path`, taken from a document, is a regular file in `commit`'s tree of the repository at `repo`: the
+/// only way a document's path is ever used (§4). A path that is absolute, has `.` or `..` parts, or names anything
+/// but a regular file is not.
+pub fn file_at(repo: &Path, commit: &str, path: &str) -> bool {
+    let plain = !path.is_empty()
+        && !path.starts_with('/')
+        && path
+            .split('/')
+            .all(|part| !part.is_empty() && part != "." && part != "..")
+        && !path.chars().any(char::is_control);
+    if !plain {
+        return false;
+    }
+    matches!(
+        crate::git::tree_entries(repo, commit, Some(path)),
+        Ok(Some(entries)) if entries.iter().any(|e| e.path == path && e.regular_file())
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn doc(bytes: &[u8]) -> Document {
+        let mut d = Document {
+            path: "x.facts.json".into(),
+            blob: String::new(),
+            commit: String::new(),
+            contract: None,
+            producer: None,
+            value: Err(String::new()),
+            known: None,
+        };
+        parse_into(&mut d, bytes);
+        d
+    }
+
+    #[test]
+    fn names() {
+        assert!(is_facts_file("notebook/tasks/tasks.facts.json"));
+        assert!(is_facts_file("a.facts.json"));
+        assert!(!is_facts_file(".facts.json"));
+        assert!(!is_facts_file("dir/.facts.json"));
+        assert!(!is_facts_file("a.facts.json.bak"));
+        assert!(is_contract_name("tasks/1"));
+        assert!(is_contract_name("build-info/12"));
+        for bad in ["tasks", "tasks/", "/1", "Tasks/1", "tasks/v1", "tasks/1/2"] {
+            assert!(!is_contract_name(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn unknown_documents() {
+        assert_eq!(doc(b"{").value.unwrap_err().split(':').next(), Some("not JSON"));
+        assert_eq!(doc(b"[]").value.unwrap_err(), "not a JSON object");
+        assert_eq!(doc(b"{}").value.unwrap_err(), "no contract");
+        assert_eq!(doc(br#"{"contract": 1}"#).value.unwrap_err(), "contract is not NAME/MAJOR");
+        let other = doc(br#"{"contract": "build/2", "producer": {"tool": "x"}}"#);
+        assert!(other.value.is_ok());
+        assert_eq!(other.contract.as_deref(), Some("build/2"));
+        assert_eq!(other.producer.map(|p| p.display()), Some("x".into()));
+        let bad = doc(br#"{"contract": "tasks/1"}"#);
+        assert_eq!(bad.contract.as_deref(), Some("tasks/1"));
+        assert!(bad.value.unwrap_err().starts_with("not tasks/1: "));
+    }
+
+    #[test]
+    fn plain_paths_only() {
+        // No repository: every path fails, but the shape checks run first.
+        for bad in ["", "/etc/passwd", "../x", "a/../b", "a//b", "./a", "a\nb"] {
+            assert!(!file_at(Path::new("/nonexistent"), "HEAD", bad), "{bad:?}");
+        }
+    }
+}

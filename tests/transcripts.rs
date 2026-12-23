@@ -39,6 +39,8 @@ fn read_only_transcripts() {
         .skip("docs/reference/cli/merge.md")
         .skip("docs/reference/cli/watch.md")
         .skip("docs/reference/cli/runner.md")
+        .skip("docs/reference/cli/facts.md")
+        .skip("docs/reference/cli/tasks.md")
         .run();
 }
 
@@ -87,4 +89,16 @@ fn runner_transcript() {
         .insert_var("[ROOT]", world.root.display().to_string())
         .expect("[ROOT] substitution");
     cases.case("docs/reference/cli/runner.md").run();
+}
+
+/// Repository facts (`world.sh DIR facts`): `grove facts`, the status facts section, and `task.review` items, with
+/// today pinned (`GROVE_TEST_TODAY`, which only the `test-hooks` feature reads).
+#[cfg(feature = "test-hooks")]
+#[test]
+fn facts_transcripts() {
+    let world = World::facts();
+    cases(&world)
+        .case("docs/reference/cli/facts.md")
+        .case("docs/reference/cli/tasks.md")
+        .run();
 }

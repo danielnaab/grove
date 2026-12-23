@@ -32,48 +32,52 @@ pub const KIND: &str = "task.review";
 pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
     let today = crate::date::today(ctx.now);
     let deciding = deciding(ctx, &setup.repos);
-    let paths: Vec<&Path> = deciding.iter().map(|r| r.path.as_path()).collect();
-    let read = facts::at_heads(
-        &TreeStore,
-        &paths,
-        Some(facts::tasks::CONTRACT),
-        facts::Keep::Parsed,
-    );
     let mut drafts = Vec::new();
     let mut failed = Vec::new();
     // Ids already made: one item per id, whichever document and task comes first, in path order.
     let mut seen = std::collections::HashSet::new();
-    for (repo, read) in deciding.into_iter().zip(read) {
-        let facts = match read {
-            Ok(f) => f,
-            Err(why) => {
-                failed.push(format!("{}: {why}", repo.name));
-                continue;
-            }
-        };
-        for doc in &facts.documents {
-            if let Err(why) = &doc.value {
-                failed.push(format!("{}: {}: {}", repo.name, shown(&doc.path), shown(why)));
-                continue;
-            }
-            let Some(tasks) = doc.tasks() else { continue };
-            let surfaced: Vec<&Task> = tasks.tasks.iter().filter(|t| t.surfaces(today)).collect();
-            if surfaced.is_empty() {
-                continue;
-            }
-            // The tree is listed once per document, and only when a task surfaces.
-            let files = match facts::Files::at(&repo.path, &doc.commit) {
-                Ok(files) => files,
+    // 8 repositories at a time (`parallel::map`'s workers): their parsed `tasks/1` are dropped once their drafts are
+    // made, so what is held does not grow with the number of repositories.
+    for chunk in deciding.chunks(8) {
+        let paths: Vec<&Path> = chunk.iter().map(|r| r.path.as_path()).collect();
+        let read = facts::at_heads(
+            &TreeStore,
+            &paths,
+            Some(facts::tasks::CONTRACT),
+            facts::Keep::Parsed,
+        );
+        for (&repo, read) in chunk.iter().zip(read) {
+            let facts = match read {
+                Ok(f) => f,
                 Err(why) => {
-                    // The tasks still show, without steps; the source says why.
-                    failed.push(format!("{}: {}: {}", repo.name, shown(&doc.path), shown(&why)));
-                    facts::Files::default()
+                    failed.push(format!("{}: {why}", repo.name));
+                    continue;
                 }
             };
-            for task in surfaced {
-                // One item per task path: the first document (in path order) and the first task win.
-                if seen.insert(id(ctx, repo, task)) {
-                    drafts.push(draft(ctx, repo, doc, task, &files, today));
+            for doc in &facts.documents {
+                if let Err(why) = &doc.value {
+                    failed.push(format!("{}: {}: {}", repo.name, shown(&doc.path), shown(why)));
+                    continue;
+                }
+                let Some(tasks) = doc.tasks() else { continue };
+                let surfaced: Vec<&Task> = tasks.tasks.iter().filter(|t| t.surfaces(today)).collect();
+                if surfaced.is_empty() {
+                    continue;
+                }
+                // The tree is listed once per document, and only when a task surfaces.
+                let files = match facts::Files::at(&repo.path, &doc.commit) {
+                    Ok(files) => files,
+                    Err(why) => {
+                        // The tasks still show, without steps; the source says why.
+                        failed.push(format!("{}: {}: {}", repo.name, shown(&doc.path), shown(&why)));
+                        facts::Files::default()
+                    }
+                };
+                for task in surfaced {
+                    // One item per task path: the first document (in path order) and the first task win.
+                    if seen.insert(id(ctx, repo, task)) {
+                        drafts.push(draft(ctx, repo, doc, task, &files, today));
+                    }
                 }
             }
         }

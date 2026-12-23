@@ -41,9 +41,9 @@ that pins it by generating the file.
   either is not read and is `unknown` (partial): "more than 64 documents in the tree", "the documents in the tree pass
   8 MiB" (once the budget is passed, no later document is read). The 8 MiB is of input bytes. `grove status` and
   the inbox keep only what they show (contract, producer, the parsed `tasks/1` or the reason), not the documents;
-  `grove facts` keeps the bytes and parses each document again only to print it, reading, printing and dropping 8
-  repositories at a time. So memory is bounded by 8 readers parsing one document each, whatever the number of
-  repositories (the review, 2026-12-23: 200 paths naming one 1 MiB blob had taken `grove status` to 3.2 GB).
+  `grove facts` keeps the bytes and parses each document again only to print it. The inbox and `grove facts` read
+  8 repositories at a time and drop them (once their items are made, or once printed) before the next 8, so what
+  they hold does not grow with the number of repositories (the review, 2026-12-23: 200 paths naming one 1 MiB blob had taken `grove status` to 3.2 GB).
 - grove keeps no cache in step 1: listing and reading take milliseconds (593 paths in potting-shed: 18 ms). The
   blob id is the cache key if one is ever needed.
 

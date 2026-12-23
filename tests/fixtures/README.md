@@ -63,6 +63,20 @@ Remotes are bare repositories under `remotes/`. Checkouts name them by forge URL
 (`https://git.example.org/daniel/NAME.git`), and a repo-local `url.<remotes>/.insteadOf` maps that URL to the
 bare repository. So `grove open` sees a forge URL, and `grove sync` fetches offline.
 
+## Facts
+
+`world.sh DIR facts` adds repositories that commit `*.facts.json` documents ([repository
+facts](../../docs/concepts/repository-facts.md)), for `facts.md`, `tasks.md`, `tests/facts.rs` and `tests/tasks.rs`. Their
+dates are read against a pinned today, 2027-01-05 (`GROVE_TEST_TODAY`, read only with the `test-hooks` feature), so
+the transcripts do not age.
+
+| repository | facts at `HEAD` |
+|---|---|
+| `notebook` | a clone of `daniel/notebook`. `notebook/tasks/tasks.facts.json` (`tasks/1`): `orchestrator-sampling` (review today), `publish-guide` (due 2027-01-02, overdue 3 d), `try-search` (review 2027-01-20, not yet), `pick-host/README.md` (completed), and their task files; `build/info.facts.json` (`build-info/1`, a contract grove does not know). Its working tree edits the tasks document without committing, and its worktree `~/src/worktrees/notebook/draft` commits another one: neither is read |
+| `broken` | local only: `bad.facts.json` (not JSON), `big.facts.json` (over 1 MiB), `notebook/schema.facts.json` (`tasks/1` without its tasks): each unknown, so the read is partial |
+| `stray` | local only: a valid `tasks/1` whose surfaced tasks name `../../.ssh/id_ed25519` and a file that is not there: items without a step |
+| `plain` | local only, no facts files |
+
 ## How the tests run it
 
 `tests/transcripts.rs` does this:

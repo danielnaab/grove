@@ -2,6 +2,33 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Added
+
+- **Repository facts, step 1** ([repository facts](docs/concepts/repository-facts.md); Daniel, 2026-12-23). A
+  repository can contribute data of its own: a JSON document whose file name ends in `.facts.json`, committed at
+  any depth of its main checkout's `HEAD` tree, under a contract (`{"contract": "NAME/MAJOR", "producer": …}`).
+  grove finds them with `git ls-tree` and reads them with `git cat-file blob`, both reads, with no `grove.toml`
+  line and no cache; production repositories are read too, worktrees and working trees are not. A document over
+  1 MiB is not read. One that is not JSON, has no `contract`, or fails the shape of a contract grove knows is
+  `unknown` with the reason, and the command exits 3; a contract grove does not know is listed and gives no items.
+  The reader is a `FactStore` keyed by (repository, commit, contract), so step 2's git notes can be added without
+  changing callers.
+- **`grove status`** has a **facts** section: each document's path, contract, producer, and for `tasks/1` a summary
+  (`3 active, 2 to review`).
+- **`grove facts [ADDRESS] [--contract NAME/MAJOR] [--json]`** prints the documents themselves, each with its
+  `source` (`facts:PATH`), `observed_at` and commit ([facts.md](docs/reference/cli/facts.md)).
+- **`task.review`**: notebook-kit's `tasks/1` turns into inbox items ([tasks.md](docs/reference/cli/tasks.md)). One
+  per active task whose `surface_on` (worked out by the kit: the earlier of `review_on` and `due`) is on or before
+  today, the host's local date; grove never reads frontmatter. Id `task:REPO_ID:PATH`; it is new again when the
+  task's `surface_on`, `status` or `updated` changes. Needs you; its step prints the task (`git -C CHECKOUT show
+  HEAD:PATH`, read). Nothing in a document becomes a command: the step is a fixed template, and the task's path is
+  used only when it is a file in the commit's tree.
+- `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `facts` source.
+- Tests: notebook-kit's `tasks/1` schema and fixtures (8017758) in `tests/contracts/`; a facts world
+  (`world.sh DIR facts`) with today pinned by `GROVE_TEST_TODAY`, which only the `test-hooks` feature reads.
+
 ## 0.13.0
 
 ### Added

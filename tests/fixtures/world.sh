@@ -213,12 +213,11 @@ fi
 if [ "$estate" = facts ]; then
   # task ID PATH TITLE STATUS ACTIVE UPDATED DUE REVIEW_ON SURFACE_ON: one tasks/1 task (null dates as null).
   task() {
-    local q='"'
     j() { if [ "$1" = null ]; then printf null; else printf '"%s"' "$1"; fi; }
     printf '    {"active": %s, "blocked_by": [], "blockers_open": [], "completed": %s, "contexts": [],\n' \
       "$5" "$( [ "$4" = completed ] && j "$6" || j null)"
-    printf '     "created": "2026-12-01", "description": "One sentence about %s.", "due": %s, "id": %s%s%s,\n' \
-      "$3" "$(j "$7")" "$q" "$1" "$q"
+    printf '     "created": "2026-12-01", "description": "One sentence about %s.", "due": %s, "id": "%s",\n' \
+      "$3" "$(j "$7")" "$1"
     printf '     "owner": "The owner", "path": "%s", "priority": null, "project": "tools", "review_on": %s,\n' \
       "$2" "$(j "$8")"
     printf '     "status": "%s", "surface_on": %s, "title": "%s", "updated": "%s"}' "$4" "$(j "$9")" "$3" "$6"

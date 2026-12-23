@@ -6,6 +6,13 @@
 //! looked up; otherwise `TZ` is parsed as a POSIX TZ string (`CST6CDT,M3.2.0,M11.1.0`). An empty `TZ` is UTC, as in
 //! the C library. When `TZ` is unset, the zone is `/etc/localtime`. When nothing can be read or parsed, the offset is
 //! 0 (UTC). Files over 1 MiB are refused. The zone is read once per process.
+//!
+//! Why no crate: std has no time zones, and the crates that do are each a cost AGENTS.md asks to avoid. `time` (in
+//! the tree through a dev dependency) gives the local offset only with its `local-offset` feature, which calls libc
+//! `localtime_r` and refuses (an error) in a process with more than one thread, as grove's reads are. `chrono` and
+//! `jiff` with their zone support add several crates (and `jiff` a bundled zone database) for one date a day;
+//! `iana-time-zone` names the zone but does not read it. Running `date +%F` would be a new execution on the read
+//! path. One date needs only the offset now: about 500 lines over files the C library reads anyway.
 
 use std::io::Read;
 use std::path::Path;

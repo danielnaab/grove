@@ -29,8 +29,9 @@ pub const OVER_CAP: &str = "over 1 MiB";
 
 /// Where facts about a commit are kept. A reader asks for (repository, commit, contract).
 pub trait FactStore: Sync {
-    /// The documents about `commit` of the repository whose main checkout is `repo`, in path order: only those under
-    /// `contract` when one is given (and those whose contract could not be read, which are unknown). `Err`: the store could not be read at all.
+    /// The documents about `commit` of the repository whose main checkout is `repo`, in path order: only those
+    /// under `contract` when one is given (and those whose contract could not be read, which are unknown). `Err`:
+    /// the store could not be read at all.
     fn documents(&self, repo: &Path, commit: &str, contract: Option<&str>) -> Result<Vec<Document>, String>;
 }
 

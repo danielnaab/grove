@@ -9,9 +9,11 @@ use std::path::Path;
 
 use common::{World, run};
 
+#[cfg(feature = "test-hooks")]
 const TASKS: &str = "notebook/tasks/tasks.facts.json";
 
 /// The ids of the tasks in a `grove facts --json` document.
+#[cfg(feature = "test-hooks")]
 fn task_ids(document: &serde_json::Value) -> Vec<String> {
     document["document"]["tasks"]
         .as_array()
@@ -240,8 +242,8 @@ fn a_partial_clone_is_never_fetched_into() {
     for doc in &docs {
         assert!(doc["unknown"].is_string(), "{doc}");
     }
-    run(world.grove(&["status", "lazy"]));
-    run(world.grove(&["inbox", "lazy"]));
+    assert_eq!(run(world.grove(&["status", "lazy"])).code, 3);
+    assert_eq!(run(world.grove(&["inbox", "lazy"])).code, 3);
     assert_eq!(packs(&lazy.join(".git")), before);
 }
 

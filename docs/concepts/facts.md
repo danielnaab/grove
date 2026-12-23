@@ -1,6 +1,7 @@
 ---
 status: current
 sources:
+  - "Repository facts, step 1 (docs/concepts/repository-facts.md §1-§3: the facts:PATH source), Daniel 2026-12-23"
   - grove design record, "Facts" (quoted in the G0 brief, 2026-11-21)
   - "grove forge adapters note (docs/concepts/forge.md), §2 and §7, decided by Daniel 2026-12-01"
 ---

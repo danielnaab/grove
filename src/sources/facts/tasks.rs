@@ -158,6 +158,7 @@ fn date(object: &Map<String, Value>, key: &str) -> Result<Option<Date>, String> 
         Ok(Some(text)) => Date::parse(text)
             .map(Some)
             .ok_or_else(|| format!("{key} is not a date (YYYY-MM-DD)")),
-        Err(_) => Err(format!("{key} is not a date or null")),
+        Err(e) if object.contains_key(key) => Err(e.replace("a string or null", "a date or null")),
+        Err(e) => Err(e),
     }
 }

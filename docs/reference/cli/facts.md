@@ -154,10 +154,10 @@ $ grove status notebook --json
 ## `grove facts`: the documents themselves
 
 `grove facts [ADDRESS] [--contract NAME/MAJOR] [--json]` prints the documents as parsed (keys sorted, numbers as
-JSON doubles), for a person who wants to see what a repository says, or an agent that wants the data rather than
-inbox items. ADDRESS is as for `grove ls` (default: every repository). Each document is headed by its repository,
-path, contract, producer and the commit it was read at; repositories without documents are counted in the summary
-line, not listed.
+serde_json reads them), for a person who wants to see what a repository says, or an agent that wants the data rather
+than inbox items. ADDRESS is as for `grove ls` (default: every repository). Each document is headed by its
+repository, path, contract, producer and the commit it was read at; repositories without documents are counted in
+the summary line, not listed.
 
 ```console
 $ grove facts notebook --contract build-info/1

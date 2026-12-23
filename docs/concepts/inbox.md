@@ -1,6 +1,7 @@
 ---
 status: current
 sources:
+  - "Repository facts, step 1 (docs/concepts/repository-facts.md §5: task.review), Daniel 2026-12-23"
   - "potting-shed: session record 2026-11-30, grove G2 revised (Decisions 1-14 and Defaults): notebook/records/sessions/2026-11/2026-11-30-grove-dashboard.md"
   - "potting-shed: grove design 2026-11-19, §3 The surface and §4 Facts (notebook/records/sessions/2026-11/2026-11-19-grove-design/design.md)"
   - "potting-shed: release flow task and its stage 3 design §2-§6 (notebook/tasks/2026-11/release-flow.md, notebook/records/sessions/2026-11/2026-11-28-roadmap-team/design-release-flow.md)"
@@ -671,7 +672,8 @@ gh-dash, lazygit and k9s, he decided:
   repository is cut at 16 characters and the reference at 10, with `…`. The CI mark of §15 moves into its column.
 - **Short verbs** (`inbox::words::WORDS`): one word of at most six characters, `Push`, `Sync` (Fast-forward),
   `Look` (See changes), `Clean`, `Review`, `Grant`, `Bump` (Upgrade pin), `Switch`, `Report`, `Fix`, `Prep`,
-  `Sign`, `Land` (Land plan, Land), `Tag` (Land and tag), `Open` (Open PR, Open CI), `Token` (Add token). The full
+  `Sign`, `Land` (Land plan, Land), `Tag` (Land and tag), `Open` (Open PR, Open CI), `Token` (Add token), `Task`
+  (Read task). The full
   verb stays in the detail pane, the status line, the menu, `grove show` and `grove inbox`.
 - **Whose**, one character: `●` yours, `◆` an agent's, `!` asks your review, from the `pull` fact; its words leave
   the title. Only pull requests have one.

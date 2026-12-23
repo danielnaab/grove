@@ -7,6 +7,7 @@ sources:
   - "Daniel's decisions after the build's review, 2026-12-23 (§7, 3-5): only regular files count, the step ends in `--`, the most overdue task first"
   - "An independent review of agent/repository-facts, 2026-12-23: the per-repository caps (§1) and one checkout per repository identity (§5)"
   - "A second independent review (3cb9b9e..d6551fd), 2026-12-23: the clone whose facts changed last decides and an unreadable clone HEAD is partial (§5), documents not held (§1), reasons counted per repository"
+  - "A third independent review (after #70), 2026-12-23: every value checked, invalid JSON of any contract unknown (§1, §3); ancestry before times, shallow and treeless clones partial (§5); reasons grouped by kind"
   - "graft at 0ab8f24: docs/specifications/graft/state-queries.md; notes/2026-03-06-grove-ui-review.md ('not cached')"
 ---
 
@@ -40,12 +41,13 @@ that pins it by generating the file.
 - **Size cap:** a document over 1 MiB is not read; its facts are `unknown` ("over 1 MiB").
 - **Per repository:** at most 64 documents, and at most 8 MiB of them, by their sizes before reading. A document past
   either is not read and is `unknown` (partial): "more than 64 documents in the tree", "the documents in the tree pass
-  8 MiB" (once the budget is passed, no later document is read). The 8 MiB is of input bytes. No command holds
-  the documents: each is checked as JSON with only `contract` and `producer` built, and only `tasks/1` is parsed in
-  full, to its tasks. The inbox holds its items; `grove status` the rows it prints; `grove facts` a document's bytes
-  until it is printed, parsing it once more and writing it as it is serialized. Repositories are read 8 at a time and
-  dropped before the next 8 (the review, 2026-12-23: 200 paths naming one 1 MiB blob had taken `grove status` to 3.2
-  GB).
+  8 MiB" (once the budget is passed, no later document is read). The 8 MiB is of input bytes. No command holds the
+  documents: each is checked as JSON down to every value (numbers, string escapes, UTF-8, serde_json's depth limit),
+  so any document a JSON reader would reject is `unknown` whatever its contract, yet only `contract` and `producer`
+  are built, and only `tasks/1` is parsed in full, to its tasks. The inbox holds its items; `grove status` the rows
+  it prints; `grove facts` a document's bytes until it is printed, parsing it once more and writing it as it is
+  serialized. Repositories are read 8 at a time and dropped before the next 8 (the review, 2026-12-23: 200 paths
+  naming one 1 MiB blob had taken `grove status` to 3.2 GB).
 - grove keeps no cache in step 1: listing and reading take milliseconds (593 paths in potting-shed: 18 ms). The
   blob id is the cache key if one is ever needed.
 
@@ -98,17 +100,30 @@ sequences included) reach the terminal when a person runs it (decided: §7, deci
   by notebook-kit; grove never reads frontmatter or knows the status vocabulary. It compares one date with today.
 - **id** `task:REPO_ID:PATH`, with the repository's canonical forge identity (inbox §2) and the task's path in the
   tree. **rev** covers `surface_on`, `status` and `updated`, so a task that was looked at and re-dated is new again.
-- **One checkout per repository:** two clones of one forge repository share its identity. The one whose facts
-  documents changed last decides for all its tasks: the committer time of the last commit reachable from its `HEAD`
-  that touched a `*.facts.json` path (`git log -1 --format='%H %ct' HEAD -- ':(glob)**/?*.facts.json'`, read only
-  for identities two checkouts share); with the same time, the first in path order. So a stale clone (behind, or
-  production and never fetched) cannot bring back a task the other re-dated, even with newer commits of other files
-  (the reviews, 2026-12-23). A clone whose `HEAD` cannot be read (not unborn) is left out and named: the facts
-  source is partial (`NAME: HEAD unreadable`), not quietly decided by the other. The inbox does not read the other
-  clones, so they give no items (`grove status` and `grove facts` still read each checkout). A shallow clone whose
-  last change to facts would be its boundary commit (git sees it add every file) counts as one whose facts never
-  changed. A clone on another branch whose last change to facts is newer decides too, even when that branch removed
-  the tasks document.
+- **One checkout per repository:** two clones of one forge repository share its identity, and one of them decides
+  for all its tasks. The clones are taken in path order; a later one replaces the one kept only when it is newer:
+  - **Same commit:** the one kept stays (the first in path order).
+  - **One `HEAD` an ancestor of the other's:** the descendant decides, whatever its times say
+    (`git merge-base --is-ancestor`, read in a clone that has both commits, the later one first; never a fetch). So
+    a clone strictly ahead decides even when `git log`'s history simplification would give it an older facts change
+    (it merged a side branch whose re-date won). Ancestry is known only where one clone has the other's `HEAD`.
+  - **Otherwise** (diverged, or neither has the other's `HEAD`): the one whose facts documents changed last, by the
+    committer time of the last commit reachable from its `HEAD` that touched a `*.facts.json` path (`git log -1
+    --format='%H %ct' HEAD -- ':(glob)**/?*.facts.json'`); with the same time, the one kept. A clone no such commit
+    touched, or whose `HEAD` is unborn, is older than any that has one. So a stale clone (behind, or production and
+    never fetched) cannot bring back a task the other re-dated, even with newer commits of other files.
+  - **A time that cannot be known** counts as no change, and the facts source is partial, naming the comparison: a
+    shallow clone whose last change to facts would be its boundary commit (git sees it add every file: `NAME:
+    shallow, cannot tell whether it is newer than OTHER`), or one whose history `git log` cannot read (a treeless
+    clone lacks older trees, and reads never fetch: `NAME: history unreadable, cannot tell whether it is newer than
+    OTHER`). Only a comparison that needs the time says so: a treeless or shallow clone that is ahead decides
+    quietly.
+  - **A clone whose `HEAD` cannot be read** (not unborn) is left out and named: the source is partial (`NAME: HEAD
+    unreadable`), not quietly decided by the other.
+
+  The inbox does not read the other clones, so they give no items (`grove status` and `grove facts` still read each
+  checkout). A clone on another branch that descends from the other's `HEAD`, or has diverged and changed facts
+  later, decides too, even when that branch removed the tasks document (the reviews, 2026-12-23).
 - **Order:** within the tasks group, the most overdue task first (`surface_on` ascending, then id; §7, decision 5).
 - **Title:** `potting-shed: review orchestrator-sampling (review_on 2027-01-04)`, or `(due …)`, with `overdue N d`
   when the date is past.

@@ -24,8 +24,12 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   today, the host's local date; grove never reads frontmatter. Id `task:REPO_ID:PATH`; it is new again when the
   task's `surface_on`, `status` or `updated` changes. Needs you; its step prints the task (`git -C CHECKOUT show
   HEAD:PATH`, read). Nothing in a document becomes a command: the step is a fixed template, and the task's path is
-  used only when it is a file in the commit's tree.
-- `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `facts` source.
+  used only when it is a file in the commit's tree; when it is not, the item has nothing to run. The items are in
+  a group of their own, `tasks` (`2 need you: 2 tasks`).
+- **The inbox's `facts` source**: any unreadable facts document makes the inbox partial (`? facts: REPO: PATH:
+  reason`, exit 3), as in `grove status` and `grove facts`.
+- `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `sources.facts`; the `task.review` item's
+  facts (`task`, `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `commit`, `path`, `tree_path`).
 - Tests: notebook-kit's `tasks/1` schema and fixtures (8017758) in `tests/contracts/`; a facts world
   (`world.sh DIR facts`) with today pinned by `GROVE_TEST_TODAY`, which only the `test-hooks` feature reads.
 

@@ -207,7 +207,7 @@ fi
 #   home/src/worktrees/notebook/draft   notebook's worktree
 #   home/src/broken     local only: bad.facts.json (not JSON), big.facts.json (over 1 MiB) and
 #                       notebook/schema.facts.json (tasks/1 without its tasks): each unknown, partial
-#   home/src/stray      local only: stray.facts.json, a valid tasks/1 whose surfaced tasks name paths that are not
+#   home/src/stray      a clone of daniel/stray: stray.facts.json, a valid tasks/1 whose surfaced tasks name paths that are not
 #                       files at HEAD (../../.ssh/id_ed25519, and a file that is not there): items without a step
 #   home/src/plain      local only, no facts files
 if [ "$estate" = facts ]; then
@@ -272,13 +272,15 @@ if [ "$estate" = facts ]; then
   g -C "$src/broken" add .
   g -C "$src/broken" commit -q -m "broken: facts grove cannot read"
 
-  g init -q "$src/stray"
+  remote stray
+  clone stray
   tasks_doc \
     "$(task outside ../../.ssh/id_ed25519 "Read a key" ready true 2026-12-20 2027-01-04 null 2027-01-04)" \
     "$(task gone notebook/tasks/gone.md "A task whose file is gone" ready true 2026-12-20 null 2027-01-05 2027-01-05)" \
     >"$src/stray/stray.facts.json"
   g -C "$src/stray" add .
   g -C "$src/stray" commit -q -m "stray: tasks whose paths are not files here"
+  g -C "$src/stray" push -q origin main
 
   g init -q "$src/plain"
   commit "$src/plain" README "plain: initial"

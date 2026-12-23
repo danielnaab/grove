@@ -138,20 +138,39 @@ $ grove show task:git.example.org/daniel/notebook:notebook/tasks/2026-12/orchest
 
 `stray` commits a valid `tasks/1` document whose two surfaced tasks name paths that are not files at its `HEAD`.
 They are items with nothing to run (`none`), and each one's sentence says why: "Its path, ../../.ssh/id_ed25519, is
-not a file at HEAD, so grove has nothing to run". (`stray` has no remote, so its items' ids, and their handles, hold
-its checkout's path, which differs from world to world.)
+not a file at HEAD, so grove has nothing to run".
 
 ```console
 $ grove inbox stray
 ? 3
 tasks
-  [..]  Read task  stray: review gone (review_on 2027-01-05)               none
-  [..]  Read task  stray: review id_ed25519 (due 2027-01-04, overdue 1 d)  none
+  3b9a58  Read task  stray: review gone (review_on 2027-01-05)               none
+  dd0f3d  Read task  stray: review id_ed25519 (due 2027-01-04, overdue 1 d)  none
 
 2 need you: 2 tasks
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
 ? facts: broken: bad.facts.json: not JSON: EOF while parsing a list at line 2 column 0; broken: big.facts.json: over 1 MiB; broken: notebook/schema.facts.json: not tasks/1: tasks is missing
+
+```
+
+The path stays a fact, shown, and `grove do` has nothing to run (exit 10):
+
+```console
+$ grove show dd0f3d
+Read task · stray: review id_ed25519 (due 2027-01-04, overdue 1 d)
+The task "Read a key" (ready) asks to be looked at: it is due 2027-01-04. Its path, ../../.ssh/id_ed25519, is not a file at HEAD, so grove has nothing to run: look at the notebook's tasks.
+
+nothing to run
+...
+  tree_path   ../../.ssh/id_ed25519                     facts:stray.facts.json, now
+  updated     2026-12-20                                facts:stray.facts.json, now
+
+$ grove do dd0f3d --execute
+? 10
+task.review  dd0f3d  stray: review id_ed25519 (due 2027-01-04, overdue 1 d)
+  on testhost, class none
+not run: there is nothing to run
 
 ```
 

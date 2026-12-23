@@ -74,7 +74,7 @@ the transcripts do not age.
 |---|---|
 | `notebook` | a clone of `daniel/notebook`. `notebook/tasks/tasks.facts.json` (`tasks/1`): `orchestrator-sampling` (review today), `publish-guide` (due 2027-01-02, overdue 3 d), `try-search` (review 2027-01-20, not yet), `pick-host/README.md` (completed), and their task files; `build/info.facts.json` (`build-info/1`, a contract grove does not know). Its working tree edits the tasks document without committing, and its worktree `~/src/worktrees/notebook/draft` commits another one: neither is read |
 | `broken` | local only: `bad.facts.json` (not JSON), `big.facts.json` (over 1 MiB), `notebook/schema.facts.json` (`tasks/1` without its tasks): each unknown, so the read is partial |
-| `stray` | local only: a valid `tasks/1` whose surfaced tasks name `../../.ssh/id_ed25519` and a file that is not there: items without a step |
+| `stray` | a clone of `daniel/stray`: a valid `tasks/1` whose surfaced tasks name `../../.ssh/id_ed25519` and a file that is not there: items without a step |
 | `plain` | local only, no facts files |
 
 ## How the tests run it

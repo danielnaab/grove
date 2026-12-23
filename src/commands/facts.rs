@@ -22,7 +22,7 @@ pub const SOURCE: &str = "facts";
 
 pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Result<Exit> {
     if let Some(c) = contract {
-        if !contract_name(c) {
+        if !crate::sources::facts::is_contract_name(c) {
             return Err(Error::new(format!(
                 "--contract takes NAME/MAJOR, such as tasks/1, not {}",
                 facts::shown(c)
@@ -176,20 +176,6 @@ pub(crate) fn short(commit: &str) -> &str {
     commit.get(..8).unwrap_or(commit)
 }
 
-/// `NAME/MAJOR`, as a document's `contract` is: a lowercase name (letters, digits, `-`, `_`, `.`), a slash, a whole
-/// number.
-fn contract_name(text: &str) -> bool {
-    let Some((name, major)) = text.split_once('/') else {
-        return false;
-    };
-    !name.is_empty()
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || matches!(b, b'-' | b'_' | b'.'))
-        && !major.is_empty()
-        && major.bytes().all(|b| b.is_ascii_digit())
-}
-
 /// What a document's JSON carries besides its facts: the committed document (`grove facts`) or a one-line summary
 /// for a contract grove knows (`grove status`).
 #[derive(Clone, Copy)]
@@ -271,20 +257,6 @@ impl<'a> DocJson<'a> {
             unknown: doc.value.as_ref().err().map(String::as_str),
             source: doc.source(),
             observed_at: output::timestamp(ctx.now),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn contract_names() {
-        assert!(contract_name("tasks/1"));
-        assert!(contract_name("build-info/12"));
-        for bad in ["tasks", "tasks/", "/1", "Tasks/1", "tasks/v1", "tasks/1/2", ""] {
-            assert!(!contract_name(bad), "{bad}");
         }
     }
 }

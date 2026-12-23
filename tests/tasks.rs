@@ -47,7 +47,7 @@ fn reads_the_main_checkouts_head_only() {
     let world = World::facts();
     let items = tasks(&world, common::TODAY);
     let ids = ids(&items);
-    let stray = format!("task:testhost:{}:", world.src("stray").display());
+    let stray = "task:git.example.org/daniel/stray:";
     assert_eq!(
         ids,
         [

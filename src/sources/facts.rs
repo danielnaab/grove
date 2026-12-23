@@ -138,7 +138,7 @@ pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
 }
 
 /// `NAME/MAJOR`: a lowercase name (letters, digits, `-`, `_`, `.`), a slash, and a whole number.
-fn is_contract_name(text: &str) -> bool {
+pub fn is_contract_name(text: &str) -> bool {
     let Some((name, major)) = text.split_once('/') else {
         return false;
     };

@@ -159,18 +159,14 @@ pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
         doc.value = Err(OVER_CAP.into());
         return;
     }
-    // The whole document is checked as JSON, but only `contract` and `producer` are built (`Head`): the rest is
-    // skipped without allocating. Only a contract grove knows is parsed in full, to its body.
+    // The whole document is checked as JSON, as a value parse checks it (`Checked`), but only `contract` and
+    // `producer` are built (`Head`): the rest is not kept. Only a contract grove knows is parsed in full, to its body.
     let first = bytes.iter().find(|b| !b.is_ascii_whitespace());
     if first != Some(&b'{') {
-        doc.value = Err(match serde_json::from_slice::<serde::de::IgnoredAny>(bytes) {
+        doc.value = Err(match serde_json::from_slice::<Checked>(bytes) {
             Err(e) => format!("not JSON: {e}"),
             Ok(_) => "not a JSON object".into(),
         });
-        return;
-    }
-    if too_deep(bytes) {
-        doc.value = Err(format!("not JSON: nested deeper than {MAX_DEPTH}"));
         return;
     }
     let head: Head = match serde_json::from_slice(bytes) {
@@ -211,7 +207,7 @@ pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
 }
 
 /// What every document is read for: its `contract` and `producer`, as a JSON value reads them (the last of a
-/// duplicated key; `null` is there). The rest is checked as JSON and skipped.
+/// duplicated key; `null` is there). The rest is checked as JSON (`Checked`) and not kept.
 struct Head {
     contract: Option<Value>,
     producer: Option<Value>,
@@ -235,7 +231,7 @@ impl<'de> serde::Deserialize<'de> for Head {
                         "contract" => head.contract = Some(map.next_value()?),
                         "producer" => head.producer = Some(map.next_value()?),
                         _ => {
-                            map.next_value::<serde::de::IgnoredAny>()?;
+                            map.next_value::<Checked>()?;
                         }
                     }
                 }
@@ -246,36 +242,50 @@ impl<'de> serde::Deserialize<'de> for Head {
     }
 }
 
-/// The deepest nesting of arrays and objects a document may have: `serde_json`'s own limit for a value, which
-/// skipping (`IgnoredAny`) does not apply, so `Head` alone would accept a document no reader could parse.
-const MAX_DEPTH: usize = 128;
+/// A JSON value, checked as a value parse checks it and not kept: every value is read through `deserialize_any`,
+/// so numbers (in range), strings (their escapes and UTF-8) and `serde_json`'s nesting limit are checked, where
+/// skipping (`IgnoredAny`) checks only the syntax.
+struct Checked;
 
-/// Whether `bytes` (JSON) nest arrays and objects deeper than [`MAX_DEPTH`], brackets in strings aside.
-fn too_deep(bytes: &[u8]) -> bool {
-    let (mut depth, mut in_string, mut escaped) = (0usize, false, false);
-    for &b in bytes {
-        if in_string {
-            match b {
-                _ if escaped => escaped = false,
-                b'\\' => escaped = true,
-                b'"' => in_string = false,
-                _ => {}
-            }
-            continue;
-        }
-        match b {
-            b'"' => in_string = true,
-            b'[' | b'{' => {
-                depth += 1;
-                if depth > MAX_DEPTH {
-                    return true;
-                }
-            }
-            b']' | b'}' => depth = depth.saturating_sub(1),
-            _ => {}
-        }
+impl<'de> serde::Deserialize<'de> for Checked {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Checked, D::Error> {
+        deserializer.deserialize_any(Checked)
     }
-    false
+}
+
+impl<'de> serde::de::Visitor<'de> for Checked {
+    type Value = Checked;
+    fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("a JSON value")
+    }
+    fn visit_bool<E>(self, _: bool) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+    fn visit_i64<E>(self, _: i64) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+    fn visit_u64<E>(self, _: u64) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+    fn visit_f64<E>(self, _: f64) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+    fn visit_str<E>(self, _: &str) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+    fn visit_unit<E>(self) -> Result<Checked, E> {
+        Ok(Checked)
+    }
+    fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Checked, A::Error> {
+        while seq.next_element::<Checked>()?.is_some() {}
+        Ok(Checked)
+    }
+    fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Checked, A::Error> {
+        while map.next_key::<Checked>()?.is_some() {
+            map.next_value::<Checked>()?;
+        }
+        Ok(Checked)
+    }
 }
 
 /// `NAME/MAJOR`: a lowercase name (letters, digits, `-`, `_`, `.`), a slash, and a whole number.
@@ -313,9 +323,11 @@ pub struct Document {
 }
 
 impl Document {
-    /// The document, parsed again from its bytes, to print it; `None` when they were not kept.
-    pub fn document(&self) -> Option<Value> {
-        self.raw.as_deref().and_then(|b| serde_json::from_slice(b).ok())
+    /// The document, parsed again from its bytes, to print it; `None` when they were not kept. A document that was
+    /// read is checked as this parse checks it (`Checked`), so it parses again; if it ever does not, the error is
+    /// kept, never a `null`.
+    pub fn document(&self) -> Option<serde_json::Result<Value>> {
+        self.raw.as_deref().map(serde_json::from_slice)
     }
 
     /// A document at `entry` of `commit`, not read yet.
@@ -565,19 +577,6 @@ mod tests {
             doc(br#"{"contract": null}"#).value.unwrap_err(),
             "contract is not NAME/MAJOR"
         );
-        // Nested deeper than serde_json reads a value (128): not JSON grove reads, whatever the contract.
-        let deep = format!(
-            r#"{{"contract": "deep/1", "d": {}0{}}}"#,
-            "[".repeat(200),
-            "]".repeat(200)
-        );
-        assert!(doc(deep.as_bytes()).value.unwrap_err().starts_with("not JSON: "));
-        let fine = format!(
-            r#"{{"contract": "deep/1", "d": {}0{}}}"#,
-            "[".repeat(100),
-            "]".repeat(100)
-        );
-        assert!(doc(fine.as_bytes()).value.is_ok());
         // Brackets inside strings are text.
         let text = format!(r#"{{"contract": "deep/1", "d": "{}\"]"}}"#, "[".repeat(300));
         assert!(
@@ -585,6 +584,63 @@ mod tests {
             "{:?}",
             doc(text.as_bytes()).value
         );
+    }
+
+    /// What a value parse rejects, every document is unknown for, whatever its contract: numbers out of range, a
+    /// lone surrogate escape, a string that is not UTF-8, and `serde_json`'s nesting limit (exactly where a full
+    /// parse stops).
+    #[test]
+    fn invalid_json_is_unknown_whatever_the_contract() {
+        let mut bad: Vec<Vec<u8>> = vec![
+            br#"{"contract": "x/1", "d": 1e999}"#.to_vec(),
+            br#"{"contract": "x/1", "d": -1e999}"#.to_vec(),
+            br#"{"contract": "x/1", "d": "\ud800"}"#.to_vec(),
+            br#"{"contract": "x/1", "\ud800": 1}"#.to_vec(),
+            b"{\"contract\": \"x/1\", \"d\": \"\xff\"}".to_vec(),
+            b"{\"contract\": \"x/1\", \"\xc3\": 1}".to_vec(),
+        ];
+        for depth in [126, 127, 128, 129, 200] {
+            // The document itself is one level: `depth` levels in all.
+            let inner = depth - 1;
+            let text = format!(
+                r#"{{"contract": "x/1", "d": {}0{}}}"#,
+                "[".repeat(inner),
+                "]".repeat(inner)
+            );
+            let full = serde_json::from_slice::<Value>(text.as_bytes());
+            let read = doc(text.as_bytes());
+            assert_eq!(
+                full.is_ok(),
+                read.value.is_ok(),
+                "{depth} levels: {:?}",
+                read.value
+            );
+            if full.is_err() {
+                bad.push(text.into_bytes());
+            }
+        }
+        // 127 levels read, 128 do not.
+        assert_eq!(bad.len(), 6 + 3);
+        for bytes in &bad {
+            assert!(serde_json::from_slice::<Value>(bytes).is_err());
+            let read = doc(bytes);
+            let reason = read.value.unwrap_err();
+            assert!(
+                reason.starts_with("not JSON: "),
+                "{}: {reason}",
+                String::from_utf8_lossy(bytes)
+            );
+        }
+        // Not an object, invalid all the same.
+        for bytes in [&b"1e999"[..], br#""\ud800""#, b"[\"\xff\"]"] {
+            assert!(doc(bytes).value.unwrap_err().starts_with("not JSON: "));
+        }
+        // What is valid still reads: escapes, a pair of surrogates, big and small numbers.
+        let fine = doc(
+            r#"{"contract": "x/1", "d": ["\ud83d\ude00", "\u00e9\n", 1e308, -0, 18446744073709551616, "é"]}"#
+                .as_bytes(),
+        );
+        assert!(fine.value.is_ok(), "{:?}", fine.value);
     }
 
     #[test]

@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use super::Setup;
+use super::facts::{Body as FactsBody, RepoJson, producer_display, short};
 use crate::context::Context;
 use crate::error::Result;
 use crate::exit::Exit;
@@ -11,6 +12,7 @@ use crate::fact::Fact;
 use crate::observe::{Observed, ahead_behind, tree_display};
 use crate::output::{self, Table};
 use crate::sources::Report;
+use crate::sources::facts::{self, RepoFacts, TreeStore};
 
 /// Labels are padded to the longest one, so every section's columns line up.
 const LABEL_WIDTH: usize = "production".len();
@@ -21,23 +23,33 @@ pub fn run(ctx: &Context, address: &str) -> Result<Exit> {
     let observer = setup.observer(ctx);
     let repo = observer.observe(&[i]).remove(0);
     let report = observer.report(std::slice::from_ref(&repo));
-    let exit = if report.partial() { Exit::Partial } else { Exit::Ok };
+    // Repository facts: the documents at the main checkout's HEAD (repository-facts note §3).
+    let facts = facts::at_head(&TreeStore, &repo.path, None);
+    let facts_partial = facts.as_ref().map_or(true, RepoFacts::partial);
+    let exit = if report.partial() || facts_partial {
+        Exit::Partial
+    } else {
+        Exit::Ok
+    };
 
     if ctx.json {
         #[derive(Serialize)]
         struct Body<'a> {
             repo: &'a Observed,
+            facts: RepoJson<'a>,
             sources: &'a Report,
         }
         output::print_json(
             "status",
             Body {
                 repo: &repo,
+                facts: RepoJson::of(ctx, &facts, FactsBody::Summary),
                 sources: &report,
             },
         );
     } else {
         crate::out!("{}", render(ctx, &repo));
+        crate::out!("{}", render_facts(ctx, &facts));
     }
     Ok(exit)
 }
@@ -134,6 +146,59 @@ fn render(ctx: &Context, repo: &Observed) -> String {
     });
     out.push_str(&section.render());
     out
+}
+
+/// The facts section: one row per document at the main checkout's `HEAD` (its contract, producer and, for a
+/// contract grove knows, a summary), each with its source (`facts:PATH`) and age; `none` when there are none.
+fn render_facts(ctx: &Context, facts: &std::result::Result<RepoFacts, String>) -> String {
+    let source = super::facts::SOURCE;
+    let facts = match facts {
+        Ok(facts) => facts,
+        Err(reason) => {
+            let fact = Fact::<()>::unknown(facts::shown(reason), source, ctx.now);
+            let mut section = Section::new();
+            section
+                .0
+                .row([format!("{:<LABEL_WIDTH$}", "?"), fact.provenance(ctx.now)]);
+            return format!("\nfacts\n{}", section.render());
+        }
+    };
+    let heading = facts
+        .commit
+        .as_deref()
+        .map_or_else(|| "facts".to_string(), |c| format!("facts at {}", short(c)));
+    let mut section = Section::new();
+    if facts.documents.is_empty() {
+        let none = if facts.commit.is_some() {
+            "none"
+        } else {
+            "none (no commit yet)"
+        };
+        let fact = Fact::known((), source, ctx.now);
+        section
+            .0
+            .row([format!("{none:<LABEL_WIDTH$}"), fact.provenance(ctx.now)]);
+    }
+    let today = crate::date::today(ctx.now);
+    for doc in &facts.documents {
+        let contract = doc.contract.as_deref().map_or_else(|| "?".into(), facts::shown);
+        let summary = match &doc.value {
+            Ok(_) => doc.summary(today).unwrap_or_default(),
+            Err(_) => "?".into(),
+        };
+        let fact = Fact {
+            value: doc.value.as_ref().map(|_| ()).map_err(|e| facts::shown(e)),
+            source: facts::shown(&doc.source()),
+            observed_at: ctx.now,
+        };
+        section.0.row([
+            format!("{contract:<LABEL_WIDTH$}"),
+            producer_display(doc),
+            summary,
+            fact.provenance(ctx.now),
+        ]);
+    }
+    format!("\n{heading}\n{}", section.render())
 }
 
 /// A fact's source and time, for a row that shows one part of its value.

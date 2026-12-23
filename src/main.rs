@@ -52,6 +52,9 @@ fn run(ctx: &Context, command: Command) -> error::Result<Exit> {
     match command {
         Command::Ls { address, path } => commands::ls::run(ctx, address.as_deref(), path),
         Command::Status { address } => commands::status::run(ctx, &address),
+        Command::Facts { address, contract } => {
+            commands::facts::run(ctx, address.as_deref(), contract.as_deref())
+        }
         Command::Sync { address } => commands::sync::run(ctx, address.as_deref()),
         Command::Open {
             address,

@@ -2,13 +2,16 @@
 status: draft
 sources:
   - grove design record, "Facts", "Read only" (quoted in the G0 brief, 2026-11-21)
+  - "docs/concepts/repository-facts.md §3 (the facts section; Daniel's decisions, 2026-12-23)"
 ---
 
 # grove status
 
 `grove status [ADDRESS] [--json]` shows everything grove knows about one repository. There is one section per
-checkout (the main checkout first, then worktrees) and one for the repository. Each fact shows its source and
-age. `now` means it was read during this command. ADDRESS defaults to `.`, the repository you are in.
+checkout (the main checkout first, then worktrees), one for the repository, and one for its
+[repository facts](facts.md): the `*.facts.json` documents committed at the main checkout's `HEAD`, headed by that
+commit (`none` here: these repositories commit none). Each fact shows its source and age. `now` means it was read
+during this command. ADDRESS defaults to `.`, the repository you are in.
 
 ```console
 $ grove status beta
@@ -28,6 +31,9 @@ repository
   tags        @tools                                          grove.toml:8, now
   production  no                                              grove.toml, now
   last sync   none recorded                                   grove state, now
+
+facts at [..]
+  none        facts, now
 
 ```
 
@@ -59,6 +65,9 @@ repository
   production  yes, on testhost: observed only                  grove.toml:12, now
   last sync   none recorded                                    grove state, now
 
+facts at [..]
+  none        facts, now
+
 ```
 
 ## Errors
@@ -80,7 +89,8 @@ grove: status takes one repository, and @tools has 2: alpha, beta
 
 ## JSON
 
-The repository object is the same one `grove ls --json` lists. Errors are JSON too.
+The repository object is the same one `grove ls --json` lists; `facts` is the facts section ([facts.md](facts.md)).
+Errors are JSON too.
 
 ```console
 $ grove status delta --json
@@ -159,6 +169,12 @@ $ grove status delta --json
         }
       }
     ]
+  },
+  "facts": {
+    "commit": "[..]",
+    "documents": [],
+    "source": "facts",
+    "observed_at": "[..]"
   },
   "sources": {
     "git": {

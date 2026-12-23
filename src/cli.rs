@@ -11,7 +11,10 @@ use clap::{CommandFactory, Parser, Subcommand};
 /// checks), so a new one cannot drop out of the help.
 pub const SECTIONS: [(&str, &[&str]); 4] = [
     ("Daily", &["inbox", "show", "do", "log"]),
-    ("Look", &["ls", "status", "forge", "rollout", "here", "open"]),
+    (
+        "Look",
+        &["ls", "status", "facts", "forge", "rollout", "here", "open"],
+    ),
     ("Hide", &["snooze", "dismiss", "unhide"]),
     ("Other", &["ask", "sync", "watch", "config", "help"]),
 ];
@@ -85,6 +88,14 @@ pub enum Command {
         /// A name, owner/name, path or `.`
         #[arg(default_value = ".")]
         address: String,
+    },
+    /// The facts documents repositories commit (*.facts.json at HEAD), as committed
+    Facts {
+        /// A name, owner/name, path, `.` or @group (default: every repository)
+        address: Option<String>,
+        /// Only documents under this contract, NAME/MAJOR (such as tasks/1), and those whose contract is unknown
+        #[arg(long, value_name = "NAME/MAJOR")]
+        contract: Option<String>,
     },
     /// Fetch every remote, in parallel. Never merges
     Sync {
@@ -277,6 +288,7 @@ impl Command {
         match self {
             Command::Ls { .. } => "ls",
             Command::Status { .. } => "status",
+            Command::Facts { .. } => "facts",
             Command::Sync { .. } => "sync",
             Command::Open { .. } => "open",
             Command::Rollout { .. } => "rollout",

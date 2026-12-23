@@ -4,6 +4,7 @@
 pub mod ask;
 pub mod config_check;
 pub mod do_;
+pub mod facts;
 pub mod forge;
 pub mod here;
 pub mod hide;

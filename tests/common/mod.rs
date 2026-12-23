@@ -205,6 +205,30 @@ impl World {
         String::from_utf8_lossy(&out.stdout).into_owned()
     }
 
+    /// `git ARGS` in `dir` as [`World::git`], with the author and committer date `date` (`2027-01-03T12:00:00Z`).
+    pub fn git_at(&self, dir: &Path, date: &str, args: &[&str]) -> String {
+        let out = Command::new(which("git"))
+            .env_clear()
+            .envs(self.env())
+            .env("GIT_AUTHOR_NAME", "Fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@example.org")
+            .env("GIT_COMMITTER_NAME", "Fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@example.org")
+            .env("GIT_AUTHOR_DATE", date)
+            .env("GIT_COMMITTER_DATE", date)
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
     pub fn src(&self, name: &str) -> PathBuf {
         self.home.join("src").join(name)
     }

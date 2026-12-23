@@ -633,6 +633,20 @@ pub fn blob_by_id(top: &Path, oid: &str) -> Result<Option<Vec<u8>>> {
     Ok(out.status.success().then_some(out.stdout))
 }
 
+/// The committer time of the last commit reachable from `HEAD` that changed a path matching `pathspec` (`git log -1
+/// --format=%ct HEAD -- PATHSPEC`); `None` when no commit did. An error when git fails (no `HEAD` commit).
+pub fn last_change(dir: &Path, pathspec: &str) -> Result<std::result::Result<Option<SystemTime>, String>> {
+    let Some(out) = read(dir, &["log", "-1", "--format=%ct", "HEAD", "--", pathspec])? else {
+        return Ok(Err(format!(
+            "git log HEAD -- {pathspec} failed in {}",
+            dir.display()
+        )));
+    };
+    Ok(Ok(out.trim().parse().ok().map(|secs| {
+        SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(secs)
+    })))
+}
+
 /// Whether `HEAD` is unborn: it names a branch that does not exist yet (a repository with no commit). A `HEAD` that
 /// names a broken ref, or one git cannot read at all, is not (`git show-ref` exits 1 only for a missing ref).
 pub fn head_unborn(dir: &Path) -> Result<bool> {

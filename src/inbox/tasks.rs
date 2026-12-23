@@ -31,9 +31,9 @@ pub const KIND: &str = "task.review";
 
 pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
     let today = crate::date::today(ctx.now);
-    let deciding = deciding(ctx, &setup.repos);
+    let (deciding, unreadable) = deciding(ctx, &setup.repos);
     let mut drafts = Vec::new();
-    let mut failed = Vec::new();
+    let mut failed = unreadable;
     // Ids already made: one item per id, whichever document and task comes first, in path order.
     let mut seen = std::collections::HashSet::new();
     // 8 repositories at a time (`parallel::map`'s workers): their parsed `tasks/1` are dropped once their drafts are
@@ -54,9 +54,11 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
                     continue;
                 }
             };
+            // (reason, path) of each document not read, said once per reason below.
+            let mut unread: Vec<(String, String)> = Vec::new();
             for doc in &facts.documents {
                 if let Err(why) = &doc.value {
-                    failed.push(format!("{}: {}: {}", repo.name, shown(&doc.path), shown(why)));
+                    unread.push((shown(why), shown(&doc.path)));
                     continue;
                 }
                 let Some(tasks) = doc.tasks() else { continue };
@@ -69,7 +71,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
                     Ok(files) => files,
                     Err(why) => {
                         // The tasks still show, without steps; the source says why.
-                        failed.push(format!("{}: {}: {}", repo.name, shown(&doc.path), shown(&why)));
+                        unread.push((shown(&why), shown(&doc.path)));
                         facts::Files::default()
                     }
                 };
@@ -80,6 +82,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
                     }
                 }
             }
+            failed.extend(unread_reasons(&repo.name, &unread));
         }
     }
     let state = if failed.is_empty() {
@@ -90,30 +93,75 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
     (drafts, state)
 }
 
-/// The checkouts whose tasks count: per repository identity (two clones of one forge repository share one), the one
-/// whose `HEAD` commit is newest decides for all its tasks, so a stale clone (behind, or never fetched) cannot bring
-/// back a task the other re-dated; with the same commit time, the first in path order. A checkout whose `HEAD` time
-/// cannot be read is older than any that can.
-fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> Vec<&'a Repo> {
+/// A repository's documents not read, for the source's reason: `NAME: PATH: REASON` for one, `NAME: N documents not
+/// read (REASON)` for several with one reason; in the order each reason first came.
+fn unread_reasons(name: &str, unread: &[(String, String)]) -> Vec<String> {
+    let mut reasons: Vec<(&str, Vec<&str>)> = Vec::new();
+    for (reason, path) in unread {
+        match reasons.iter_mut().find(|(r, _)| r == reason) {
+            Some((_, paths)) => paths.push(path),
+            None => reasons.push((reason, vec![path])),
+        }
+    }
+    reasons
+        .into_iter()
+        .map(|(reason, paths)| match paths.as_slice() {
+            [one] => format!("{name}: {one}: {reason}"),
+            _ => format!("{name}: {} documents not read ({reason})", paths.len()),
+        })
+        .collect()
+}
+
+/// The checkouts whose tasks count, and the shared checkouts whose `HEAD` could not be read (`NAME: HEAD unreadable`).
+/// Per repository identity (two clones of one forge repository share one), the one whose facts documents changed
+/// last decides for all its tasks: the committer time of the last commit reachable from its `HEAD` that touched a
+/// `*.facts.json` path. So a stale clone (behind, or never fetched) cannot bring back a task the other re-dated, even
+/// with newer commits of other files. With the same time, the first in path order; a clone whose documents no commit
+/// touched (or whose `HEAD` is unborn) is older than any that has some. A clone whose `HEAD` cannot be read is left
+/// out, and named, so the source is partial rather than quietly decided by the other.
+fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, Vec<String>) {
     let identities: Vec<String> = repos.iter().map(|r| repo_identity(ctx, r)).collect();
     let shared = |id: &String| identities.iter().filter(|i| *i == id).count() > 1;
-    // `HEAD`'s time only where two checkouts share an identity: one git read each, none for the rest.
+    // Only where two checkouts share an identity: one or two git reads each, none for the rest.
     let times = crate::parallel::map(&identities.iter().zip(repos).collect::<Vec<_>>(), |(id, r)| {
-        if shared(id) {
-            crate::git::commit(&r.path, "HEAD").ok().flatten().map(|c| c.time)
-        } else {
-            None
-        }
+        if shared(id) { facts_changed(r) } else { Ok(None) }
     });
     let mut chosen: Vec<(String, &Repo, Option<std::time::SystemTime>)> = Vec::new();
+    let mut unreadable = Vec::new();
     for ((repo, time), identity) in repos.iter().zip(times).zip(identities.iter().cloned()) {
+        let time = match time {
+            Ok(time) => time,
+            Err(()) => {
+                unreadable.push(format!("{}: HEAD unreadable", repo.name));
+                continue;
+            }
+        };
         match chosen.iter_mut().find(|(id, _, _)| *id == identity) {
             Some(slot) if time > slot.2 => *slot = (identity, repo, time),
             Some(_) => {}
             None => chosen.push((identity, repo, time)),
         }
     }
-    chosen.into_iter().map(|(_, repo, _)| repo).collect()
+    (chosen.into_iter().map(|(_, repo, _)| repo).collect(), unreadable)
+}
+
+/// When `repo`'s facts documents last changed, as of its `HEAD`; `None` when no commit touched one or `HEAD` is
+/// unborn. `Err`: `HEAD` (or git) could not be read.
+fn facts_changed(repo: &Repo) -> Result<Option<std::time::SystemTime>, ()> {
+    match crate::git::rev_parse(&repo.path, "HEAD^{commit}") {
+        Ok(Some(_)) => {}
+        Ok(None) => {
+            return match crate::git::head_unborn(&repo.path) {
+                Ok(true) => Ok(None),
+                _ => Err(()),
+            };
+        }
+        Err(_) => return Err(()),
+    }
+    match crate::git::last_change(&repo.path, ":(glob)**/*.facts.json") {
+        Ok(Ok(time)) => Ok(time),
+        _ => Err(()),
+    }
 }
 
 /// `(review_on 2027-01-05)`, `(due 2027-01-02, overdue 3 d)`: the date `surface_on` is, `review_on` first.

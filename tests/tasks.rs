@@ -453,3 +453,88 @@ fn the_newest_clone_decides() {
         }
     }
 }
+
+/// The inbox's facts source, as its reason reads.
+fn facts_reason(world: &World) -> String {
+    let out = run(world.grove(&["inbox", "--json"]));
+    out.json()["sources"]["facts"]["detail"]
+        .as_str()
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// A clone of notebook at `~/src/notebook2`, with the forge identity of the first.
+fn second_clone(world: &World) -> std::path::PathBuf {
+    let remote = world.root.join("remotes/notebook.git");
+    world.git(
+        &world.home.join("src"),
+        &["clone", "-q", &remote.display().to_string(), "notebook2"],
+    );
+    let second = world.src("notebook2");
+    world.git(
+        &second,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://git.example.org/daniel/notebook.git",
+        ],
+    );
+    second
+}
+
+/// What decides between clones is the last commit that changed their facts documents, not `HEAD`'s: a stale clone
+/// with a newer commit of anything else (here an empty one) does not bring back a task the other re-dated.
+#[test]
+fn a_newer_commit_that_changes_no_facts_does_not_decide() {
+    let world = World::facts();
+    let second = second_clone(&world);
+    re_date_publish_guide(&world, &world.src("notebook"));
+    world.git_at(
+        &second,
+        "2030-01-01T00:00:00Z",
+        &["commit", "-q", "--allow-empty", "-m", "nothing about tasks"],
+    );
+    let items = notebook_tasks(&world);
+    let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"]);
+    for (_, checkout) in &items {
+        assert_eq!(checkout, &world.src("notebook").display().to_string());
+    }
+}
+
+/// A clone whose `HEAD` cannot be read (not unborn) does not quietly lose to the other: the facts source says so,
+/// and the inbox is partial.
+#[test]
+fn an_unreadable_clone_head_is_partial() {
+    let world = World::facts();
+    let second = second_clone(&world);
+    std::fs::write(
+        second.join(".git/refs/heads/broken"),
+        "0000000000000000000000000000000000000001\n",
+    )
+    .unwrap();
+    world.git(&second, &["symbolic-ref", "HEAD", "refs/heads/broken"]);
+    let reason = facts_reason(&world);
+    assert!(reason.contains("notebook2: HEAD unreadable"), "{reason}");
+}
+
+/// Many documents a repository cannot read for one reason are one entry in the source's reason.
+#[test]
+fn unread_documents_are_counted_per_reason() {
+    let world = World::facts();
+    let plain = world.src("plain");
+    for n in 0..3 {
+        std::fs::write(plain.join(format!("bad-{n}.facts.json")), "{").unwrap();
+    }
+    world.git(&plain, &["add", "-A"]);
+    world.git(&plain, &["commit", "-q", "-m", "three bad documents"]);
+    let reason = facts_reason(&world);
+    assert!(
+        reason.contains("plain: 3 documents not read (not JSON: "),
+        "{reason}"
+    );
+    assert!(!reason.contains("bad-0.facts.json"), "{reason}");
+    // A single one still names its path.
+    assert!(reason.contains("broken: bad.facts.json: not JSON: "), "{reason}");
+}

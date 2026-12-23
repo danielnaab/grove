@@ -10,8 +10,9 @@
 //!
 //! The source is `failed` (exit 3) when a repository's facts could not be read, or a `*.facts.json` document
 //! is unknown (not JSON, no contract, not `tasks/1`'s shape, over 1 MiB, past the repository's 64 documents
-//! or 8 MiB): the same rule as `grove status` and `grove facts`. A document of a contract grove does not know
-//! gives no items and is no failure.
+//! or 8 MiB): the same rule as `grove status` and `grove facts`; and when a clone of a repository another checkout
+//! shares has a `HEAD` that cannot be read. A document of a contract grove does not know gives no items and is no
+//! failure.
 
 use std::collections::BTreeMap;
 use std::path::Path;

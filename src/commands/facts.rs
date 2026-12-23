@@ -39,8 +39,8 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
         _ => setup.indices(&target),
     };
     // Read 8 repositories at a time (`parallel::map`'s workers), print them and drop them before the next 8: what
-    // is held is at most 8 repositories' documents as bytes (8 MiB each, `facts::MAX_BYTES`), one document parsed
-    // to print, and in `--json` one repository's text, however many repositories there are.
+    // is held is at most 8 repositories' documents as bytes (8 MiB each, `facts::MAX_BYTES`) and one document parsed
+    // while it is written (as it is serialized: `output::ShownJson`), however many repositories there are.
     let (mut documents, mut unknown, mut with, mut failed) = (0, 0, 0, 0);
     let mut partial = false;
     let mut first = true;

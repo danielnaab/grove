@@ -6,6 +6,7 @@ sources:
   - "notebook-kit v3.2.3: docs/tasks.md (metadata, when to surface tasks), tools/check-tasks.py"
   - "Daniel's decisions after the build's review, 2026-12-23 (§7, 3-5): only regular files count, the step ends in `--`, the most overdue task first"
   - "An independent review of agent/repository-facts, 2026-12-23: the per-repository caps (§1) and one checkout per repository identity (§5)"
+  - "A second independent review (3cb9b9e..d6551fd), 2026-12-23: the clone whose facts changed last decides and an unreadable clone HEAD is partial (§5), documents not held (§1), reasons counted per repository"
   - "graft at 0ab8f24: docs/specifications/graft/state-queries.md; notes/2026-03-06-grove-ui-review.md ('not cached')"
 ---
 

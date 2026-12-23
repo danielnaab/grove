@@ -37,75 +37,70 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
         Target::Derived(_) => setup.observed(&setup.observer(ctx), &target).0,
         _ => setup.indices(&target),
     };
-    let paths: Vec<&std::path::Path> = which.iter().map(|&i| setup.repos[i].path.as_path()).collect();
-    let read = facts::at_heads(&TreeStore, &paths, contract, facts::Keep::Documents);
-    let partial = read.iter().any(|r| r.as_ref().map_or(true, RepoFacts::partial));
-    let exit = if partial { Exit::Partial } else { Exit::Ok };
-
+    // Read 8 repositories at a time (`parallel::map`'s workers), print them and drop them before the next 8: what
+    // is held is at most 8 repositories' documents as bytes (8 MiB each, `facts::MAX_BYTES`) and one document
+    // parsed, however many repositories there are.
+    let (mut documents, mut unknown, mut with, mut failed) = (0, 0, 0, 0);
+    let mut partial = false;
+    let mut first = true;
     if ctx.json {
-        #[derive(Serialize)]
-        struct Repo<'a> {
-            name: &'a str,
-            path: &'a std::path::Path,
-            #[serde(flatten)]
-            facts: RepoJson<'a>,
-        }
-        #[derive(Serialize)]
-        struct Output<'a> {
-            repos: Vec<Repo<'a>>,
-        }
-        let repos = which
-            .iter()
-            .zip(&read)
-            .map(|(&i, facts)| Repo {
-                name: &setup.repos[i].name,
-                path: &setup.repos[i].path,
-                facts: RepoJson::of(ctx, facts, Body::Document),
-            })
-            .collect();
-        output::print_json_shown("facts", Output { repos });
-        return Ok(exit);
+        crate::out!(
+            "{{\n  \"schema\": \"{}\",\n  \"command\": \"facts\",\n  \"repos\": [",
+            output::SCHEMA
+        );
     }
-
-    let mut out = String::new();
-    let (mut documents, mut unknown, mut with) = (0, 0, 0);
-    for (&i, facts) in which.iter().zip(&read) {
-        let name = &setup.repos[i].name;
-        match facts {
-            Err(reason) => {
-                let _ = write!(out, "{name}\n  ? {SOURCE}: {}\n\n", facts::shown(reason));
-            }
-            Ok(facts) if facts.documents.is_empty() => {}
-            Ok(facts) => {
-                with += 1;
-                for doc in &facts.documents {
-                    documents += 1;
-                    out.push_str(&header(name, doc));
-                    out.push('\n');
-                    match &doc.value {
-                        Ok(value) => {
-                            let text = serde_json::to_string_pretty(value).expect("a JSON value serializes");
-                            // Pretty JSON escapes control characters inside strings, so each line is one line
-                            // of it; the characters it leaves raw that would hide or reorder text are escaped
-                            // as JSON escapes, so the document stays valid JSON.
-                            for line in text.lines() {
-                                out.push_str("  ");
-                                out.push_str(&facts::shown_json(line));
-                                out.push('\n');
-                            }
-                        }
-                        Err(reason) => {
-                            unknown += 1;
-                            let _ = writeln!(out, "  ? {}", facts::shown(reason));
-                        }
+    for chunk in which.chunks(CHUNK) {
+        let paths: Vec<&std::path::Path> = chunk.iter().map(|&i| setup.repos[i].path.as_path()).collect();
+        let read = facts::at_heads(&TreeStore, &paths, contract, facts::Keep::Documents);
+        partial |= read.iter().any(|r| r.as_ref().map_or(true, RepoFacts::partial));
+        for (&i, facts) in chunk.iter().zip(&read) {
+            let repo = &setup.repos[i];
+            if ctx.json {
+                #[derive(Serialize)]
+                struct Repo<'a> {
+                    name: &'a str,
+                    path: &'a std::path::Path,
+                    #[serde(flatten)]
+                    facts: RepoJson<'a>,
+                }
+                let text = serde_json::to_string_pretty(&Repo {
+                    name: &repo.name,
+                    path: &repo.path,
+                    facts: RepoJson::of(ctx, facts, Body::Document),
+                })
+                .expect("grove's JSON models always serialize");
+                crate::out!("{}\n", if first { "" } else { "," });
+                for (n, line) in text.lines().enumerate() {
+                    if n > 0 {
+                        crate::out!("\n");
                     }
-                    out.push('\n');
+                    crate::out!("    {}", facts::shown_json(line));
+                }
+                first = false;
+                continue;
+            }
+            let name = &repo.name;
+            match facts {
+                Err(reason) => {
+                    failed += 1;
+                    crate::out!("{name}\n  ? {SOURCE}: {}\n\n", facts::shown(reason));
+                }
+                Ok(facts) if facts.documents.is_empty() => {}
+                Ok(facts) => {
+                    with += 1;
+                    for doc in &facts.documents {
+                        documents += 1;
+                        unknown += usize::from(print_document(name, doc));
+                    }
                 }
             }
         }
     }
-    let failed = read.iter().filter(|r| r.is_err()).count();
-    crate::out!("{out}");
+    let exit = if partial { Exit::Partial } else { Exit::Ok };
+    if ctx.json {
+        crate::outln!("{}]\n}}", if first { "" } else { "\n  " });
+        return Ok(exit);
+    }
     crate::outln!(
         "{}",
         summary_line(
@@ -120,6 +115,37 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
     );
     Ok(exit)
 }
+
+/// Print one document under its header line: the document, pretty and escaped (still valid JSON), or why it is
+/// unknown. Whether it is unknown.
+fn print_document(name: &str, doc: &Document) -> bool {
+    let mut out = header(name, doc);
+    out.push('\n');
+    let unknown = doc.value.is_err();
+    match (&doc.value, doc.document()) {
+        (Ok(()), Some(value)) => {
+            let text = serde_json::to_string_pretty(&value).expect("a JSON value serializes");
+            // Pretty JSON escapes control characters inside strings, so each line is one line of it; the
+            // characters it leaves raw that would hide or reorder text are escaped as JSON escapes, so the document
+            // stays valid JSON.
+            for line in text.lines() {
+                out.push_str("  ");
+                out.push_str(&facts::shown_json(line));
+                out.push('\n');
+            }
+        }
+        (Ok(()), None) => out.push_str("  ? not kept\n"),
+        (Err(reason), _) => {
+            let _ = writeln!(out, "  ? {}", facts::shown(reason));
+        }
+    }
+    out.push('\n');
+    crate::out!("{out}");
+    unknown
+}
+
+/// How many repositories are read, printed and dropped at a time.
+const CHUNK: usize = 8;
 
 /// `notebook  notebook/tasks/tasks.facts.json  tasks/1  notebook-kit 3.3.0  at 1a2b3c4d`.
 fn header(name: &str, doc: &Document) -> String {
@@ -247,7 +273,7 @@ struct DocJson<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    document: Option<&'a Value>,
+    document: Option<Parsed<'a>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     unknown: Option<&'a str>,
     source: String,
@@ -258,7 +284,13 @@ impl<'a> DocJson<'a> {
     fn of(ctx: &Context, doc: &'a Document, body: Body) -> Self {
         let (summary, document) = match body {
             Body::Summary => (doc.summary(crate::date::today(ctx.now)), None),
-            Body::Document => (None, doc.value.as_ref().ok()),
+            Body::Document => (
+                None,
+                doc.value
+                    .is_ok()
+                    .then_some(Parsed(doc))
+                    .filter(|_| doc.raw.is_some()),
+            ),
         };
         DocJson {
             path: &doc.path,
@@ -272,5 +304,14 @@ impl<'a> DocJson<'a> {
             source: doc.source(),
             observed_at: output::timestamp(ctx.now),
         }
+    }
+}
+
+/// A document's bytes, parsed only while it is written: one document's parsed value is held at a time.
+struct Parsed<'a>(&'a Document);
+
+impl Serialize for Parsed<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
+        self.0.document().unwrap_or(Value::Null).serialize(serializer)
     }
 }

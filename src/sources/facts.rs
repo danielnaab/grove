@@ -40,10 +40,10 @@ pub const TOO_LARGE: &str = "not read: the documents in the tree pass 8 MiB";
 /// What a reader keeps of each document.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Keep {
-    /// The document as parsed too (`value`): `grove facts`.
+    /// The document's bytes too (`raw`), to print it: `grove facts`.
     Documents,
-    /// Its contract, producer, parsed body of a contract grove knows, or why it is unknown; `value` is `null`
-    /// (`grove status`, the inbox).
+    /// Only its contract, producer, parsed body of a contract grove knows, or why it is unknown (`grove status`,
+    /// the inbox).
     Parsed,
 }
 
@@ -100,9 +100,9 @@ impl FactStore for TreeStore {
                     }
                     Ok(size) => {
                         total += size;
-                        read_blob(repo, entry, &mut doc);
-                        if keep == Keep::Parsed && doc.value.is_ok() {
-                            doc.value = Ok(Value::Null);
+                        let bytes = read_blob(repo, entry, &mut doc);
+                        if keep == Keep::Documents && doc.value.is_ok() {
+                            doc.raw = bytes;
                         }
                     }
                 }
@@ -132,12 +132,22 @@ fn size(repo: &Path, entry: &crate::git::TreeEntry) -> Result<u64, String> {
     }
 }
 
-/// Read the blob by its id, which names it whatever its path's bytes (a name that is not UTF-8), into `doc`.
-fn read_blob(repo: &Path, entry: &crate::git::TreeEntry, doc: &mut Document) {
+/// Read the blob by its id, which names it whatever its path's bytes (a name that is not UTF-8), into `doc`; its
+/// bytes, when it could be read.
+fn read_blob(repo: &Path, entry: &crate::git::TreeEntry, doc: &mut Document) -> Option<Vec<u8>> {
     match crate::git::blob_by_id(repo, &entry.oid) {
-        Ok(Some(bytes)) => parse_into(doc, &bytes),
-        Ok(None) => doc.value = Err(format!("git cat-file blob {} failed", entry.oid)),
-        Err(e) => doc.value = Err(e.message),
+        Ok(Some(bytes)) => {
+            parse_into(doc, &bytes);
+            Some(bytes)
+        }
+        Ok(None) => {
+            doc.value = Err(format!("git cat-file blob {} failed", entry.oid));
+            None
+        }
+        Err(e) => {
+            doc.value = Err(e.message);
+            None
+        }
     }
 }
 
@@ -180,7 +190,9 @@ pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
             }
         }
     }
-    doc.value = Ok(value);
+    // The parsed value is dropped here: what a reader keeps is the contract, the producer, the parsed body of a
+    // contract grove knows, and (`Keep::Documents`) the bytes, parsed again only to print them.
+    doc.value = Ok(());
 }
 
 /// `NAME/MAJOR`: a lowercase name (letters, digits, `-`, `_`, `.`), a slash, and a whole number.
@@ -209,13 +221,20 @@ pub struct Document {
     /// `None` when it could not be read far enough to tell.
     pub contract: Option<String>,
     pub producer: Option<Producer>,
-    /// The document as committed, or why it is unknown.
-    pub value: Result<Value, String>,
+    /// Whether it was read (and is valid), or why it is unknown.
+    pub value: Result<(), String>,
+    /// The document's bytes as committed (`Keep::Documents` only, and only when it was read).
+    pub raw: Option<Vec<u8>>,
     /// The parsed body, for a contract grove knows, when it is valid.
     pub known: Option<Known>,
 }
 
 impl Document {
+    /// The document, parsed again from its bytes, to print it; `None` when they were not kept.
+    pub fn document(&self) -> Option<Value> {
+        self.raw.as_deref().and_then(|b| serde_json::from_slice(b).ok())
+    }
+
     /// A document at `entry` of `commit`, not read yet.
     fn at(entry: &crate::git::TreeEntry, commit: &str) -> Document {
         Document {
@@ -225,6 +244,7 @@ impl Document {
             contract: None,
             producer: None,
             value: Err(String::new()),
+            raw: None,
             known: None,
         }
     }
@@ -410,6 +430,7 @@ mod tests {
             contract: None,
             producer: None,
             value: Err(String::new()),
+            raw: None,
             known: None,
         };
         parse_into(&mut d, bytes);

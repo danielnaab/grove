@@ -184,11 +184,11 @@ fn render_facts(ctx: &Context, facts: &std::result::Result<RepoFacts, String>) -
     for doc in &facts.documents {
         let contract = doc.contract.as_deref().map_or_else(|| "?".into(), facts::shown);
         let summary = match &doc.value {
-            Ok(_) => doc.summary(today).unwrap_or_default(),
+            Ok(()) => doc.summary(today).unwrap_or_default(),
             Err(_) => String::new(),
         };
         let fact = Fact {
-            value: doc.value.as_ref().map(|_| ()).map_err(|e| facts::shown(e)),
+            value: doc.value.clone().map_err(|e| facts::shown(&e)),
             source: facts::shown(&doc.source()),
             observed_at: ctx.now,
         };

@@ -27,10 +27,11 @@ when the repository's own tools regenerate their files, and the commit carries i
 
 ## 1. Discovery
 
-A repository has facts when its main checkout's `HEAD` tree holds a regular file whose name ends in `.facts.json`, at
-any depth; a symlink or a submodule of that name is skipped, silently (§7, decision 3). grove lists them with `git
-ls-tree -r -z HEAD`, sizes each with `git cat-file -s` and reads it with `git cat-file blob`, all read-only (and never
-a lazy fetch: `GIT_NO_LAZY_FETCH=1`), and needs no `grove.toml` line: a pattern reaches every repository that pins it by generating the file.
+A repository has facts when its main checkout's `HEAD` tree holds a regular file whose name ends in `.facts.json`,
+at any depth; a symlink or a submodule of that name is skipped, silently (§7, decision 3). grove lists them with
+`git ls-tree -r -z HEAD`, sizes each with `git cat-file -s` and reads it with `git cat-file blob`, all read-only
+(and never a lazy fetch: `GIT_NO_LAZY_FETCH=1`), and needs no `grove.toml` line: a pattern reaches every repository
+that pins it by generating the file.
 
 - **`HEAD`, not the working tree**, as with landing plans (inbox Decision 5): a fact is what was committed.
 - **The main checkout only.** A worktree's branch is work in progress; its facts are not the repository's.
@@ -38,9 +39,11 @@ a lazy fetch: `GIT_NO_LAZY_FETCH=1`), and needs no `grove.toml` line: a pattern 
 - **Size cap:** a document over 1 MiB is not read; its facts are `unknown` ("over 1 MiB").
 - **Per repository:** at most 64 documents, and at most 8 MiB of them, by their sizes before reading. A document past
   either is not read and is `unknown` (partial): "more than 64 documents in the tree", "the documents in the tree pass
-  8 MiB" (once the budget is passed, no later document is read). `grove status` and the inbox keep only what they
-  show (contract, producer, the parsed `tasks/1` or the reason), not the documents (the review, 2026-12-23: 200
-  paths naming one 1 MiB blob had taken `grove status` to 3.2 GB).
+  8 MiB" (once the budget is passed, no later document is read). The 8 MiB is of input bytes. `grove status` and
+  the inbox keep only what they show (contract, producer, the parsed `tasks/1` or the reason), not the documents;
+  `grove facts` keeps the bytes and parses each document again only to print it, reading, printing and dropping 8
+  repositories at a time. So memory is bounded by 8 readers parsing one document each, whatever the number of
+  repositories (the review, 2026-12-23: 200 paths naming one 1 MiB blob had taken `grove status` to 3.2 GB).
 - grove keeps no cache in step 1: listing and reading take milliseconds (593 paths in potting-shed: 18 ms). The
   blob id is the cache key if one is ever needed.
 
@@ -94,9 +97,11 @@ sequences included) reach the terminal when a person runs it (decided: §7, deci
 - **id** `task:REPO_ID:PATH`, with the repository's canonical forge identity (inbox §2) and the task's path in the
   tree. **rev** covers `surface_on`, `status` and `updated`, so a task that was looked at and re-dated is new again.
 - **One checkout per repository:** two clones of one forge repository share its identity. The one whose `HEAD`
-  commit is newest (committer time) decides for all its tasks, the first in path order when the times are equal; the
-  others' documents give no items. So a stale clone (behind, or production and never fetched) cannot bring back a
-  task the other re-dated (the review, 2026-12-23).
+  commit is newest (committer time) decides for all its tasks, the first in path order when the times are equal. The
+  inbox does not read the others at all, so they give no items and cannot make it partial (`grove status` and
+  `grove facts` still read each checkout). So a stale clone (behind, or production and never fetched) cannot bring
+  back a task the other re-dated (the review, 2026-12-23). Facts are read at `HEAD`, so a clone on another branch
+  with a newer commit decides too, even when that branch has no tasks document: its repository then has no tasks.
 - **Order:** within the tasks group, the most overdue task first (`surface_on` ascending, then id; §7, decision 5).
 - **Title:** `potting-shed: review orchestrator-sampling (review_on 2027-01-04)`, or `(due …)`, with `overdue N d`
   when the date is past.

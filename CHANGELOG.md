@@ -8,14 +8,14 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 - **Repository facts, step 1** ([repository facts](docs/concepts/repository-facts.md); Daniel, 2026-12-23). A
   repository can contribute data of its own: a JSON document whose file name ends in `.facts.json`, a regular file
-  committed at any depth of its main checkout's `HEAD` tree (a symlink or submodule of that name is skipped), under a contract (`{"contract": "NAME/MAJOR", "producer": …}`).
-  grove finds them with `git ls-tree` and reads them with `git cat-file blob`, both reads, with no `grove.toml`
-  line and no cache; production repositories are read too, worktrees and working trees are not. A document over
-  1 MiB is not read, nor are a repository's documents past 64 or past 8 MiB in all (sized before reading; each is
-  `unknown`). One that is not JSON, has no `contract`, or fails the shape of a contract grove knows is
-  `unknown` with the reason, and the command exits 3; a contract grove does not know is listed and gives no items.
-  The reader is a `FactStore` keyed by (repository, commit, contract), so step 2's git notes can be added without
-  changing callers.
+  committed at any depth of its main checkout's `HEAD` tree (a symlink or submodule of that name is skipped), under
+  a contract (`{"contract": "NAME/MAJOR", "producer": …}`). grove finds them with `git ls-tree` and reads them with
+  `git cat-file blob`, both reads, with no `grove.toml` line and no cache; production repositories are read too,
+  worktrees and working trees are not. A document over 1 MiB is not read, nor are a repository's documents past 64
+  or past 8 MiB in all (sized before reading; each is `unknown`). One that is not JSON, has no `contract`, or fails
+  the shape of a contract grove knows is `unknown` with the reason, and the command exits 3; a contract grove does
+  not know is listed and gives no items. The reader is a `FactStore` keyed by (repository, commit, contract), so
+  step 2's git notes can be added without changing callers.
 - **`grove status`** has a **facts** section: each document's path, contract, producer, and for `tasks/1` a summary
   (`3 active, 2 to review`).
 - **`grove facts [ADDRESS] [--contract NAME/MAJOR] [--json]`** prints the documents themselves, each with its
@@ -29,8 +29,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   when it is not, the item has nothing to run. The items are in a group of their own, `tasks` (`2 need you: 2
   tasks`), the most overdue first. Two clones of one repository give one item per task: the clone whose `HEAD`
   commit is newest decides, so a stale one cannot bring back a re-dated task.
-- **The inbox's `facts` source**: any unreadable facts document makes the inbox partial (`? facts: REPO: PATH:
-  reason`, exit 3), as in `grove status` and `grove facts`.
+- **The inbox's `facts` source**: any unreadable facts document (in each repository's deciding checkout) makes the
+  inbox partial (`? facts: REPO: PATH: reason`, exit 3), as in `grove status` and `grove facts`.
 - `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `sources.facts`; the `task.review` item's
   facts (`task`, `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `commit`, `path`, `tree_path`;
   and `overdue_days`, from the local date).

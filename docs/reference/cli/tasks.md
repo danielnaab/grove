@@ -30,7 +30,7 @@ A due date is a date, not permission to do the task's work: the item only prints
 
 Two clones of one repository share its identity, so one decides for all its tasks: the one whose `HEAD` commit is
 newest, or the first in path order when the times are equal. A stale clone (behind, or never fetched) cannot bring
-back a task the other re-dated.
+back a task the other re-dated; the inbox reads only the deciding clone.
 
 Documents are read at the main checkout's `HEAD`, never from the working tree or a worktree, and production
 repositories are read too: reading a blob changes nothing. **A fact never becomes a command:** the step is grove's
@@ -40,8 +40,9 @@ is not (`../../.ssh/id_ed25519`, or a file that is not there) is still an item, 
 document is shown with control, bidirectional and invisible characters as `\u{…}`.
 
 A document grove cannot read makes the inbox's `facts` source unknown (`? facts: …`, exit 3): not JSON, no
-`contract`, not `tasks/1`'s shape, or over 1 MiB. A document under a contract grove has no items for is listed by
-[`grove status` and `grove facts`](facts.md) and gives no items here; a repository without facts files says nothing.
+`contract`, not `tasks/1`'s shape, over 1 MiB, or past a repository's 64 documents or 8 MiB. A document under a
+contract grove has no items for is listed by [`grove status` and `grove facts`](facts.md) and gives no items here; a
+repository without facts files says nothing.
 
 ## In this world
 

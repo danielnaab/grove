@@ -4,12 +4,14 @@
 //!
 //! Each repository's documents are read at its main checkout's `HEAD` (never a worktree's, never the working tree),
 //! production repositories too: reading a blob changes nothing. The item's one step prints the task as committed,
-//! `git -C CHECKOUT show HEAD:PATH --` (read; §7, decision 1). Nothing in a document becomes argv but PATH, and only once
-//! `facts::Files::has` says it is a regular file in the commit's tree (§4); otherwise the item has no step.
+//! `git -C CHECKOUT show HEAD:PATH --` (read; §7, decisions 1 and 4). Nothing in a document becomes argv but PATH,
+//! and only once `facts::Files::has` says it is a regular file in the commit's tree (§4); otherwise the item has no
+//! step. Of two clones of one repository, only the deciding one is read (`deciding`).
 //!
-//! The source is `failed` (exit 3) when a repository's facts could not be read, or a `*.facts.json` document is
-//! unknown (not JSON, no contract, not `tasks/1`'s shape, over 1 MiB): the same rule as `grove status` and `grove
-//! facts`. A document of a contract grove does not know gives no items and is no failure.
+//! The source is `failed` (exit 3) when a repository's facts could not be read, or a `*.facts.json` document
+//! is unknown (not JSON, no contract, not `tasks/1`'s shape, over 1 MiB, past the repository's 64 documents
+//! or 8 MiB): the same rule as `grove status` and `grove facts`. A document of a contract grove does not know
+//! gives no items and is no failure.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -89,12 +91,18 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
 /// back a task the other re-dated; with the same commit time, the first in path order. A checkout whose `HEAD` time
 /// cannot be read is older than any that can.
 fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> Vec<&'a Repo> {
-    let times = crate::parallel::map(repos, |r| {
-        crate::git::commit(&r.path, "HEAD").ok().flatten().map(|c| c.time)
+    let identities: Vec<String> = repos.iter().map(|r| repo_identity(ctx, r)).collect();
+    let shared = |id: &String| identities.iter().filter(|i| *i == id).count() > 1;
+    // `HEAD`'s time only where two checkouts share an identity: one git read each, none for the rest.
+    let times = crate::parallel::map(&identities.iter().zip(repos).collect::<Vec<_>>(), |(id, r)| {
+        if shared(id) {
+            crate::git::commit(&r.path, "HEAD").ok().flatten().map(|c| c.time)
+        } else {
+            None
+        }
     });
     let mut chosen: Vec<(String, &Repo, Option<std::time::SystemTime>)> = Vec::new();
-    for (repo, time) in repos.iter().zip(times) {
-        let identity = repo_identity(ctx, repo);
+    for ((repo, time), identity) in repos.iter().zip(times).zip(identities.iter().cloned()) {
         match chosen.iter_mut().find(|(id, _, _)| *id == identity) {
             Some(slot) if time > slot.2 => *slot = (identity, repo, time),
             Some(_) => {}

@@ -320,8 +320,8 @@ fn hostile_text_is_escaped_everywhere() {
     assert_eq!(value["tasks"][0]["title"], "Say \"hi\" \u{202e}");
 }
 
-/// Two checkouts of one forge repository share its identity: each task is one item, the first checkout's (in path
-/// order), so its id and handle name one item.
+/// Two checkouts of one forge repository share its identity: each task is one item, so its id and handle name one
+/// item. Both are at the same commit (the same time), so the first in path order decides.
 #[test]
 fn two_clones_of_one_repository_give_one_item_per_task() {
     let world = World::facts();
@@ -414,7 +414,8 @@ fn notebook_tasks(world: &World) -> Vec<(String, String)> {
 }
 
 /// Two clones of one repository: the one whose `HEAD` commit is newest decides for all its tasks, so a stale clone
-/// never brings back a task the other re-dated; with the same commit time, the first in path order.
+/// never brings back a task the other re-dated. (With the same commit, and so the same time, the first in path order
+/// decides: `two_clones_of_one_repository_give_one_item_per_task`.)
 #[test]
 fn the_newest_clone_decides() {
     for stale_is_second in [true, false] {

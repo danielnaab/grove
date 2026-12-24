@@ -130,8 +130,20 @@ pub fn summary<'a>(lines: impl IntoIterator<Item = &'a Line>) -> String {
 /// Whether `name` is fit to be an argv word as a recipe name: `^[A-Za-z][A-Za-z0-9_-]*$` (§5).
 pub fn export_name_ok(name: &str) -> bool {
     let mut bytes = name.bytes();
-    bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
+    name.len() <= MAX_NAME
+        && bytes.next().is_some_and(|b| b.is_ascii_alphabetic())
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// The longest export name grove puts in a step or makes an item of.
+pub const MAX_NAME: usize = 64;
+
+/// Whether `host` is fit to be named in a step: a short hostname, `^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`.
+pub fn host_ok(host: &str) -> bool {
+    let mut bytes = host.bytes();
+    host.len() <= 63
+        && bytes.next().is_some_and(|b| b.is_ascii_alphanumeric())
+        && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// Whether `run` is fit to be an argv word as a run id: `^[0-9a-f]{4}$` (§5).
@@ -225,6 +237,13 @@ mod tests {
     fn patterns() {
         assert!(export_name_ok("gate"));
         assert!(export_name_ok("meeting-check_2"));
+        assert!(export_name_ok(&"a".repeat(MAX_NAME)));
+        assert!(!export_name_ok(&"a".repeat(MAX_NAME + 1)));
+        assert!(host_ok("platform-vm") && host_ok("mac") && host_ok(&"h".repeat(63)));
+        for bad in ["", "-mac", "a.b", "a b", "mac;x", "ma\u{202e}c"] {
+            assert!(!host_ok(bad), "{bad}");
+        }
+        assert!(!host_ok(&"h".repeat(64)));
         for bad in ["", "1gate", "-x", "a b", "a;b", "--recipe"] {
             assert!(!export_name_ok(bad), "{bad}");
         }

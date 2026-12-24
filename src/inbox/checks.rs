@@ -119,7 +119,11 @@ fn repo_items(ctx: &Context, repo: &Repo, read: &RepoFacts, production: bool) ->
             .filter_map(|l| Some((std::ptr::from_ref(l.check.as_ref()?), l.held_by.as_slice())))
             .collect();
         for line in check::newest(doc.checks()).into_values() {
-            if !line.passed() && seen.insert(format!("check:{}", shown(&line.export))) {
+            // An export whose name is not fit for a step is no item (as `check.unrun`'s, capped in length).
+            if !line.passed()
+                && check::export_name_ok(&line.export)
+                && seen.insert(format!("check:{}", shown(&line.export)))
+            {
                 let held_by = holders
                     .get(&std::ptr::from_ref(line))
                     .copied()
@@ -187,7 +191,8 @@ fn failed(
     let source = shown(&doc.source());
     let now = ctx.now;
     let here = line.host == ctx.host;
-    let run_ok = check::run_id_ok(&line.run);
+    // A step names the run, and another host's names the host: only when each fits its pattern.
+    let run_ok = check::run_id_ok(&line.run) && check::host_ok(&line.host);
     let (export, host, run) = (shown(&line.export), shown(&line.host), shown(&line.run));
     let mut facts = BTreeMap::new();
     let mut fact = |name: &str, value: Value| {

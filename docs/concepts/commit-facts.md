@@ -78,7 +78,9 @@ no notes refs is not an error.
 - **A fact never becomes a command** (repository facts §4). `check.unrun`'s step is grove's fixed template; NAME is
   an export's `name` from `exports/1`, used only when it matches `^[A-Za-z][A-Za-z0-9_-]*$`, and pot checks it again
   against the kits. `params` stays `{}`: grove fills no values in step 2. A `check.failed` RUN is used only when it
-  matches `^[0-9a-f]{4}$` and HOST is this host's short hostname.
+  matches `^[0-9a-f]{4}$` and HOST is this host's short hostname; another host's manual step names HOST only when it
+  matches `^[A-Za-z0-9][A-Za-z0-9-]{0,62}$`. A `check.failed` EXPORT, too, must match the name pattern (and be at most
+  64 characters, as every NAME grove uses), or the line is no item (the lead's review, 2026-12-24).
 - **ids:** `check:REPO_ID:EXPORT`, `check-unrun:REPO_ID:EXPORT`, `facts-push:REPO_ID:CHECKOUT:REMOTE:REF`, with the
   repository's canonical forge identity (inbox §2). **rev:** the tree id (and for `check.failed` the line's host and
   run; for `facts.unpushed` the local ref's commit), so a new tree or run is a new item.

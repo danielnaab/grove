@@ -382,7 +382,7 @@ which only a recipe name matching `^[A-Za-z][A-Za-z0-9_-]*$` or a run id matchin
 
 | kind | one item per | next (class) | tier | id, rev |
 |---|---|---|---|---|
-| `check.failed` | repository and export whose newest line on `HEAD^{tree}` (by `ended_at`, ties by host, then run) failed | this host's run: `pot runs RUN` in the checkout (read); another host's: manual (`on HOST: pot runs RUN`); none when the run id fails its pattern | needs you | `check:REPO:EXPORT`; the tree, host and run |
+| `check.failed` | repository and export (a NAME fit for a step) whose newest line on `HEAD^{tree}` (by `ended_at`, ties by host, then run) failed | this host's run: `pot runs RUN` in the checkout (read); another host's: manual (`on HOST: pot runs RUN`); none when the run id or the host fails its pattern | needs you | `check:REPO:EXPORT`; the tree, host and run |
 | `check.unrun` | repository and export in `exports/1` that produces `check/1`, needs no param without a default, and has no line on `HEAD^{tree}` | `pot dispatch --recipe NAME --params {}` in the main checkout (local); none when NAME fails its pattern | housekeeping | `check-unrun:REPO:EXPORT`; the tree |
 | `facts.unpushed` | checkout, the remote `main`'s upstream names, and local `refs/notes/facts/X` with commits `refs/notes/remotes/REMOTE/facts/X` lacks (or that is missing) | `git -c remote.REMOTE.fetch=+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/* -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push), after `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local) when the remote moved too | housekeeping | `facts-push:REPO:CHECKOUT:REMOTE:REF`; the local ref's commit |
 

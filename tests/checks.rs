@@ -445,3 +445,46 @@ fn check_1_is_read_before_other_refs() {
     item(&failed, "failing", "gate");
     item(&failed, "failing", "lint");
 }
+
+/// A failed line names its host and export in a step only when they fit their patterns: a host that is not a short
+/// hostname gives no step, and an export name that is not fit for a step (or too long) gives no item (lead's review,
+/// 2026-12-24).
+#[test]
+fn odd_hosts_and_exports_give_no_step() {
+    let world = World::checks();
+    let failing = world.src("failing");
+    let tree = tree(&world, "failing");
+    let line = |export: &str, host: &str| {
+        format!(
+            r#"{{"contract":"check/1","producer":{{"tool":"pot","version":"0.15.0"}},"export":"{export}","kit":"self","params_digest":"sha256-x","host":"{host}","run":"c0c0","outcome":"fail","exit":1,"started_at":"2026-12-24T14:00:00Z","ended_at":"2026-12-24T14:05:00Z"}}"#
+        )
+    };
+    let long = "x".repeat(65);
+    for text in [
+        line("odd", "a host; rm"),
+        line("bad name", "testhost"),
+        line(&long, "testhost"),
+    ] {
+        world.git(
+            &failing,
+            &[
+                "notes",
+                "--ref",
+                "refs/notes/facts/check-1",
+                "append",
+                "-m",
+                &text,
+                &tree,
+            ],
+        );
+    }
+    let failed = of(&inbox(&world), "check.failed");
+    let odd = item(&failed, "failing", "odd");
+    assert_eq!(odd["next"], serde_json::json!([]), "{odd:#}");
+    let names = ids(&failed);
+    assert!(!names.iter().any(|id| id.ends_with(":bad name")), "{names:?}");
+    assert!(
+        !names.iter().any(|id| id.ends_with(&format!(":{long}"))),
+        "{names:?}"
+    );
+}

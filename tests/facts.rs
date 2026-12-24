@@ -483,6 +483,10 @@ fn invalid_json_of_any_contract_is_unknown() {
         assert!(!human.stdout.contains("not kept"), "{name}: {}", human.stdout);
         assert_eq!(run(world.grove(&["status", "plain"])).code, 3, "{name}");
         assert_eq!(run(world.grove(&["status", "plain", "--json"])).code, 3, "{name}");
+        // The inbox's facts source too, for a document of any contract (it reads them all, filtering by contract).
+        let inbox = run(world.grove(&["inbox", "--json"]));
+        let facts = &inbox.json()["sources"]["facts"];
+        assert!(facts.to_string().contains("plain: "), "{name}: {facts}");
     }
 
     // One level less reads, and is printed. (Nested under `repos` and `documents`, it is deeper than serde_json

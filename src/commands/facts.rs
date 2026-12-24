@@ -75,7 +75,9 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
                         facts: RepoJson::of(ctx, facts, Body::Document),
                     },
                 ) {
-                    // A document that does not parse again (`Parsed`) is an error too, never a `null`.
+                    // A document that does not parse again (`Parsed`) is an error too, never a `null`. Not reached
+                    // once the read checked every value (`facts::parse_into`), and half the JSON is already written,
+                    // so there is no valid `grove/1` error to give.
                     let what = if e.is_io() {
                         "printing to stdout"
                     } else {
@@ -129,7 +131,7 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
 fn print_document(name: &str, doc: &Document) -> bool {
     let mut out = header(name, doc);
     out.push('\n');
-    let unknown = doc.value.is_err();
+    let mut unknown = doc.value.is_err();
     match (&doc.value, doc.document()) {
         (Ok(()), Some(Ok(value))) => {
             // Written as it is serialized, indented two spaces and escaped (still valid JSON): no copy of its text
@@ -145,6 +147,8 @@ fn print_document(name: &str, doc: &Document) -> bool {
         }
         (Ok(()), None) => out.push_str("  ? not kept\n"),
         (Ok(()), Some(Err(e))) => {
+            // Not reached once the read checked every value (`facts::parse_into`); unknown, as in `--json`.
+            unknown = true;
             let _ = writeln!(out, "  ? {}", facts::shown(&format!("not JSON: {e}")));
         }
         (Err(reason), _) => {

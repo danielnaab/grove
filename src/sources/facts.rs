@@ -577,7 +577,7 @@ mod tests {
             doc(br#"{"contract": null}"#).value.unwrap_err(),
             "contract is not NAME/MAJOR"
         );
-        // Brackets inside strings are text.
+        // A string full of brackets is text, not nesting.
         let text = format!(r#"{{"contract": "deep/1", "d": "{}\"]"}}"#, "[".repeat(300));
         assert!(
             doc(text.as_bytes()).value.is_ok(),

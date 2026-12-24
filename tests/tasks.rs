@@ -751,8 +751,12 @@ fn a_treeless_clones_history_is_unreadable() {
                 &["commit", "-q", "--allow-empty", "-m", "local"],
             );
         }
+        // Never a lazy fetch of the trees it lacks: its object store is the same after the reads.
+        let objects = || object_files(&second.join(".git/objects"));
+        let before = objects();
         let items = notebook_tasks(&world);
         let reason = facts_reason(&world);
+        assert_eq!(objects(), before, "the treeless clone's object store changed");
         assert!(!reason.contains("HEAD unreadable"), "{reason}");
         if ahead {
             assert_eq!(items.len(), 2, "{items:?}");
@@ -768,6 +772,25 @@ fn a_treeless_clones_history_is_unreadable() {
             );
         }
     }
+}
+
+/// Every file under `dir` (an object store), with its size, in order.
+fn object_files(dir: &Path) -> Vec<(std::path::PathBuf, u64)> {
+    let mut files = Vec::new();
+    let mut dirs = vec![dir.to_path_buf()];
+    while let Some(d) = dirs.pop() {
+        for entry in std::fs::read_dir(&d).unwrap() {
+            let entry = entry.unwrap();
+            let meta = entry.metadata().unwrap();
+            if meta.is_dir() {
+                dirs.push(entry.path());
+            } else {
+                files.push((entry.path(), meta.len()));
+            }
+        }
+    }
+    files.sort();
+    files
 }
 
 /// Documents not JSON for one kind of error, at different lines and columns, are one entry.

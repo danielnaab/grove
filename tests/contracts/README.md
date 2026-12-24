@@ -11,6 +11,7 @@ sources:
   - homelab repository, PR #119, branch agent/pot-runner-grant, commit 9864601 (pot-runner-status/1, unmerged, 2026-12-10)
   - assistant repository, main, commit 36c4baf (landing-plan/1 and the lander's outcome file: asst's packages/asst/src/asst/domain/landing.py, services/landing.py, tests/unit/test_landing_plan.py; no schema exists, 2026-12-01)
   - notebook-kit repository, branch agent/tasks-1-contract, commit 8017758 (tasks/1, unreleased draft, 2026-12-23)
+  - pot repository, branch agent/commit-facts-contracts, commit 22e07a7 (check/1 and exports/1, unreleased drafts, 2026-12-24)
 ---
 
 # Contract fixtures grove reads
@@ -30,6 +31,8 @@ against them. Copy them again when a contract changes, and note the new commit h
 | `release-check-1.schema.json`, `release-check-1/` | tuteur c6b29bf (PR #10, not yet released): `contracts/release-check-1.schema.json`, `contracts/fixtures/release-check-1/` (`ready.json`, `not-ready.json`, `unknown.json`; `tuteur release check --json`) |
 | `pot-runner-status-1.schema.json`, `pot-runner-status-1/` | homelab 9864601 (PR #119, not yet merged): `docs/contracts/pot-runner-status-1.schema.json`, `docs/contracts/fixtures/pot-runner-status-1/` (the status file `pot-runner-status.service` writes). Names replaced: `flexion-assistant` by `meetings`, `192.168.1.51` by `10.0.0.5`, `claude-code@flexion` by `claude-code@work` |
 | `tasks-1.schema.json`, `tasks-1/` | notebook-kit 8017758 (branch agent/tasks-1-contract, not yet released): `contracts/tasks-1.schema.json`, `contracts/fixtures/tasks-1/` (`active.json`, `empty.json`, `skipped.json`; the committed `tasks.facts.json`) |
+| `check-1.schema.json`, `check-1/` | pot 22e07a7 (branch agent/commit-facts-contracts, not yet released): `contracts/check-1.schema.json`, `contracts/fixtures/check-1/` (`pass.jsonl`, `hosts.jsonl`, `params.jsonl`: notes, one line per run; `invalid/`) |
+| `exports-1.schema.json`, `exports-1/` | pot 22e07a7 (same branch): `contracts/exports-1.schema.json`, `contracts/fixtures/exports-1/` (`gate.json`, `none.json`: the committed `exports.facts.json`; `invalid/`) |
 | `landing-plan-1/` | assistant 36c4baf: no schema or golden files exist there. `2026-11-29-tool-0.7.0.md` is asst's unit-test plan (`tests/unit/test_landing_plan.py`, `PLAN`) with neutral names; `2026-11-29-tool-0.7.0.outcome.json` is shaped as `services/landing.py`'s `write_outcome` writes it (`outcome: 1` and `PlanReport`), stopped at a tag |
 
 They were first copied from graft's `contracts` branch (commit `99028f7`). On 2026-11-22 tuteur v0.1.0's
@@ -38,5 +41,5 @@ tuteur keeps graft's field names in `status/1` (`scions` are its patterns, `graf
 it from 0.1.0 (graft from v2.22.0), so grove reads either tool's output with one parser.
 
 The prose of each contract is in its owner's repository: tuteur's `contracts/status-1.md` and pot's
-`contracts/runs-1.md`; homelab's `docs/contracts/pot-runner-status-1.md`; notebook-kit's `contracts/tasks-1.md`. grove reads leniently: it ignores fields it does not know and treats values it does not
+`contracts/runs-1.md`; homelab's `docs/contracts/pot-runner-status-1.md`; notebook-kit's `contracts/tasks-1.md`; pot's `contracts/check-1.md` and `contracts/exports-1.md`. grove reads leniently: it ignores fields it does not know and treats values it does not
 know as ones it does not act on.

@@ -186,11 +186,56 @@ fn what_cannot_be_read_is_partial() {
     // review-1 is a contract grove does not know: listed elsewhere, no failure, no item.
     assert!(!detail.contains("review-1"), "{detail}");
     // The valid lines beside the invalid one still count: lint passed, so only gate's ZZZZ fails.
+    // oddnotes is local only: its ids are `check:testhost:PATH:EXPORT`.
     let failed = of(&json, "check.failed");
+    let oddnotes: Vec<&str> = ids(&failed)
+        .into_iter()
+        .filter(|id| id.contains("/oddnotes:"))
+        .collect();
+    assert_eq!(oddnotes.len(), 1, "{oddnotes:?}");
+    assert!(oddnotes[0].ends_with(":gate"), "{oddnotes:?}");
+}
+
+/// A `check/1` note grove could not read (here over 1 MiB) may hold the line: no export is called unrun for it.
+#[test]
+fn a_note_not_read_is_not_no_line() {
+    let world = World::checks();
+    let gated = world.src("gated");
+    let tree = tree(&world, "gated");
+    let big = world.root.join("big-note");
+    let mut text = String::from(r#"{"pad":""#);
+    text.push_str(&"x".repeat(1_100_000));
+    text.push_str("\"}\n");
+    std::fs::write(&big, text).unwrap();
+    let file = big.display().to_string();
+    world.git(
+        &gated,
+        &[
+            "notes",
+            "--ref",
+            "refs/notes/facts/check-1",
+            "add",
+            "-f",
+            "-F",
+            &file,
+            &tree,
+        ],
+    );
+    world.git(
+        &gated,
+        &["update-ref", "-d", "refs/notes/remotes/origin/facts/check-1"],
+    );
+    let json = inbox(&world);
+    let detail = json["sources"]["facts"]["detail"].as_str().unwrap();
     assert!(
-        !failed
-            .iter()
-            .any(|i| i["id"].as_str().unwrap() == "check:oddnotes:lint")
+        detail.contains("gated: refs/notes/facts/check-1: note over 1 MiB"),
+        "{detail}"
+    );
+    let unrun = of(&json, "check.unrun");
+    assert!(
+        !ids(&unrun).iter().any(|id| id.contains("/gated:")),
+        "{:?}",
+        ids(&unrun)
     );
 }
 
@@ -299,7 +344,16 @@ fn reading_checks_changes_no_repository() {
         .as_str()
         .unwrap()
         .to_string();
-    for args in [&["inbox"][..], &["inbox", "failing", "--json"], &["show", &lint]] {
+    for args in [
+        &["inbox"][..],
+        &["inbox", "failing", "--json"],
+        &["show", &lint],
+        &["status", "gated"],
+        &["status", "oddnotes", "--json"],
+        &["facts"],
+        &["facts", "--json"],
+        &["facts", "gated", "--contract", "check/1"],
+    ] {
         let out = run(world.grove(args));
         assert!([0, 3, 10].contains(&out.code), "grove {args:?}: {}", out.stderr);
     }

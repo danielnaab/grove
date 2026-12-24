@@ -126,6 +126,14 @@ fn repo_items(ctx: &Context, repo: &Repo, read: &RepoFacts, production: bool) ->
         .and_then(|d| d.notes.as_ref())
         .map(|n| n.tree.clone());
     let ran: HashSet<&str> = lines.iter().map(|l| l.export.as_str()).collect();
+    // A `check/1` note grove could not read (over 1 MiB, past the caps, `git notes` failed) may hold the line: "not
+    // read" is not "no line", so no export of this repository is called unrun (the source says why).
+    if notes
+        .iter()
+        .any(|d| d.notes.as_ref().is_some_and(|n| !n.unread.is_empty()))
+    {
+        return (drafts, reasons);
+    }
     for doc in read.documents.iter().filter(|d| d.notes.is_none()) {
         let Some(exports) = doc.exports() else {
             continue;
@@ -242,10 +250,8 @@ fn unrun(
     fact("kit", json!(export.kit.as_deref().map(shown)));
     fact("produces", json!(check::CONTRACT));
     fact("commit", json!(doc.commit));
-    facts.insert(
-        "tree".into(),
-        Draft::fact(tree, &format!("notes:{}check-1", facts::notes::LOCAL), now),
-    );
+    // HEAD's tree, as git names it (`HEAD^{tree}`), whether or not a note is on it.
+    facts.insert("tree".into(), Draft::fact(tree, "git", now));
     let next = if check::export_name_ok(&export.name) {
         vec![Step::run(
             [

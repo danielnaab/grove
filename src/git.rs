@@ -9,13 +9,19 @@
 //! --not --remotes`. For landing plans and repository facts: `ls-tree -r -z`, `cat-file -s` and `cat-file blob`
 //! (by path or by id), `show-ref --verify` and `symbolic-ref HEAD`, `rev-parse --verify HEAD^{commit}`, and between
 //! two clones `log -1 --format='%H %ct' --no-show-signature HEAD -- PATHSPEC`, the `shallow` file, `rev-parse
-//! --verify SHA^{commit}` (whether a clone has another's `HEAD`) and `merge-base --is-ancestor`.
+//! --verify SHA^{commit}` (whether a clone has another's `HEAD`) and `merge-base --is-ancestor`. For facts notes
+//! (commit facts §2): `for-each-ref refs/notes/facts/ refs/notes/remotes/`, `rev-parse --verify COMMIT^{tree}`,
+//! `notes --ref REF list TREE` (never `add`, `append` or `merge`), and `merge-base --is-ancestor` between a local and
+//! a remote-tracking notes ref, `log -1 --format='%H %ct'` of the local one for its time, and `for-each-ref
+//! --format=%(upstream:remotename) refs/heads/main` (`facts.unpushed`).
 //!
 //! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch (git 2.44
 //! or later; an older git ignores the variable).
 //!
 //! The only command that changes anything is `fetch` (for `grove sync`), with
-//! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs (and `FETCH_HEAD`) only.
+//! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs, the remote's facts notes under
+//! `refs/notes/remotes/REMOTE/facts/*` (and `FETCH_HEAD`) only: never a local branch, never the local
+//! `refs/notes/facts/*`, never the config.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -295,19 +301,33 @@ pub fn path_committed(dir: &Path, rev: &str, path: &str) -> Result<Option<System
 
 /// What one `git fetch REMOTE` did.
 pub struct Fetch {
-    /// The refs it moved, shortened (`origin/main`).
+    /// The refs it moved, shortened: a branch's without `refs/remotes/` (`origin/main`), a notes ref without `refs/`
+    /// (`notes/remotes/origin/facts/check-1`).
     pub updated: Vec<String>,
 }
 
 /// `git fetch REMOTE`: the one command grove runs that changes anything, and only remote-tracking refs.
 /// Prompts are off, so a remote that needs a password fails instead of waiting. `Err` is git's message.
+///
+/// Beside the branches it fetches the remote's facts notes (commit facts §3), with
+/// `-c remote.REMOTE.fetch=+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/*`. `remote.*.fetch` is multi-valued,
+/// so a `-c` value is added to the refspecs the repository configures, for this one fetch: branches update exactly
+/// as before, and the config is never edited. (A refspec given as an argument would replace the configured ones
+/// instead.) The destination is under `refs/notes/remotes/`, so the local `refs/notes/facts/*`, which may hold
+/// lines not yet pushed, are never touched. A remote with no notes refs matches nothing, which is not an error.
+/// git splits a config key at its first and last dot, so a remote name with dots or slashes works. (A remote with no
+/// `remote.R.fetch` of its own fetched only its `HEAD` into `FETCH_HEAD`; with the notes refspec it fetches the notes
+/// alone.)
 pub fn fetch(dir: &Path, remote: &str) -> Result<std::result::Result<Fetch, String>> {
+    let notes = format!("remote.{remote}.fetch=+refs/notes/facts/*:refs/notes/remotes/{remote}/facts/*");
     let mut cmd = git(dir);
     cmd.args([
         "-c",
         "gc.auto=0",
         "-c",
         "maintenance.auto=false",
+        "-c",
+        &notes,
         "fetch",
         "--porcelain",
         "--",
@@ -750,6 +770,64 @@ fn first_line(stderr: &[u8]) -> String {
 /// `path` with symlinks resolved, or as given when it cannot be.
 pub fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
+}
+
+/// Every facts notes ref (`refs/notes/facts/*` and `refs/notes/remotes/*`), as `(commit, refname)` in ref order
+/// (`git for-each-ref --format='%(objectname) %(refname)'`); `None` when git fails.
+pub fn notes_refs(dir: &Path) -> Result<Option<Vec<(String, String)>>> {
+    let Some(out) = read(
+        dir,
+        &[
+            "for-each-ref",
+            "--format=%(objectname) %(refname)",
+            "refs/notes/facts/",
+            "refs/notes/remotes/",
+        ],
+    )?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        out.lines()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(oid, name)| (oid.to_string(), name.to_string()))
+            .collect(),
+    ))
+}
+
+/// The blob of the note on `object` in the notes ref `notes_ref` (`git notes --ref REF list OBJECT`): `Ok(None)` when
+/// there is no note; `Err` is git's message for any other failure. Reads only (`list` never writes).
+pub fn note_blob(
+    dir: &Path,
+    notes_ref: &str,
+    object: &str,
+) -> Result<std::result::Result<Option<String>, String>> {
+    let mut cmd = git(dir);
+    cmd.args(["notes", "--ref", notes_ref, "list", object]);
+    let out = run(cmd)?;
+    if out.status.success() {
+        let blob = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Ok(Ok((!blob.is_empty()).then_some(blob)));
+    }
+    let message = first_line(&out.stderr);
+    if message.starts_with("no note found for object") {
+        return Ok(Ok(None));
+    }
+    Ok(Err(message))
+}
+
+/// The remote `branch`'s upstream names (`git for-each-ref --format=%(upstream:remotename) refs/heads/BRANCH`), from
+/// the config, not a status; `None` when the branch is missing or has no upstream.
+pub fn upstream_remote(dir: &Path, branch: &str) -> Result<Option<String>> {
+    let out = read(
+        dir,
+        &[
+            "for-each-ref",
+            "--format=%(upstream:remotename)",
+            &format!("refs/heads/{branch}"),
+        ],
+    )?;
+    Ok(out.map(|o| o.trim().to_string()).filter(|name| !name.is_empty()))
 }
 
 #[cfg(test)]

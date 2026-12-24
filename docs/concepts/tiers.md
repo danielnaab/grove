@@ -47,7 +47,7 @@ saved inbox, `grove watch` and the dashboard. It is applied in this order; the f
 
 1. `where` is not this host: **`elsewhere`** (§3).
 2. The verb starts with `Waiting on`: **`housekeeping`** (as §18 of the inbox note; unchanged).
-3. `git.*`, `pin.behind`: **`housekeeping`** (unchanged).
+3. `git.*`, `pin.behind`: **`housekeeping`** (unchanged); and `check.unrun` and `facts.unpushed` ([commit facts](commit-facts.md) §5, Daniel, 2026-12-24).
 4. `release.unreleased`: **`agents`** (§2.1).
 5. `forge.ci`: **`agents`** (§2.2).
 6. `forge.pr`: by §2.3's table (an upgrade bot's: §2.4).

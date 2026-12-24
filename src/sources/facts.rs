@@ -1,9 +1,11 @@
 //! Repository facts (`docs/concepts/repository-facts.md`): JSON documents a repository commits under a contract,
 //! read at its main checkout's `HEAD` as facts about that commit.
 //!
-//! Readers ask a [`FactStore`] for (repository, commit, contract). Step 1 has one store, [`TreeStore`]: every file
-//! whose name ends in `.facts.json`, at any depth of the commit's tree (`git ls-tree -r`), read with `git cat-file
-//! blob`. Both are reads. Step 2 adds a notes store without changing callers.
+//! Readers ask a [`FactStore`] for (repository, commit, contract). Step 1's store, [`TreeStore`]: every file whose
+//! name ends in `.facts.json`, at any depth of the commit's tree (`git ls-tree -r`), read with `git cat-file blob`.
+//! Step 2's (`docs/concepts/commit-facts.md` §2), [`notes`]: the lines of the git notes on the commit's tree in
+//! `refs/notes/facts/*` and the remote-tracking `refs/notes/remotes/*/facts/*`. [`RepoStore`] reads both, the
+//! tree's documents first, under one byte budget. All are reads.
 //!
 //! A document is `{"contract": "NAME/MAJOR", "producer": {...}, ...}`. A document over 1 MiB is not read; one that
 //! is not JSON, has no `contract`, or fails the schema of a contract grove knows (`tasks/1`) is `unknown` with the
@@ -11,6 +13,9 @@
 //! a document becomes a command (§4): callers build steps from fixed templates, and a path from a document is used
 //! only once [`Files::has`] says it is a regular file in the commit's tree.
 
+pub mod check;
+pub mod exports;
+pub mod notes;
 pub mod tasks;
 
 use std::path::Path;
@@ -61,6 +66,34 @@ pub trait FactStore: Sync {
     ) -> Result<Vec<Document>, String>;
 }
 
+/// How many bytes of a repository's facts were read, by their sizes before reading, shared by its stores.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Budget {
+    pub used: u64,
+    /// The budget ran out: nothing more is read.
+    pub full: bool,
+}
+
+/// Both stores (`grove status`, `grove facts`, the inbox): the tree's documents, then the notes documents, the
+/// repository's byte budget ([`MAX_BYTES`]) shared between them.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct RepoStore;
+
+impl FactStore for RepoStore {
+    fn documents(
+        &self,
+        repo: &Path,
+        commit: &str,
+        contract: Option<&str>,
+        keep: Keep,
+    ) -> Result<Vec<Document>, String> {
+        let mut budget = Budget::default();
+        let mut documents = tree_documents(repo, commit, contract, keep, &mut budget)?;
+        documents.extend(notes::documents(repo, commit, contract, keep, &mut budget)?);
+        Ok(documents)
+    }
+}
+
 /// Step 1's store: `*.facts.json` regular files in the commit's tree (a symlink or a submodule of that name is no
 /// document: Daniel, 2026-12-23), at most [`MAX_DOCUMENTS`] of them and [`MAX_BYTES`] in all.
 #[derive(Debug, Clone, Copy, Default)]
@@ -74,49 +107,58 @@ impl FactStore for TreeStore {
         contract: Option<&str>,
         keep: Keep,
     ) -> Result<Vec<Document>, String> {
-        let entries = crate::git::tree_entries(repo, commit)
-            .map_err(|e| e.message)?
-            .ok_or_else(|| format!("git ls-tree {commit} failed in {}", repo.display()))?;
-        let mut documents = Vec::new();
-        let mut total: u64 = 0;
-        let mut full = false;
-        let files = entries
-            .iter()
-            .filter(|e| e.regular_file() && is_facts_file(&e.path));
-        for (n, entry) in files.enumerate() {
-            let mut doc = Document::at(entry, commit);
-            if n >= MAX_DOCUMENTS {
-                doc.value = Err(TOO_MANY.into());
-            } else if full {
-                doc.value = Err(TOO_LARGE.into());
-            } else {
-                match size(repo, entry) {
-                    Err(why) => doc.value = Err(why),
-                    Ok(size) if size > SIZE_CAP => doc.value = Err(OVER_CAP.into()),
-                    Ok(size) if total + size > MAX_BYTES => {
-                        // This one and every later one: the read stops at the budget.
-                        full = true;
-                        doc.value = Err(TOO_LARGE.into());
-                    }
-                    Ok(size) => {
-                        total += size;
-                        let bytes = read_blob(repo, entry, &mut doc);
-                        if keep == Keep::Documents && doc.value.is_ok() {
-                            // The bytes are what is printed; the parsed body is not needed.
-                            doc.raw = bytes;
-                            doc.known = None;
-                        }
+        tree_documents(repo, commit, contract, keep, &mut Budget::default())
+    }
+}
+
+/// The tree store's documents, counting their bytes in `budget`.
+fn tree_documents(
+    repo: &Path,
+    commit: &str,
+    contract: Option<&str>,
+    keep: Keep,
+    budget: &mut Budget,
+) -> Result<Vec<Document>, String> {
+    let entries = crate::git::tree_entries(repo, commit)
+        .map_err(|e| e.message)?
+        .ok_or_else(|| format!("git ls-tree {commit} failed in {}", repo.display()))?;
+    let mut documents = Vec::new();
+    let files = entries
+        .iter()
+        .filter(|e| e.regular_file() && is_facts_file(&e.path));
+    for (n, entry) in files.enumerate() {
+        let mut doc = Document::at(entry, commit);
+        if n >= MAX_DOCUMENTS {
+            doc.value = Err(TOO_MANY.into());
+        } else if budget.full {
+            doc.value = Err(TOO_LARGE.into());
+        } else {
+            match size(repo, entry) {
+                Err(why) => doc.value = Err(why),
+                Ok(size) if size > SIZE_CAP => doc.value = Err(OVER_CAP.into()),
+                Ok(size) if budget.used + size > MAX_BYTES => {
+                    // This one and every later one: the read stops at the budget.
+                    budget.full = true;
+                    doc.value = Err(TOO_LARGE.into());
+                }
+                Ok(size) => {
+                    budget.used += size;
+                    let bytes = read_blob(repo, entry, &mut doc);
+                    if keep == Keep::Documents && doc.value.is_ok() {
+                        // The bytes are what is printed; the parsed body is not needed.
+                        doc.raw = bytes;
+                        doc.known = None;
                     }
                 }
             }
-            // A document that could not be read far enough to tell its contract may be the one asked for: it is
-            // kept, unknown, so a filtered read is partial too.
-            if contract.is_none_or(|c| doc.contract.as_deref().is_none_or(|d| d == c)) {
-                documents.push(doc);
-            }
         }
-        Ok(documents)
+        // A document that could not be read far enough to tell its contract may be the one asked for: it is
+        // kept, unknown, so a filtered read is partial too.
+        if contract.is_none_or(|c| doc.contract.as_deref().is_none_or(|d| d == c)) {
+            documents.push(doc);
+        }
     }
+    Ok(documents)
 }
 
 /// `NAME.facts.json`, at any depth, with a non-empty NAME.
@@ -189,17 +231,28 @@ pub fn parse_into(doc: &mut Document, bytes: &[u8]) {
     };
     doc.contract = Some(contract.clone());
     doc.producer = head.producer.as_ref().and_then(Producer::of);
-    if contract == tasks::CONTRACT {
-        let parsed = serde_json::from_slice::<Value>(bytes)
-            .map_err(|e| e.to_string())
-            .and_then(|value| tasks::parse(&value));
-        match parsed {
-            Ok(t) => doc.known = Some(Known::Tasks(t)),
-            Err(e) => {
-                doc.value = Err(format!("not {contract}: {e}"));
-                return;
-            }
+    let known = match contract.as_str() {
+        tasks::CONTRACT => Some(
+            serde_json::from_slice::<Value>(bytes)
+                .map_err(|e| e.to_string())
+                .and_then(|value| tasks::parse(&value))
+                .map(Known::Tasks),
+        ),
+        exports::CONTRACT => Some(
+            serde_json::from_slice::<Value>(bytes)
+                .map_err(|e| e.to_string())
+                .and_then(|value| exports::parse(&value))
+                .map(Known::Exports),
+        ),
+        _ => None,
+    };
+    match known {
+        Some(Ok(k)) => doc.known = Some(k),
+        Some(Err(e)) => {
+            doc.value = Err(format!("not {contract}: {e}"));
+            return;
         }
+        None => {}
     }
     // The parsed value is dropped here: what a reader keeps is the contract, the producer, the parsed body of a
     // contract grove knows, and (`Keep::Documents`) the bytes, parsed again only to print them.
@@ -320,6 +373,8 @@ pub struct Document {
     pub raw: Option<Vec<u8>>,
     /// The parsed body, for a contract grove knows, when it is valid.
     pub known: Option<Known>,
+    /// A notes document's tree, refs and lines (`notes`); `None` for a tree document.
+    pub notes: Option<notes::Note>,
 }
 
 impl Document {
@@ -327,7 +382,49 @@ impl Document {
     /// read is checked as this parse checks it (`Checked`), so it parses again; if it ever does not, the error is
     /// kept, never a `null`.
     pub fn document(&self) -> Option<serde_json::Result<Value>> {
+        if let Some(note) = &self.notes {
+            return Some(note.document());
+        }
         self.raw.as_deref().map(serde_json::from_slice)
+    }
+
+    /// A notes document for `suffix` (`check-1`) about `commit`'s `tree`, not read yet.
+    fn note(suffix: &str, commit: &str, tree: &str, contract: Option<String>) -> Document {
+        Document {
+            path: format!("{}{suffix}", notes::LOCAL),
+            blob: String::new(),
+            commit: commit.to_string(),
+            contract,
+            producer: None,
+            value: Ok(()),
+            raw: None,
+            known: None,
+            notes: Some(notes::Note::on(tree)),
+        }
+    }
+
+    /// What was not read in a document that was (a notes document's refs not read and invalid lines); empty for
+    /// a tree document.
+    pub fn problems(&self) -> Vec<String> {
+        self.notes.as_ref().map(notes::Note::problems).unwrap_or_default()
+    }
+
+    /// Whether the document, or a part of it, is unknown.
+    pub fn partial(&self) -> bool {
+        self.value.is_err() || self.notes.as_ref().is_some_and(|n| !n.problems().is_empty())
+    }
+
+    /// The `exports/1` body, when this is a valid one.
+    pub fn exports(&self) -> Option<&exports::Exports> {
+        match &self.known {
+            Some(Known::Exports(e)) => Some(e),
+            _ => None,
+        }
+    }
+
+    /// The valid `check/1` lines of a notes document.
+    pub fn checks(&self) -> Vec<&check::Line> {
+        self.notes.iter().flat_map(notes::Note::checks).collect()
     }
 
     /// A document at `entry` of `commit`, not read yet.
@@ -341,32 +438,46 @@ impl Document {
             value: Err(String::new()),
             raw: None,
             known: None,
+            notes: None,
         }
     }
 
-    /// The fact's source: `facts:PATH`.
+    /// The fact's source: `facts:PATH` for a tree document, `notes:REF` for a notes document.
     pub fn source(&self) -> String {
-        format!("facts:{}", self.path)
+        if self.notes.is_some() {
+            format!("notes:{}", self.path)
+        } else {
+            format!("facts:{}", self.path)
+        }
     }
 
     /// The `tasks/1` body, when this is a valid one.
     pub fn tasks(&self) -> Option<&tasks::Tasks> {
         match &self.known {
             Some(Known::Tasks(t)) => Some(t),
-            None => None,
+            _ => None,
         }
     }
 
-    /// For a contract grove knows, one line about it as of `today`: `23 active, 2 to review`.
+    /// For a contract grove knows, one line about it as of `today`: `23 active, 2 to review`, `4 recipes, 1
+    /// produces check/1`, `gate pass (platform-vm, run 7c1e, 2026-12-24)`.
     pub fn summary(&self, today: Date) -> Option<String> {
-        self.tasks().map(|t| t.summary(today))
+        if let Some(t) = self.tasks() {
+            return Some(t.summary(today));
+        }
+        if let Some(e) = self.exports() {
+            return Some(e.summary());
+        }
+        let checks = self.checks();
+        (!checks.is_empty()).then(|| check::summary(checks))
     }
 }
 
-/// The bodies of the contracts grove knows.
+/// The bodies of the contracts grove knows (a notes document's `check/1` lines are in its `notes`).
 #[derive(Debug, Clone)]
 pub enum Known {
     Tasks(tasks::Tasks),
+    Exports(exports::Exports),
 }
 
 /// Who wrote a document, as it says. Informational: shown, never trusted.
@@ -403,7 +514,7 @@ pub struct RepoFacts {
 impl RepoFacts {
     /// Whether any document is unknown (the command exits 3).
     pub fn partial(&self) -> bool {
-        self.documents.iter().any(|d| d.value.is_err())
+        self.documents.iter().any(Document::partial)
     }
 }
 
@@ -527,6 +638,7 @@ mod tests {
             value: Err(String::new()),
             raw: None,
             known: None,
+            notes: None,
         };
         parse_into(&mut d, bytes);
         d

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Build grove's fixture world: a throwaway HOME with checkouts in every state grove reports.
 #
-#   tests/fixtures/world.sh DIR [estate | runner | facts]   # DIR must be empty or absent
+#   tests/fixtures/world.sh DIR [estate | runner | facts | checks]   # DIR must be empty or absent
 #
 # Layout (HOME = DIR/home), described for readers in tests/fixtures/README.md:
 #
@@ -21,13 +21,14 @@
 # With `estate`, the world also has providers, consumers and host reports for `grove rollout` and `grove here`
 # (see the end of this file and tests/fixtures/README.md). With `runner`, it has pot runners' status files
 # (pot-runner-status/1) and a checkout of the repository they run (runner.md, tests/runner.rs). With `facts`, it
-# has repositories that commit `*.facts.json` documents (repository facts: facts.md, tasks.md, tests/facts.rs).
+# has repositories that commit `*.facts.json` documents (repository facts: facts.md, tasks.md, tests/facts.rs). With
+# `checks`, it has gate results as git notes on trees and the exports that name the recipes (checks.md, tests/checks.rs).
 #
 # Every commit has a fixed author, committer and date, so commit IDs are the same on every run (except the
 # estate's ~/.workstation commits, which hold a public key made on each run).
 set -euo pipefail
 
-root=${1:?usage: world.sh DIR [estate | runner | facts]}
+root=${1:?usage: world.sh DIR [estate | runner | facts | checks]}
 estate=${2:-}
 mkdir -p "$root"
 root=$(cd "$root" && pwd -P)
@@ -82,10 +83,18 @@ upstream_commit() {
   rm -rf "$other"
 }
 
-# alpha: clean and even, then someone pushes, so the next `grove sync` brings in one commit.
+# alpha: clean and even, then someone pushes, so the next `grove sync` brings in one commit, and a gate's result
+# (a check/1 note on that commit's tree, in refs/notes/facts/check-1), which it fetches to
+# refs/notes/remotes/origin/facts/check-1 (commit facts §3).
 remote alpha
 clone alpha
 upstream_commit alpha "alpha: from elsewhere"
+alpha_notes="$root/other-alpha"
+g clone -q "$remotes/alpha.git" "$alpha_notes"
+printf '%s\n' '{"contract":"check/1","producer":{"tool":"pot","version":"0.15.0"},"export":"gate","kit":"self","params_digest":"sha256-RBNvo1WzZ4oRRq0W9+hknpT7T8If536DEMBg9hyq/4o=","host":"platform-vm","run":"7c1e","outcome":"pass","exit":0,"started_at":"2026-12-24T10:02:11Z","ended_at":"2026-12-24T10:03:40Z"}' \
+  | g -C "$alpha_notes" notes --ref refs/notes/facts/check-1 add -F - "$(g -C "$alpha_notes" rev-parse 'HEAD^{tree}')"
+g -C "$alpha_notes" push -q origin refs/notes/facts/check-1
+rm -rf "$alpha_notes"
 
 # beta: two local commits, one modified file and one untracked file.
 remote beta
@@ -286,6 +295,138 @@ if [ "$estate" = facts ]; then
 
   g init -q "$src/plain"
   commit "$src/plain" README "plain: initial"
+  exit 0
+fi
+
+# ---- checks: gate results as git notes on trees, and the exports that say which recipes make them. ----
+#
+# Commit facts, step 2 (docs/concepts/commit-facts.md): check/1 lines in refs/notes/facts/check-1 on a commit's tree,
+# written here with plain `git notes add`, and exports/1 in a committed exports.facts.json. Nothing depends on pot.
+#
+#   home/src/gated     a clone of daniel/gated. exports/1 (tests/contracts/exports-1/gate.json: gate produces check/1;
+#                      meeting-briefing has a required param). HEAD is a merge (--no-ff) of an up-to-date branch, so its
+#                      tree is the branch tip's, where the notes are: the result carries. Its local note holds a fail on
+#                      testhost (run 0a1b, 09:00); origin's, fetched, holds platform-vm's pass (7c1e, 10:03), a pass
+#                      after the fail: no check item. Each ref has a commit the other lacks: facts.unpushed, merge then push.
+#   home/src/failing   a clone of daniel/failing. exports/1: gate and lint produce check/1. Its local note, never pushed
+#                      (origin has no notes ref: facts.unpushed, push only), holds check-1/hosts.jsonl (platform-vm's
+#                      pass, then mac's fail, a03f: check.failed, manual, run on mac) and lint's fail on testhost (0b2d:
+#                      check.failed, `pot runs 0b2d`).
+#   home/src/unrun     a clone of daniel/unrun. exports/1: gate (check/1), deploy (check/1, a required param without a
+#                      default), "bad name" (check/1, a name that fails the pattern), review (review/1), status (none).
+#                      Its note is on the tree of a commit HEAD merged with another branch: HEAD's tree differs, so
+#                      gate is check.unrun (`pot dispatch --recipe gate --params {}`), "bad name" is check.unrun without
+#                      a step, deploy and the rest are not. Its notes are pushed and fetched: nothing to push.
+#   home/src/oddnotes  local only, no exports. refs/notes/facts/check-1 on HEAD's tree: lint's pass, a line that is not
+#                      check/1 (pass with exit 1: partial), and a fail on testhost whose run id fails its pattern (ZZZZ:
+#                      check.failed without a step); refs/notes/facts/review-1 (a contract grove does not know: listed,
+#                      no items); refs/notes/facts/Odd (not NAME-MAJOR: unknown); refs/notes/facts/big-1 (a note over
+#                      1 MiB: unknown).
+if [ "$estate" = checks ]; then
+  contracts="$(cd "$(dirname "$0")/.." && pwd)/contracts"
+  # line EXPORT HOST RUN OUTCOME EXIT STARTED ENDED: one check/1 line.
+  line() {
+    printf '{"contract":"check/1","producer":{"tool":"pot","version":"0.15.0"},"export":"%s","kit":"self","params_digest":"sha256-RBNvo1WzZ4oRRq0W9+hknpT7T8If536DEMBg9hyq/4o=","host":"%s","run":"%s","outcome":"%s","exit":%s,"started_at":"%s","ended_at":"%s"}\n' \
+      "$@"
+  }
+  # note DIR REF LINES-FILE [REV]: add LINES-FILE as the note on REV's tree (HEAD's by default) in REF.
+  note() {
+    g -C "$1" notes --ref "$2" add -F "$3" "$(g -C "$1" rev-parse "${4:-HEAD}^{tree}")"
+  }
+  # exports_doc EXPORT...: an exports/1 document (each export already rendered as JSON).
+  exports_doc() {
+    printf '{\n  "contract": "exports/1",\n  "producer": {"tool": "pot", "version": "0.15.0"},\n  "exports": [\n'
+    local first=1 e
+    for e in "$@"; do
+      [ "$first" = 1 ] || printf ',\n'
+      first=0
+      printf '    %s' "$e"
+    done
+    printf '\n  ]\n}\n'
+  }
+  # export_json NAME PRODUCES [PARAMS]: one export (PRODUCES is JSON: "check/1" or null).
+  export_json() {
+    printf '{"name": "%s", "description": null, "kit": "self", "command": "check", "params": [%s], "produces": %s}' \
+      "$1" "${3:-}" "$2"
+  }
+  required='{"name": "target", "type": "string", "description": null, "required": true, "default": null, "pattern": null, "options": null, "flag": "--target", "position": null}'
+  # fetch_notes DIR: fetch origin's facts notes as grove sync does.
+  fetch_notes() {
+    g -C "$1" fetch -q origin '+refs/notes/facts/*:refs/notes/remotes/origin/facts/*'
+  }
+  lines="$root/lines"
+  mkdir -p "$lines"
+
+  # gated: a merge whose tree is the gated commit's; a fail here, a pass from elsewhere.
+  remote gated
+  clone gated
+  gd="$src/gated"
+  cp "$contracts/exports-1/gate.json" "$gd/exports.facts.json"
+  g -C "$gd" add exports.facts.json
+  g -C "$gd" commit -q -m "gated: exports"
+  g -C "$gd" checkout -q -b feature
+  commit "$gd" FEATURE "gated: feature"
+  g -C "$gd" checkout -q main
+  g -C "$gd" merge -q --no-ff -m "gated: merge feature" feature
+  g -C "$gd" branch -q -D feature
+  g -C "$gd" push -q origin main
+  line gate platform-vm 7c1e pass 0 2026-12-24T10:02:11Z 2026-12-24T10:03:40Z >"$lines/gated-elsewhere"
+  other="$root/other-gated"
+  g clone -q "$remotes/gated.git" "$other"
+  note "$other" refs/notes/facts/check-1 "$lines/gated-elsewhere" HEAD^2 # the merged branch's tip: the gated commit
+  g -C "$other" push -q origin refs/notes/facts/check-1
+  rm -rf "$other"
+  fetch_notes "$gd"
+  line gate testhost 0a1b fail 1 2026-12-24T08:58:00Z 2026-12-24T09:00:00Z >"$lines/gated-here"
+  note "$gd" refs/notes/facts/check-1 "$lines/gated-here" HEAD^2
+
+  # failing: two hosts' lines for gate (mac's fail is newest), lint failed here; never pushed.
+  remote failing
+  clone failing
+  fl="$src/failing"
+  exports_doc "$(export_json gate '"check/1"')" "$(export_json lint '"check/1"')" >"$fl/exports.facts.json"
+  g -C "$fl" add exports.facts.json
+  g -C "$fl" commit -q -m "failing: exports"
+  g -C "$fl" push -q origin main
+  { cat "$contracts/check-1/hosts.jsonl"; line lint testhost 0b2d fail 2 2026-12-24T12:00:00Z 2026-12-24T12:00:09Z; } \
+    >"$lines/failing"
+  note "$fl" refs/notes/facts/check-1 "$lines/failing"
+
+  # unrun: the gated commit's tree is not HEAD's (a merge of a diverged branch).
+  remote unrun
+  clone unrun
+  ur="$src/unrun"
+  exports_doc "$(export_json gate '"check/1"')" "$(export_json deploy '"check/1"' "$required")" \
+    "$(export_json "bad name" '"check/1"')" "$(export_json review '"review/1"')" "$(export_json status null)" \
+    >"$ur/exports.facts.json"
+  g -C "$ur" add exports.facts.json
+  g -C "$ur" commit -q -m "unrun: exports"
+  g -C "$ur" checkout -q -b feature
+  commit "$ur" FEATURE "unrun: feature"
+  line gate platform-vm 5d6e pass 0 2026-12-24T10:02:11Z 2026-12-24T10:03:40Z >"$lines/unrun"
+  note "$ur" refs/notes/facts/check-1 "$lines/unrun"
+  g -C "$ur" checkout -q main
+  commit "$ur" README "unrun: on main"
+  g -C "$ur" merge -q --no-ff -m "unrun: merge feature" feature
+  g -C "$ur" branch -q -D feature
+  g -C "$ur" push -q origin main refs/notes/facts/check-1
+  fetch_notes "$ur"
+
+  # oddnotes: what grove cannot read beside what it can.
+  g init -q "$src/oddnotes"
+  od="$src/oddnotes"
+  commit "$od" README "oddnotes: initial"
+  {
+    line lint platform-vm 1a2b pass 0 2026-12-24T10:00:00Z 2026-12-24T10:01:00Z
+    line gate platform-vm 3c4d pass 1 2026-12-24T10:00:00Z 2026-12-24T10:01:00Z
+    line gate testhost ZZZZ fail 1 2026-12-24T11:00:00Z 2026-12-24T11:01:00Z
+  } >"$lines/oddnotes"
+  note "$od" refs/notes/facts/check-1 "$lines/oddnotes"
+  printf '{"contract":"review/1","verdict":"ok"}\n' >"$lines/review"
+  note "$od" refs/notes/facts/review-1 "$lines/review"
+  note "$od" refs/notes/facts/Odd "$lines/review"
+  { printf '{"contract":"big/1","pad":"'; head -c 1100000 /dev/zero | tr '\0' x; printf '"}\n'; } >"$lines/big"
+  note "$od" refs/notes/facts/big-1 "$lines/big"
   exit 0
 fi
 

@@ -2,6 +2,38 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Added
+
+- **Repository facts, step 2: facts about a tree, from git notes** ([commit facts](docs/concepts/commit-facts.md);
+  Daniel, 2026-12-24). A second `FactStore` reads git notes on the main checkout's `HEAD^{tree}` (a tree, so a merge,
+  squash or rebase with the same tree keeps the result) in every `refs/notes/facts/NAME-MAJOR` and the
+  remote-tracking `refs/notes/remotes/REMOTE/facts/NAME-MAJOR`: one JSON object per line, the lines of all refs of a
+  name joined, identical lines once, each with the refs that held it. Each line is checked on its own: an invalid one
+  is reported with its ref and line number (exit 3) and the others still count. A note over 1 MiB, refs past 64, and
+  bytes past the repository's 8 MiB (shared with the tree's documents) are `unknown`; a ref name that is not
+  `NAME-MAJOR` is listed as unknown, and a contract grove does not know gives no items. Reads only: grove never runs
+  `git notes merge`, `add` or `append` on the read path.
+- pot's **`check/1`** (a gate's result: export, kit, host, run, outcome, exit, times) and **`exports/1`** (the
+  committed `exports.facts.json`: each recipe's name, params and what it `produces`) are read leniently, as data;
+  nothing in either becomes a command but a recipe name or run id that matches its pattern, in a fixed template.
+- **`grove status`** shows a row per notes name with a note on `HEAD^{tree}`, its local and remote-tracking refs
+  joined and named; for `check/1` the row gives the newest line per export
+  (`gate pass (platform-vm, run 7c1e, 2026-12-24)`) and summarizes `exports/1` (`2 recipes, 1 produces check/1`);
+  **`grove facts`** prints a note's lines, parsed, with the tree, the commit and the refs that held each
+  ([checks.md](docs/reference/cli/checks.md)).
+- **`grove sync`** fetches facts notes beside branches with the refspec
+  `+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/*` given on the command line, never by editing a
+  repository's config; local `refs/notes/facts/*` are never touched ([sync.md](docs/reference/cli/sync.md)).
+- Three inbox kinds ([inbox](docs/concepts/inbox.md) §2): **`check.failed`** (needs you: the newest line for an export
+  on `HEAD^{tree}` failed; `pot runs RUN` when the run was on this host, else manual), **`check.unrun`**
+  (housekeeping: an export that produces `check/1` and has no required param without a default has no line for this
+  tree, and no `check/1` note is unread nor refs past the 64-ref cap; `pot dispatch --recipe NAME --params {}`, local) and **`facts.unpushed`** (housekeeping: a local facts notes
+  ref of a checkout has commits the remote-tracking ref of `main`'s upstream's remote lacks; `git -c
+  remote.REMOTE.fetch=… push REMOTE refs/notes/facts/X:refs/notes/facts/X`, push, which moves the remote-tracking ref
+  so the item ends at once, after a `git notes merge -s cat_sort_uniq` when the remote moved too, local).
+
 ## 0.14.0
 
 ### Added

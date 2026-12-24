@@ -32,8 +32,8 @@ gamma      main     clean  ↓1           ?     ?     4s ago
 | `grove` | at a terminal, the dashboard: the inbox, the selected item in full, the history; Enter runs an item as `grove do` would (a confirm class asks for a fresh `y` in a dialog), `s`/`d`/`u` hide and unhide, `r` refreshes. Forges refresh every 5 minutes in the background. Without a terminal, or with `--json`, exactly `grove inbox` |
 | `grove ls [ADDRESS] [--path]` | every checkout, or those in a group: branch, tree, sync state, pins, runs |
 | `grove status [ADDRESS]` | one repository: everything grove knows, each fact with its source and age |
-| `grove facts [ADDRESS] [--contract NAME/MAJOR]` | the facts documents repositories commit (`*.facts.json` at the main checkout's `HEAD`), as committed, each with its source and commit; `grove status` lists them with a summary |
-| `grove sync [ADDRESS]` | fetch every remote in parallel. Never merges. Skips this host's production repositories |
+| `grove facts [ADDRESS] [--contract NAME/MAJOR]` | the facts documents repositories commit (`*.facts.json` at the main checkout's `HEAD`), as committed, and the git notes on its tree (`refs/notes/facts/*`, such as pot's gate results), each with its source and commit; `grove status` lists them with a summary |
+| `grove sync [ADDRESS]` | fetch every remote in parallel, with its facts notes (`refs/notes/remotes/REMOTE/facts/*`). Never merges. Skips this host's production repositories |
 | `grove open ADDRESS [--pr N \| --ci]` | open the forge page, a pull request, or the CI runs |
 | `grove rollout [PROVIDER]` | the convergence view: each provider's latest signed release against every pin of it, in repositories and on hosts, with the next command for each pin behind |
 | `grove here [--report]` | what this host owes (pull, bump, switch) with the commands; `--report` prints its report for another host |
@@ -65,7 +65,8 @@ at a terminal; the `tui` feature, on by default: `--no-default-features` builds 
   [the inbox: items, identity and actions](docs/concepts/inbox.md) (G2 design),
   [forge reads: the read-only adapters](docs/concepts/forge.md) (G2 design),
   [Daniel's steps: Merge, runner grants and asks](docs/concepts/reserved-steps.md) (v0.11 design, draft),
-  [repository facts: data a repository commits](docs/concepts/repository-facts.md) (step 1 design, draft)
+  [repository facts: data a repository commits](docs/concepts/repository-facts.md) (step 1 design, draft);
+  [step 2: facts about a tree, from git notes](docs/concepts/commit-facts.md)
 - Guides (how): [set up grove](docs/guides/setup.md), [use grove from Rex](docs/guides/rex.md) (the inbox picker;
   the dashboard, `grove here` and `grove rollout` in floating panes; a watcher per session), [develop and test grove](docs/guides/develop.md)
 - Reference (exact): [CLI transcripts](docs/reference/cli/), [the dashboard](docs/reference/cli/dashboard.md), [grove.toml](docs/reference/config.md),

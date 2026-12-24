@@ -77,6 +77,22 @@ the transcripts do not age.
 | `stray` | a clone of `daniel/stray`: a valid `tasks/1` whose surfaced tasks name `../../.ssh/id_ed25519` and a file that is not there: items without a step |
 | `plain` | local only, no facts files |
 
+## Checks
+
+`world.sh DIR checks` adds repositories with gate results as git notes on trees (`check/1` in
+`refs/notes/facts/check-1`, written with plain `git notes add`) and committed `exports.facts.json` documents (`exports/1`),
+for `checks.md` and `tests/checks.rs` ([commit facts](../../docs/concepts/commit-facts.md)). Nothing depends on pot.
+
+| repository | facts |
+|---|---|
+| `gated` | a clone of `daniel/gated`. `exports/1` (`exports-1/gate.json`). `HEAD` is a `--no-ff` merge of an up-to-date branch: its tree is the gated commit's, so the notes carry. Local note: gate failed on testhost (`0a1b`, 09:00); origin's (fetched): gate passed on platform-vm (`7c1e`, 10:03), a pass after the fail: no check item. Each notes ref has a commit the other lacks: `facts.unpushed`, merge then push |
+| `failing` | a clone of `daniel/failing`. `exports/1`: `gate` and `lint` produce `check/1`. Local note, never pushed (origin has no notes ref: `facts.unpushed`, push only): `check-1/hosts.jsonl` (platform-vm passed, then mac failed, `a03f`: `check.failed`, manual) and lint failed on testhost (`0b2d`: `check.failed`, `pot runs 0b2d`) |
+| `unrun` | a clone of `daniel/unrun`. `exports/1`: `gate` (`check/1`), `deploy` (`check/1`, a required param without a default), `bad name` (`check/1`, fails the name pattern), `review` (`review/1`), `status` (none). Its note is on a merged branch's tree, not `HEAD`'s: `gate` is `check.unrun`, `bad name` is too but without a step. Notes pushed and fetched: nothing to push |
+| `oddnotes` | local only, no exports. `check-1` on `HEAD`'s tree: lint passed, a line that is not `check/1` (pass with exit 1: partial), and a fail on testhost with run `ZZZZ` (`check.failed` without a step); `review-1` (unknown contract: listed, no items); `Odd` (not `NAME-MAJOR`: unknown); `big-1` (over 1 MiB: unknown) |
+
+In the plain world, alpha's remote also holds a `check/1` note on its newest commit's tree, which `grove sync` fetches
+to `refs/notes/remotes/origin/facts/check-1` (`sync.md`).
+
 ## How the tests run it
 
 `tests/transcripts.rs` does this:

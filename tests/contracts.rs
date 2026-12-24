@@ -469,3 +469,154 @@ fn tasks_1_items_from_the_golden_fixture() {
         );
     }
 }
+
+/// Write `lines` as delta's `check/1` note on its `HEAD^{tree}`, with plain `git notes add` (replacing what an earlier
+/// call wrote there), as pot writes it (commit facts §1).
+fn note_check_lines(world: &World, lines: &[u8]) {
+    let delta = world.src("delta");
+    let file = world.root.join("check-lines");
+    std::fs::write(&file, lines).unwrap();
+    let tree = world.git(&delta, &["rev-parse", "HEAD^{tree}"]);
+    world.git(
+        &delta,
+        &[
+            "notes",
+            "--ref",
+            "refs/notes/facts/check-1",
+            "add",
+            "-f",
+            "-F",
+            &file.display().to_string(),
+            tree.trim(),
+        ],
+    );
+}
+
+fn check_fixture(name: &str) -> Vec<u8> {
+    std::fs::read(fixture(&format!("check-1/{name}"))).unwrap()
+}
+
+/// delta's one `check/1` document, as `grove facts --json` reads it, and the exit code.
+fn check_document(world: &World) -> (i32, serde_json::Value) {
+    let facts = run(world.grove(&["facts", "delta", "--contract", "check/1", "--json"]));
+    let docs = facts.json()["repos"][0]["documents"].clone();
+    assert_eq!(docs.as_array().map(Vec::len), Some(1), "{}", facts.stdout);
+    (facts.code, docs[0].clone())
+}
+
+/// `check/1` (pot's): each golden note, one line per run, written on a tree, is read as valid (exit 0), every line of
+/// it; `grove status` summarises the newest line of each export.
+///
+/// `invalid/names-commit.json` is read as valid too, and that is a choice: pot's schema rejects a line that names a
+/// commit (the note is on a tree), but grove reads contracts leniently and ignores fields it does not know (AGENTS.md,
+/// "Contracts grove reads"). It never reads a `commit` from a line, so the extra field cannot mislead it.
+#[test]
+fn check_1_from_the_golden_fixtures() {
+    let world = World::build();
+    for (name, summary) in [
+        ("pass.jsonl", "gate pass (platform-vm, run 7c1e, 2026-12-24)"),
+        ("hosts.jsonl", "gate fail (mac, run a03f, 2026-12-24)"),
+        (
+            "params.jsonl",
+            "meeting-check fail (platform-vm, run 0b2d, 2026-12-24)",
+        ),
+        (
+            "invalid/names-commit.json",
+            "gate pass (platform-vm, run 7c1e, 2026-12-24)",
+        ),
+    ] {
+        let bytes = check_fixture(name);
+        note_check_lines(&world, &bytes);
+        let (code, doc) = check_document(&world);
+        assert_eq!(code, 0, "{name}: {doc}");
+        let written = bytes.split(|&b| b == b'\n').filter(|l| !l.is_empty()).count();
+        let lines = doc["document"]["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), written, "{name}: {doc}");
+        assert!(lines.iter().all(|l| l["line"].is_object()), "{name}: {doc}");
+        assert_eq!(doc["problems"], serde_json::json!([]), "{name}");
+        let status = run(world.grove(&["status", "delta"]));
+        assert_eq!(status.code, 0, "{name}: {}{}", status.stdout, status.stderr);
+        assert!(status.stdout.contains(summary), "{name}: {}", status.stdout);
+    }
+}
+
+/// `check/1`'s invalid lines, `not-run.json` (an outcome that is neither pass nor fail) and `pass-nonzero.json` (pass
+/// with exit 1), beside a valid one: the invalid line is a problem naming the ref and line (exit 3), and gives nothing;
+/// the valid line still counts.
+#[test]
+fn check_1_invalid_lines_from_the_golden_fixtures() {
+    let world = World::build();
+    for (name, why) in [
+        ("not-run.json", "outcome is not pass or fail"),
+        ("pass-nonzero.json", "outcome is pass but exit is not 0"),
+    ] {
+        let mut bytes = check_fixture("hosts.jsonl");
+        bytes.extend(check_fixture(&format!("invalid/{name}")));
+        note_check_lines(&world, &bytes);
+        let (code, doc) = check_document(&world);
+        assert_eq!(code, 3, "{name}: {doc}");
+        assert_eq!(
+            doc["problems"],
+            serde_json::json!([format!("refs/notes/facts/check-1 line 3: not check/1: {why}")]),
+            "{name}"
+        );
+        let lines = doc["document"]["lines"].as_array().unwrap();
+        assert_eq!(lines.len(), 3, "{name}: {doc}");
+        assert_eq!(lines[2]["unknown"], format!("not check/1: {why}"), "{name}");
+        assert!(lines[..2].iter().all(|l| l["line"].is_object()), "{name}: {doc}");
+        let status = run(world.grove(&["status", "delta"]));
+        assert_eq!(status.code, 3, "{name}: {}", status.stdout);
+        // The two valid lines still decide the summary (mac's fail is the newest).
+        assert!(
+            status.stdout.contains("gate fail (mac, run a03f, 2026-12-24)"),
+            "{name}: {}",
+            status.stdout
+        );
+        assert!(
+            status
+                .stdout
+                .contains(&format!("? refs/notes/facts/check-1 line 3: not check/1: {why}")),
+            "{name}: {}",
+            status.stdout
+        );
+    }
+}
+
+/// `exports/1` (pot's): `gate.json` and `none.json`, committed as `exports.facts.json`, are read as valid (exit 0),
+/// with their summaries.
+///
+/// pot's `invalid/` fixtures are read leniently, as AGENTS.md says contracts are, and that is a choice: grove checks only
+/// the shape it uses (each export's `name`, `params` with `required` and `default`, and `produces`), and pot checks a
+/// recipe again against its kits when it runs one. So `command-line.json` (an unknown `run` field) and
+/// `flag-and-position.json` (a param with both, which grove never reads) are valid with the same summary as
+/// `gate.json`, and `unknown-produces.json` (`review/1`) is valid with no export that produces `check/1`: a contract
+/// grove does not know is not acted on. Whether one of them makes a check item is the inbox's concern (tests/checks.rs).
+#[test]
+fn exports_1_from_the_golden_fixtures() {
+    let world = World::build();
+    for (name, summary) in [
+        ("gate.json", "2 recipes, 1 produces check/1"),
+        ("none.json", "1 recipe, 0 produce check/1"),
+        ("invalid/command-line.json", "2 recipes, 1 produces check/1"),
+        ("invalid/flag-and-position.json", "2 recipes, 1 produces check/1"),
+        ("invalid/unknown-produces.json", "2 recipes, 0 produce check/1"),
+    ] {
+        let bytes = std::fs::read(fixture(&format!("exports-1/{name}"))).unwrap();
+        commit_facts(&world, &[("exports.facts.json", &bytes)]);
+        let status = run(world.grove(&["status", "delta", "--json"]));
+        assert_eq!(status.code, 0, "{name}: {}{}", status.stdout, status.stderr);
+        let docs = status.json()["facts"]["documents"].clone();
+        let doc = docs
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|d| d["path"] == "exports.facts.json")
+            .unwrap_or_else(|| panic!("{name}: {docs}"))
+            .clone();
+        assert_eq!(doc["contract"], "exports/1", "{name}");
+        assert_eq!(doc["summary"], summary, "{name}: {doc}");
+        assert!(doc.get("unknown").is_none(), "{name}: {doc}");
+        let facts = run(world.grove(&["facts", "delta", "--contract", "exports/1"]));
+        assert_eq!(facts.code, 0, "{name}: {}", facts.stdout);
+    }
+}

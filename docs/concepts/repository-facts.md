@@ -21,7 +21,8 @@ has arrived.
 
 This note covers step 1 only. The whole design (facts about a commit stored as git notes, typed pot recipes that
 produce them, the trigger question) is the cross-tool record in potting-shed
-(`notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md`); grove's step 2 gets its own note.
+(`notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md`); grove's step 2 is
+[facts about a tree, from git notes](commit-facts.md).
 
 graft v1 had state queries: a command in `graft.yaml`, cached by commit. grove v1 showed "(not cached)" with no way
 to fill it, because grove could not run the queries. Step 1 needs no run at all: the producer writes the document
@@ -149,7 +150,7 @@ Not in step 1: `task.unblocked` (no task uses `blocked_by` yet), the runs/2 `thr
 
 - `src/sources/facts.rs`: discovery and reading, behind a `FactStore` with one implementation, the tree store. Step 2
   adds a notes store (`refs/notes/facts/*` and `refs/notes/remotes/*/facts/*`) without changing callers: a reader asks
-  for (repository, commit, contract).
+  for (repository, commit, contract). Built in step 2 ([commit facts](commit-facts.md) §2).
 - `src/inbox/tasks.rs`: the `tasks/1` producer.
 - Tests: `tests/contracts/tasks-1/` (notebook-kit's fixtures), a world repository that commits a
   `notebook/tasks/tasks.facts.json`, transcripts for `grove status`, `grove facts` and `grove inbox` with a fixed

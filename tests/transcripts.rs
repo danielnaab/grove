@@ -41,6 +41,7 @@ fn read_only_transcripts() {
         .skip("docs/reference/cli/runner.md")
         .skip("docs/reference/cli/facts.md")
         .skip("docs/reference/cli/tasks.md")
+        .skip("docs/reference/cli/checks.md")
         .run();
 }
 
@@ -101,4 +102,13 @@ fn facts_transcripts() {
         .case("docs/reference/cli/facts.md")
         .case("docs/reference/cli/tasks.md")
         .run();
+}
+
+/// Commit facts (`world.sh DIR checks`): `check/1` notes on trees and `exports/1`, in `grove status`, `grove facts`
+/// and the inbox (`check.failed`, `check.unrun`, `facts.unpushed`), with today pinned as for the facts transcripts.
+#[cfg(feature = "test-hooks")]
+#[test]
+fn checks_transcript() {
+    let world = World::checks();
+    cases(&world).case("docs/reference/cli/checks.md").run();
 }

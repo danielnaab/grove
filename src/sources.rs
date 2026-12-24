@@ -55,6 +55,29 @@ pub enum State {
     Failed(String),
 }
 
+impl State {
+    /// Several readers' states as one: `failed` with each reason once, in order (`; `-joined), when any failed; else
+    /// `ok`. (The repository facts readers are never absent.)
+    pub fn merge(states: impl IntoIterator<Item = State>) -> State {
+        let mut reasons: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        for state in states {
+            if let State::Failed(why) | State::Absent(why) = state {
+                for part in why.split("; ") {
+                    if seen.insert(part.to_string()) {
+                        reasons.push(part.to_string());
+                    }
+                }
+            }
+        }
+        if reasons.is_empty() {
+            State::Ok
+        } else {
+            State::Failed(reasons.join("; "))
+        }
+    }
+}
+
 /// The sources' states, as every JSON document that shows facts reports them.
 #[derive(Debug, Serialize)]
 pub struct Report {

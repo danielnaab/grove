@@ -40,7 +40,8 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
     // Read 8 repositories at a time (`parallel::map`'s workers), print them and drop them before the next 8: what
     // is held is at most 8 repositories' documents as bytes (8 MiB each, `facts::MAX_BYTES`) and one document parsed
     // while it is written (as it is serialized: `output::ShownJson`), however many repositories there are.
-    let (mut documents, mut unknown, mut with, mut failed) = (0, 0, 0, 0);
+    let mut counts = Counts::default();
+    let (mut with, mut failed) = (0, 0);
     let mut partial = false;
     let mut first = true;
     if ctx.json {
@@ -99,8 +100,7 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
                 Ok(facts) => {
                     with += 1;
                     for doc in &facts.documents {
-                        documents += 1;
-                        unknown += usize::from(print_document(name, doc));
+                        counts.count(print_document(name, doc));
                     }
                 }
             }
@@ -114,8 +114,7 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
     crate::outln!(
         "{}",
         summary_line(
-            documents,
-            unknown,
+            counts,
             with,
             which.len(),
             failed,
@@ -126,9 +125,22 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
     Ok(exit)
 }
 
+/// How much of a document was read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Read {
+    Whole,
+    /// A notes document with refs or lines not read (commit facts §2).
+    Partial,
+    Unknown,
+}
+
 /// Print one document under its header line: the document, pretty and escaped (still valid JSON), or why it is
-/// unknown. Whether it is unknown.
-fn print_document(name: &str, doc: &Document) -> bool {
+/// unknown; a notes document as its refs and lines (`render_note`). How much of it was read.
+fn print_document(name: &str, doc: &Document) -> Read {
+    if let (Ok(()), Some(note)) = (&doc.value, &doc.notes) {
+        crate::out!("{}", render_note(name, doc, note));
+        return if doc.partial() { Read::Partial } else { Read::Whole };
+    }
     let mut out = header(name, doc);
     out.push('\n');
     let mut unknown = doc.value.is_err();
@@ -157,13 +169,93 @@ fn print_document(name: &str, doc: &Document) -> bool {
     }
     out.push('\n');
     crate::out!("{out}");
-    unknown
+    if unknown { Read::Unknown } else { Read::Whole }
+}
+
+/// A notes document for people (commit facts §4): its header, the refs that held a note on its tree (each with the
+/// note's blob) and the refs not read, then its lines as read, local first: a `check/1` line as its export, outcome,
+/// exit, host, run and end, a line of another contract as written (one line, escaped), and a line grove could not
+/// read as `?` with where it was and why; each with who held it.
+fn render_note(name: &str, doc: &Document, note: &facts::notes::Note) -> String {
+    let mut out = header(name, doc);
+    out.push_str("\n  refs\n");
+    let mut refs = output::Table::default();
+    for held in &note.refs {
+        let blob = held
+            .blob
+            .as_deref()
+            .map_or_else(String::new, |b| format!("note {}", short(b)));
+        refs.row([
+            facts::shown(&held.notes_ref.holder),
+            facts::shown(&held.notes_ref.name),
+            blob,
+        ]);
+    }
+    out.push_str(&refs.render("    "));
+    for unread in &note.unread {
+        let _ = writeln!(out, "    ? {}", facts::shown(unread));
+    }
+    if !note.lines.is_empty() {
+        out.push_str("  lines\n");
+        // Each line is a table row or, when it is not a `check/1` line, one text line in its place: before the
+        // row it was read ahead of (`rows` so far), and after the last row when none was.
+        let mut table = output::Table::default();
+        let mut rows = 0;
+        let mut text: Vec<(usize, String)> = Vec::new();
+        for l in &note.lines {
+            let holders = facts::shown(&l.held_by.join(", "));
+            match (&l.value, &l.check, &l.raw) {
+                (Ok(()), Some(c), _) => {
+                    table.row([
+                        facts::shown(&c.export),
+                        facts::shown(&c.outcome),
+                        format!("exit {}", c.exit),
+                        facts::shown(&c.host),
+                        format!("run {}", facts::shown(&c.run)),
+                        c.ended_at.clone(),
+                        holders,
+                    ]);
+                    rows += 1;
+                }
+                (Ok(()), None, Some(raw)) => {
+                    let compact = serde_json::from_slice::<serde_json::Value>(raw)
+                        .map_or_else(|e| format!("? not JSON: {e}"), |v| v.to_string());
+                    text.push((rows, format!("{}  {holders}", facts::shown_json(&compact))));
+                }
+                (Ok(()), None, None) => text.push((rows, format!("? not kept  {holders}"))),
+                (Err(why), _, _) => text.push((
+                    rows,
+                    format!("? {}  {holders}", facts::shown(&format!("{}: {why}", l.at))),
+                )),
+            }
+        }
+        let rendered = table.render("    ");
+        let mut rendered = rendered.lines();
+        let mut text = text.into_iter().peekable();
+        let mut at = 0;
+        loop {
+            while let Some((_, t)) = text.next_if(|(n, _)| *n == at) {
+                let _ = writeln!(out, "    {t}");
+            }
+            match rendered.next() {
+                Some(row) => {
+                    out.push_str(row);
+                    out.push('\n');
+                    at += 1;
+                }
+                None => break,
+            }
+        }
+    }
+    out.push('\n');
+    out
 }
 
 /// How many repositories are read, printed and dropped at a time.
 const CHUNK: usize = 8;
 
-/// `notebook  notebook/tasks/tasks.facts.json  tasks/1  notebook-kit 3.3.0  at 1a2b3c4d`.
+/// `notebook  notebook/tasks/tasks.facts.json  tasks/1  notebook-kit 3.3.0  at 1a2b3c4d`; a notes document's ends
+/// in its tree: `at 1a2b3c4d, tree 5e6f7a8b`.
 fn header(name: &str, doc: &Document) -> String {
     let contract = doc.contract.as_deref().map_or_else(|| "?".into(), facts::shown);
     let producer = producer_display(doc);
@@ -172,7 +264,10 @@ fn header(name: &str, doc: &Document) -> String {
         facts::shown(&doc.path),
         contract,
         producer,
-        format!("at {}", short(&doc.commit)),
+        match &doc.notes {
+            Some(note) => format!("at {}, tree {}", short(&doc.commit), short(&note.tree)),
+            None => format!("at {}", short(&doc.commit)),
+        },
     ];
     parts
         .into_iter()
@@ -181,10 +276,30 @@ fn header(name: &str, doc: &Document) -> String {
         .join("  ")
 }
 
-/// `2 documents in 1 of 9 repos, 1 unknown`, `1 document in 1 repo`, `no tasks/1 documents in 9 repos`.
-fn summary_line(
+/// How many documents were printed, and of them how many unknown and how many partial (a notes document with refs or
+/// lines not read).
+#[derive(Debug, Clone, Copy, Default)]
+struct Counts {
     documents: usize,
     unknown: usize,
+    partial: usize,
+}
+
+impl Counts {
+    fn count(&mut self, read: Read) {
+        self.documents += 1;
+        match read {
+            Read::Unknown => self.unknown += 1,
+            Read::Partial => self.partial += 1,
+            Read::Whole => {}
+        }
+    }
+}
+
+/// `2 documents in 1 of 9 repos, 1 unknown`, `1 document in 1 repo`, `no tasks/1 documents in 9 repos`,
+/// `4 documents in 1 repo, 1 unknown, 2 partial`.
+fn summary_line(
+    counts: Counts,
     with: usize,
     repos: usize,
     failed: usize,
@@ -192,6 +307,11 @@ fn summary_line(
     group: Option<&str>,
 ) -> String {
     // With --contract, the documents whose contract could not be read are listed too (they may be its).
+    let Counts {
+        documents,
+        unknown,
+        partial,
+    } = counts;
     let what = "document";
     let mut place = if documents == 0 || with == repos {
         plural(repos, "repo")
@@ -212,17 +332,21 @@ fn summary_line(
     if unknown > 0 {
         let _ = write!(line, ", {unknown} unknown");
     }
+    if partial > 0 {
+        let _ = write!(line, ", {partial} partial");
+    }
     if failed > 0 {
         let _ = write!(line, ", {} unreadable", plural(failed, "repo"));
     }
     line
 }
 
-/// `notebook-kit 3.3.0`; `?` for a document whose producer could not be read; `no producer` for one that names none.
+/// `notebook-kit 3.3.0`; nothing for a document whose producer could not be read (unknown, or a notes document of
+/// which no line was read); `no producer` for one that names none.
 pub(crate) fn producer_display(doc: &Document) -> String {
     match &doc.producer {
         Some(p) => facts::shown(&p.display()),
-        None if doc.value.is_err() => String::new(),
+        None if doc.value.is_err() || doc.notes.as_ref().is_some_and(|n| n.lines.is_empty()) => String::new(),
         None => "no producer".into(),
     }
 }
@@ -286,10 +410,19 @@ struct DocJson<'a> {
     producer: Option<&'a Producer>,
     blob: &'a str,
     commit: &'a str,
+    /// A notes document's: the tree its notes are on (commit facts §4).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tree: Option<&'a str>,
+    /// A notes document's: who held a note on the tree (`local`, `origin`, …), in the order they were read.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    held_by: Option<Vec<&'a str>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     summary: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     document: Option<Parsed<'a>>,
+    /// A notes document's: each ref not read (`REF: why`) and each invalid line (`REF line N: why`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    problems: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     unknown: Option<&'a str>,
     source: String,
@@ -305,17 +438,21 @@ impl<'a> DocJson<'a> {
                 doc.value
                     .is_ok()
                     .then_some(Parsed(doc))
-                    .filter(|_| doc.raw.is_some()),
+                    .filter(|_| doc.raw.is_some() || doc.notes.is_some()),
             ),
         };
+        let note = doc.notes.as_ref();
         DocJson {
             path: &doc.path,
             contract: doc.contract.as_deref(),
             producer: doc.producer.as_ref(),
             blob: &doc.blob,
             commit: &doc.commit,
+            tree: note.map(|n| n.tree.as_str()),
+            held_by: note.map(|n| n.refs.iter().map(|h| h.notes_ref.holder.as_str()).collect()),
             summary,
             document,
+            problems: note.map(facts::notes::Note::problems),
             unknown: doc.value.as_ref().err().map(String::as_str),
             source: doc.source(),
             observed_at: output::timestamp(ctx.now),

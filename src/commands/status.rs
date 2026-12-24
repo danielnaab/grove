@@ -150,7 +150,9 @@ fn render(ctx: &Context, repo: &Observed) -> String {
 }
 
 /// The facts section: one row per document at the main checkout's `HEAD` (its contract, producer and, for a
-/// contract grove knows, a summary), each with its source (`facts:PATH`) and age; `none` when there are none.
+/// contract grove knows, a summary), each with its source (`facts:PATH`, or `notes:REF` with the refs that held a
+/// note on the tree) and age, and under a notes document's row a `?` line for each part of it not read (commit facts
+/// §2); `none` when there are none. The heading names the commit, and its tree when notes were read.
 fn render_facts(ctx: &Context, facts: &std::result::Result<RepoFacts, String>) -> String {
     let source = super::facts::SOURCE;
     let facts = match facts {
@@ -164,10 +166,15 @@ fn render_facts(ctx: &Context, facts: &std::result::Result<RepoFacts, String>) -
             return format!("\nfacts\n{}", section.render());
         }
     };
-    let heading = facts
-        .commit
-        .as_deref()
-        .map_or_else(|| "facts".to_string(), |c| format!("facts at {}", short(c)));
+    let tree = facts
+        .documents
+        .iter()
+        .find_map(|d| d.notes.as_ref().map(|n| n.tree.as_str()));
+    let heading = match (facts.commit.as_deref(), tree) {
+        (None, _) => "facts".to_string(),
+        (Some(c), None) => format!("facts at {}", short(c)),
+        (Some(c), Some(t)) => format!("facts at {}, tree {}", short(c), short(t)),
+    };
     let mut section = Section::new();
     if facts.documents.is_empty() {
         let none = if facts.commit.is_some() {
@@ -181,7 +188,9 @@ fn render_facts(ctx: &Context, facts: &std::result::Result<RepoFacts, String>) -
             .row([format!("{none:<LABEL_WIDTH$}"), fact.provenance(ctx.now)]);
     }
     let today = crate::date::today(ctx.now);
-    for doc in &facts.documents {
+    // After the row of each notes document with problems, its `?` lines (not cells: they would widen the columns).
+    let mut under: Vec<(usize, Vec<String>)> = Vec::new();
+    for (row, doc) in facts.documents.iter().enumerate() {
         let contract = doc.contract.as_deref().map_or_else(|| "?".into(), facts::shown);
         let summary = match &doc.value {
             Ok(()) => doc.summary(today).unwrap_or_default(),
@@ -189,7 +198,7 @@ fn render_facts(ctx: &Context, facts: &std::result::Result<RepoFacts, String>) -
         };
         let fact = Fact {
             value: doc.value.clone().map_err(|e| facts::shown(&e)),
-            source: facts::shown(&doc.source()),
+            source: facts::shown(&doc_source(doc)),
             observed_at: ctx.now,
         };
         section.0.row([
@@ -198,8 +207,41 @@ fn render_facts(ctx: &Context, facts: &std::result::Result<RepoFacts, String>) -
             summary,
             fact.provenance(ctx.now),
         ]);
+        let problems = doc.problems();
+        if !problems.is_empty() {
+            under.push((
+                row,
+                problems
+                    .iter()
+                    .map(|p| format!("    ? {}", facts::shown(p)))
+                    .collect(),
+            ));
+        }
     }
-    format!("\n{heading}\n{}", section.render())
+    let mut out = String::new();
+    for (row, line) in section.render().lines().enumerate() {
+        out.push_str(line);
+        out.push('\n');
+        if let Some((_, lines)) = under.iter().find(|(r, _)| *r == row) {
+            for l in lines {
+                out.push_str(l);
+                out.push('\n');
+            }
+        }
+    }
+    format!("\n{heading}\n{out}")
+}
+
+/// A document's source as its row shows it: `notes:REF (local, origin)` for a notes document, with who held a note
+/// on the tree; `facts:PATH` otherwise.
+fn doc_source(doc: &facts::Document) -> String {
+    match &doc.notes {
+        Some(note) if !note.refs.is_empty() => {
+            let holders: Vec<&str> = note.refs.iter().map(|h| h.notes_ref.holder.as_str()).collect();
+            format!("{} ({})", doc.source(), holders.join(", "))
+        }
+        _ => doc.source(),
+    }
 }
 
 /// A fact's source and time, for a row that shows one part of its value.

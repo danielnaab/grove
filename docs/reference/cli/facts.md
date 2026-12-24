@@ -13,6 +13,8 @@ naming its `contract` (`NAME/MAJOR`) and its `producer`. grove reads them at the
 working tree and never a worktree's branch, and changes nothing to read them. A document is shown, never run. Only
 regular files are documents (a symlink or submodule of that name is skipped). A document over 1 MiB is not read, nor
 are a repository's documents past the 64th or past 8 MiB in all: each of those is unknown, and the command partial.
+Facts about a tree that come from running something, such as a gate's result (`check/1`), are git notes on the tree
+instead; both commands read them beside the committed documents, sharing the 8 MiB ([gate results](checks.md)).
 
 These transcripts run in the facts world (`tests/fixtures/world.sh DIR facts`), with today pinned to 2027-01-05.
 `notebook` commits a `tasks/1` document (notebook-kit's tasks) and a `build-info/1` one, a contract grove does not

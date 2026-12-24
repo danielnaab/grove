@@ -9,8 +9,8 @@ sources:
 
 `grove status [ADDRESS] [--json]` shows everything grove knows about one repository. There is one section per
 checkout (the main checkout first, then worktrees), one for the repository, and one for its
-[repository facts](facts.md): the `*.facts.json` documents committed at the main checkout's `HEAD`, headed by that
-commit (`none` here: these repositories commit none). Each fact shows its source and age. `now` means it was read
+[repository facts](facts.md): the `*.facts.json` documents committed at the main checkout's `HEAD` and the git notes
+on its tree ([gate results](checks.md)), headed by that commit (`none` here: these repositories have none). Each fact shows its source and age. `now` means it was read
 during this command. ADDRESS defaults to `.`, the repository you are in.
 
 ```console

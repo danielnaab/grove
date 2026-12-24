@@ -391,3 +391,32 @@ fn a_newer_fail_is_new_again() {
         serde_json::json!(["pot", "runs", "b0b0"])
     );
 }
+
+/// Notes refs past the 64th are one unknown document, `refs/notes/facts/*`, not one each.
+#[test]
+fn refs_past_the_cap_are_one_document() {
+    let world = World::checks();
+    let od = world.src("oddnotes");
+    let commit = world.git(&od, &["rev-parse", "refs/notes/facts/review-1"]);
+    for i in 0..80 {
+        world.git(
+            &od,
+            &["update-ref", &format!("refs/notes/facts/u{i:02}"), commit.trim()],
+        );
+    }
+    let out = run(world.grove(&["facts", "oddnotes", "--json"]));
+    assert_eq!(out.code, 3, "{}", out.stderr);
+    let json = out.json();
+    let docs = json["repos"][0]["documents"].as_array().unwrap();
+    let paths: Vec<&str> = docs.iter().map(|d| d["path"].as_str().unwrap()).collect();
+    assert!(docs.len() <= 64 + 1, "{} documents", docs.len());
+    let last = docs.last().unwrap();
+    assert_eq!(last["path"], "refs/notes/facts/*", "{paths:?}");
+    assert!(
+        last["unknown"]
+            .as_str()
+            .unwrap()
+            .contains("notes refs past the first 64"),
+        "{last:#}"
+    );
+}

@@ -1118,11 +1118,17 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
 /// The items from repository facts, tree and notes (`task.review`; `check.failed`, `check.unrun`;
 /// `facts.unpushed`), and their one source's state: each reader's reasons, each said once.
 fn fact_items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
-    let (tasks, checks, notes) = (
-        tasks::items(ctx, setup),
-        checks::items(ctx, setup),
-        notes::items(ctx, setup),
-    );
+    // On threads of their own, as the other sources are.
+    let (tasks, checks, notes) = std::thread::scope(|scope| {
+        let tasks = scope.spawn(|| tasks::items(ctx, setup));
+        let checks = scope.spawn(|| checks::items(ctx, setup));
+        let notes = notes::items(ctx, setup);
+        (
+            tasks.join().expect("the tasks reader does not panic"),
+            checks.join().expect("the checks reader does not panic"),
+            notes,
+        )
+    });
     let state = State::merge([tasks.1, checks.1, notes.1]);
     let drafts = [tasks.0, checks.0, notes.0].into_iter().flatten().collect();
     (drafts, state)

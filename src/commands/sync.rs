@@ -1,6 +1,7 @@
 //! `grove sync [ADDRESS]`: `git fetch` every remote of every addressed repository in parallel, its branches and its
 //! facts notes (into `refs/notes/remotes/REMOTE/facts/*`, by a refspec on the command line; see [`git::fetch`]). It
-//! never merges, and never touches the local `refs/notes/facts/*` or a repository's config.
+//! never merges, and grove's refspec never touches the local `refs/notes/facts/*` or a repository's config (a refspec
+//! the repository's own config holds, such as `+refs/notes/*:refs/notes/*`, still does what it says, as in any fetch).
 //! Production repositories on this host are skipped. A failed remote makes the exit code 3. Outcomes are recorded
 //! in `state`, for `grove status`.
 

@@ -22,7 +22,7 @@
 //! (the inbox merges the reasons, the same ones once). A notes contract grove does not know gives no items and is no
 //! failure.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 
 use serde_json::{Value, json};
@@ -111,9 +111,20 @@ fn repo_items(ctx: &Context, repo: &Repo, read: &RepoFacts, production: bool) ->
         .collect();
     let lines: Vec<&check::Line> = notes.iter().flat_map(|d| d.checks()).collect();
     for doc in &notes {
+        // Who held each line, by the line's address: one lookup per item, not a scan of the note.
+        let holders: HashMap<*const check::Line, &[String]> = doc
+            .notes
+            .iter()
+            .flat_map(|n| &n.lines)
+            .filter_map(|l| Some((std::ptr::from_ref(l.check.as_ref()?), l.held_by.as_slice())))
+            .collect();
         for line in check::newest(doc.checks()).into_values() {
             if !line.passed() && seen.insert(format!("check:{}", shown(&line.export))) {
-                drafts.push(failed(ctx, repo, &identity, doc, line));
+                let held_by = holders
+                    .get(&std::ptr::from_ref(line))
+                    .copied()
+                    .unwrap_or_default();
+                drafts.push(failed(ctx, repo, &identity, doc, line, held_by));
             }
         }
     }
@@ -161,19 +172,20 @@ fn repo_items(ctx: &Context, repo: &Repo, read: &RepoFacts, production: bool) ->
 }
 
 /// A `check.failed`: `line` is the newest of its export on the tree, and says `fail`.
-fn failed(ctx: &Context, repo: &Repo, identity: &str, doc: &Document, line: &check::Line) -> Draft {
+fn failed(
+    ctx: &Context,
+    repo: &Repo,
+    identity: &str,
+    doc: &Document,
+    line: &check::Line,
+    held_by: &[String],
+) -> Draft {
     let note = doc.notes.as_ref().expect("a notes document");
     let source = shown(&doc.source());
     let now = ctx.now;
     let here = line.host == ctx.host;
     let run_ok = check::run_id_ok(&line.run);
     let (export, host, run) = (shown(&line.export), shown(&line.host), shown(&line.run));
-    let held_by: Vec<&str> = note
-        .lines
-        .iter()
-        .find(|l| l.check.as_ref() == Some(line))
-        .map(|l| l.held_by.iter().map(String::as_str).collect())
-        .unwrap_or_default();
     let mut facts = BTreeMap::new();
     let mut fact = |name: &str, value: Value| {
         facts.insert(name.to_string(), Draft::fact(value, &source, now));

@@ -23,8 +23,6 @@ pub const LOCAL: &str = "refs/notes/facts/";
 pub const REMOTES: &str = "refs/notes/remotes/";
 /// At most this many notes refs of a repository are read; the rest are problems (§2).
 pub const MAX_REFS: usize = 64;
-/// The reason for a ref past [`MAX_REFS`].
-pub const TOO_MANY: &str = "not read: more than 64 notes refs";
 /// The reason for a note past the repository's byte budget.
 pub const TOO_LARGE: &str = "not read: the repository's facts pass 8 MiB";
 /// The reason for a note blob over [`SIZE_CAP`].
@@ -144,11 +142,15 @@ pub fn parse_ref(name: &str, commit: &str) -> Option<Ref> {
     let (holder, suffix) = if let Some(suffix) = name.strip_prefix(LOCAL) {
         ("local".to_string(), suffix)
     } else {
+        // At the first `/facts/`: a remote ref's own `facts/` part (`refs/notes/facts/a/facts/b` fetched) stays in
+        // the suffix, which is then not `NAME-MAJOR`.
         let rest = name.strip_prefix(REMOTES)?;
-        let at = rest.rfind("/facts/")?;
+        let at = rest.find("/facts/")?;
         (rest[..at].to_string(), &rest[at + "/facts/".len()..])
     };
-    (!holder.is_empty() && !suffix.is_empty()).then(|| Ref {
+    // A remote named `local` would be taken for the local refs (whose holder is `local`): its refs are not read.
+    let remote_named_local = holder == "local" && !name.starts_with(LOCAL);
+    (!holder.is_empty() && !suffix.is_empty() && !remote_named_local).then(|| Ref {
         name: name.to_string(),
         suffix: suffix.to_string(),
         holder,
@@ -183,11 +185,15 @@ pub(super) fn documents(
     let mut all = refs(repo)?;
     // By name, local first (`local` sorts before no remote here: it is put first), then remotes in ref order.
     all.sort_by(|a, b| {
-        (&a.suffix, a.holder != "local", &a.name).cmp(&(&b.suffix, b.holder != "local", &b.name))
+        let remote = |r: &Ref| !r.name.starts_with(LOCAL);
+        (&a.suffix, remote(a), &a.name).cmp(&(&b.suffix, remote(b), &b.name))
     });
     let mut documents: Vec<Document> = Vec::new();
-    // The refs read so far (of the contract asked for, with a NAME-MAJOR name): the cap counts only these.
-    let mut n = 0;
+    // Each name's document, by suffix: one lookup per ref.
+    let mut by_name: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    // The refs looked at so far (of the contract asked for, or whose name cannot tell): past [`MAX_REFS`] the rest
+    // are counted, and said once, with no document each.
+    let (mut n, mut past) = (0usize, 0usize);
     for r in all {
         let wanted = contract_of(&r.suffix);
         if let (Some(c), Some(w)) = (contract, wanted.as_deref()) {
@@ -195,13 +201,15 @@ pub(super) fn documents(
                 continue;
             }
         }
-        let path = local_name(&r.suffix);
-        let doc_at = if let Some(i) = documents.iter().position(|d| d.path == path) {
-            i
-        } else {
+        if n >= MAX_REFS {
+            past += 1;
+            continue;
+        }
+        n += 1;
+        let doc_at = *by_name.entry(r.suffix.clone()).or_insert_with(|| {
             documents.push(Document::note(&r.suffix, commit, &tree, wanted.clone()));
             documents.len() - 1
-        };
+        });
         let doc = &mut documents[doc_at];
         if wanted.is_none() {
             // Read no further (§2).
@@ -209,11 +217,6 @@ pub(super) fn documents(
             continue;
         }
         let note = doc.notes.as_mut().expect("a notes document");
-        if n >= MAX_REFS {
-            note.unread.push(format!("{}: {TOO_MANY}", r.name));
-            continue;
-        }
-        n += 1;
         let is_check = wanted.as_deref() == Some(check::CONTRACT);
         if let Some(blob) = read_ref(repo, &tree, &r, note, is_check, budget)? {
             if doc.blob.is_empty() {
@@ -233,6 +236,12 @@ pub(super) fn documents(
                 l.raw = None;
             }
         }
+    }
+    if past > 0 {
+        // One document for all the refs past the cap: `refs/notes/facts/*`, unknown.
+        let mut doc = Document::note("*", commit, &tree, None);
+        doc.value = Err(format!("not read: {past} notes refs past the first {MAX_REFS}"));
+        documents.push(doc);
     }
     // A name with no note on this tree, and nothing unread, has no document; one not NAME-MAJOR is always listed.
     documents.retain(|d| {
@@ -310,11 +319,6 @@ fn read_ref(
         Err(e) => return Err(e.message),
     }
     Ok(Some(blob))
-}
-
-/// `refs/notes/facts/SUFFIX`: a notes document's path.
-fn local_name(suffix: &str) -> String {
-    format!("{LOCAL}{suffix}")
 }
 
 /// The first valid line's producer.
@@ -401,11 +405,20 @@ mod tests {
             ("local", "check-1")
         );
         let remote = parse_ref("refs/notes/remotes/up/stream/facts/check-1", "c").unwrap();
+        // (A remote whose name holds `/facts/` is read as a shorter one with a suffix that is not NAME-MAJOR.)
         assert_eq!(
             (remote.holder.as_str(), remote.suffix.as_str()),
             ("up/stream", "check-1")
         );
         assert_eq!(parse_ref("refs/notes/remotes/origin/other", "c"), None);
+        // A remote named `local` is not the local refs; a fetched `facts/a/facts/x-1` keeps its own `facts/`.
+        assert_eq!(parse_ref("refs/notes/remotes/local/facts/check-1", "c"), None);
+        let nested = parse_ref("refs/notes/remotes/origin/facts/a/facts/check-1", "c").unwrap();
+        assert_eq!(
+            (nested.holder.as_str(), nested.suffix.as_str()),
+            ("origin", "a/facts/check-1")
+        );
+        assert_eq!(contract_of(&nested.suffix), None);
         assert_eq!(parse_ref("refs/notes/commits", "c"), None);
     }
 }

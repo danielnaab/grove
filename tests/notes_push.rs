@@ -224,3 +224,68 @@ fn a_remote_ref_behind_the_local_is_a_push_only() {
     assert_eq!(item["facts"]["merge"]["value"], false);
     assert_eq!(item["facts"]["remote_commit"]["value"], pushed.trim());
 }
+
+/// A remote named `local` is not the local refs: its remote-tracking notes are never offered for a push (review,
+/// 2026-12-24).
+#[test]
+fn a_remote_named_local_is_not_the_local_refs() {
+    let world = World::checks();
+    let gated = world.src("gated");
+    world.git(
+        &gated,
+        &[
+            "remote",
+            "add",
+            "local",
+            "https://git.example.org/daniel/gated.git",
+        ],
+    );
+    let theirs = world.git(&gated, &["rev-parse", "refs/notes/remotes/origin/facts/check-1"]);
+    world.git(
+        &gated,
+        &[
+            "update-ref",
+            "refs/notes/remotes/local/facts/check-1",
+            theirs.trim(),
+        ],
+    );
+    let items = unpushed(&world);
+    for item in &items {
+        let id = item["id"].as_str().unwrap();
+        assert!(!id.contains("refs/notes/remotes/"), "{id}");
+    }
+    // gated's own ref is still offered, to origin and now to the remote named local (which lacks it).
+    assert!(of(&items, "gated").is_some());
+}
+
+/// At most 64 local notes refs are looked at; the rest are said once, as the facts source's reason.
+#[test]
+fn local_refs_past_the_cap_are_said_once() {
+    let world = World::checks();
+    let failing = world.src("failing");
+    let local = world.git(&failing, &["rev-parse", REF]);
+    for i in 0..70 {
+        world.git(
+            &failing,
+            &[
+                "update-ref",
+                &format!("refs/notes/facts/extra{i:02}-1"),
+                local.trim(),
+            ],
+        );
+    }
+    let out = run(world.grove(&["inbox", "--json"]));
+    let json = out.json();
+    let mine = json["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|i| i["kind"] == "facts.unpushed" && i["id"].as_str().unwrap().contains("/failing:"))
+        .count();
+    assert_eq!(mine, 64);
+    let detail = json["sources"]["facts"]["detail"].as_str().unwrap();
+    assert!(
+        detail.contains("failing: not read: 7 local notes refs past the first 64"),
+        "{detail}"
+    );
+}

@@ -37,7 +37,10 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
     let mut drafts = Vec::new();
     for (result, repo) in read.into_iter().zip(&deciding) {
         match result {
-            Ok(found) => drafts.extend(found),
+            Ok((found, past)) => {
+                drafts.extend(found);
+                failed.extend(past.map(|why| format!("{}: {why}", repo.name)));
+            }
             Err(why) => failed.push(format!("{}: {why}", repo.name)),
         }
     }
@@ -61,7 +64,8 @@ struct Unpushed<'a> {
     merge: bool,
 }
 
-fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<Vec<Draft>, String> {
+/// The repository's items, and why some refs were not looked at (past [`notes::MAX_REFS`] local refs).
+fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<(Vec<Draft>, Option<String>), String> {
     let path = repo.path.as_path();
     let refs = notes::refs(path)?;
     let by_name: BTreeMap<&str, &str> = refs
@@ -78,7 +82,18 @@ fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<Vec<Draft>, S
         .is_production(i)
         .then(|| format!("{} is production on {}: observed only", repo.name, ctx.host));
     let mut drafts = Vec::new();
-    for local in refs.iter().filter(|r| r.holder == "local") {
+    let locals: Vec<&notes::Ref> = refs.iter().filter(|r| r.name.starts_with(notes::LOCAL)).collect();
+    // At most as many local refs as the reader reads; the rest are said once.
+    let past = (locals.len() > notes::MAX_REFS).then(|| {
+        format!(
+            "not read: {} local notes refs past the first {}",
+            locals.len() - notes::MAX_REFS,
+            notes::MAX_REFS
+        )
+    });
+    for local in locals.into_iter().take(notes::MAX_REFS) {
+        // The local commit's time, read once whatever the number of remotes.
+        let mut at: Option<Option<String>> = None;
         for remote in &repo.remotes {
             // A name git would read as an option is never put in argv.
             if remote.name.starts_with('-') {
@@ -103,17 +118,25 @@ fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<Vec<Draft>, S
                 remote_commit,
                 merge,
             };
-            drafts.push(draft(ctx, repo, &unpushed, blocked.clone()));
+            let at = at
+                .get_or_insert_with(|| {
+                    git::commit(path, &local.commit)
+                        .ok()
+                        .flatten()
+                        .map(|c| time(c.time))
+                })
+                .clone();
+            drafts.push(draft(ctx, repo, &unpushed, at, blocked.clone()));
         }
     }
-    Ok(drafts)
+    Ok((drafts, past))
 }
 
 fn ancestor(path: &Path, a: &str, b: &str) -> Result<bool, String> {
     git::is_ancestor(path, a, b).map_err(|e| e.message)
 }
 
-fn draft(ctx: &Context, repo: &Repo, u: &Unpushed, blocked: Option<String>) -> Draft {
+fn draft(ctx: &Context, repo: &Repo, u: &Unpushed, at: Option<String>, blocked: Option<String>) -> Draft {
     let now = ctx.now;
     let dir = repo.path.display().to_string();
     let mut facts = BTreeMap::new();
@@ -160,10 +183,7 @@ fn draft(ctx: &Context, repo: &Repo, u: &Unpushed, blocked: Option<String>) -> D
         id: format!("{}:{}:{}", repo_identity(ctx, repo), u.remote, u.notes_ref),
         title: format!("{}: push {} to {}{first}", repo.name, u.notes_ref, u.remote),
         repo: Some(repo_identity(ctx, repo)),
-        at: git::commit(&repo.path, u.commit)
-            .ok()
-            .flatten()
-            .map(|c| time(c.time)),
+        at,
         // The local ref's commit (§5): a new line here is a new item.
         rev: json!({ "commit": u.commit }),
         facts,

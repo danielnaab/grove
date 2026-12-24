@@ -15,7 +15,9 @@
 //! or later; an older git ignores the variable).
 //!
 //! The only command that changes anything is `fetch` (for `grove sync`), with
-//! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs (and `FETCH_HEAD`) only.
+//! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs, the remote's facts notes under
+//! `refs/notes/remotes/REMOTE/facts/*` (and `FETCH_HEAD`) only: never a local branch, never the local
+//! `refs/notes/facts/*`, never the config.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -295,19 +297,31 @@ pub fn path_committed(dir: &Path, rev: &str, path: &str) -> Result<Option<System
 
 /// What one `git fetch REMOTE` did.
 pub struct Fetch {
-    /// The refs it moved, shortened (`origin/main`).
+    /// The refs it moved, shortened: a branch's without `refs/remotes/` (`origin/main`), a notes ref without `refs/`
+    /// (`notes/remotes/origin/facts/check-1`).
     pub updated: Vec<String>,
 }
 
 /// `git fetch REMOTE`: the one command grove runs that changes anything, and only remote-tracking refs.
 /// Prompts are off, so a remote that needs a password fails instead of waiting. `Err` is git's message.
+///
+/// Beside the branches it fetches the remote's facts notes (commit facts §3), with
+/// `-c remote.REMOTE.fetch=+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/*`. `remote.*.fetch` is multi-valued,
+/// so a `-c` value is added to the refspecs the repository configures, for this one fetch: branches update exactly
+/// as before, and the config is never edited. (A refspec given as an argument would replace the configured ones
+/// instead.) The destination is under `refs/notes/remotes/`, so the local `refs/notes/facts/*`, which may hold
+/// lines not yet pushed, are never touched. A remote with no notes refs matches nothing, which is not an error.
+/// git splits a config key at its first and last dot, so a remote name with dots or slashes works.
 pub fn fetch(dir: &Path, remote: &str) -> Result<std::result::Result<Fetch, String>> {
+    let notes = format!("remote.{remote}.fetch=+refs/notes/facts/*:refs/notes/remotes/{remote}/facts/*");
     let mut cmd = git(dir);
     cmd.args([
         "-c",
         "gc.auto=0",
         "-c",
         "maintenance.auto=false",
+        "-c",
+        &notes,
         "fetch",
         "--porcelain",
         "--",

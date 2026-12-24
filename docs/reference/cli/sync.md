@@ -14,14 +14,20 @@ branches and files do not change. Prompts are off, so a remote that needs a pass
 - If any remote fails, the exit code is 3 (partial). The other results are still valid.
 - Each outcome is saved in `~/.local/state/grove/sync.json`, which `grove status` shows as `last sync`.
 
-`grove ls` never fetches, so it still shows alpha as even, although its remote has a new commit. A sync brings
-that commit in:
+Beside the branches, a sync fetches each remote's [repository facts notes](../../concepts/commit-facts.md) (gate
+results such as `check/1`) into `refs/notes/remotes/REMOTE/facts/*`. grove gives git that refspec on the command
+line, `+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/*`, added to the remote's own refspecs for that one fetch;
+it never edits a repository's config. Your local `refs/notes/facts/*`, which may hold results not yet pushed, are
+never touched. A remote with no notes is not an error.
+
+`grove ls` never fetches, so it still shows alpha as even, although its remote has a new commit and a gate's result
+in `refs/notes/facts/check-1`. A sync brings both in:
 
 ```console
 $ grove sync @tools
-REPO   REMOTE  RESULT               SYNC
-alpha  origin  updated origin/main  ↓1
-beta   origin  no changes           ↑2
+REPO   REMOTE  RESULT                                                   SYNC
+alpha  origin  updated origin/main, notes/remotes/origin/facts/check-1  ↓1
+beta   origin  no changes                                               ↑2
 
 fetched 2 of 2 repos. Nothing was merged or checked out.
 
@@ -84,7 +90,8 @@ fetched 0 of 1 repo: 1 skipped (production on testhost). Nothing was merged or c
 ## JSON
 
 `result` is one of `updated`, `unchanged`, `failed`, `skipped` or `no_remotes`. `updated` lists the
-remote-tracking refs the fetch moved.
+remote-tracking refs the fetch moved, without `refs/remotes/` (`origin/main`), and the notes refs, without `refs/`
+(`notes/remotes/origin/facts/check-1`).
 
 ```console
 $ grove sync beta --json

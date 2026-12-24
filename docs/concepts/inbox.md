@@ -113,7 +113,7 @@ An item has two derived keys.
 | `forge.*` | `pr:FORGE_HOST/OWNER/NAME#N`, `ci:FORGE_HOST/OWNER/NAME@BRANCH` | head SHA, CI state, `review_requested`, `draft` |
 | `task.review` | `task:REPO:PATH` (the repository's canonical identity, the task's path in the tree; the same on every host) | `surface_on`, `status`, `updated` ([repository facts](repository-facts.md) §5) |
 | `check.failed`, `check.unrun` | `check:REPO:EXPORT`, `check-unrun:REPO:EXPORT` (the same on every host) | the tree id; for `check.failed` also the line's host and run ([commit facts](commit-facts.md) §5) |
-| `facts.unpushed` | `facts-push:REPO:REMOTE:REF` | the local notes ref's commit (and the remote-tracking one's) |
+| `facts.unpushed` | `facts-push:REPO:REMOTE:REF` (REF the whole local ref, `refs/notes/facts/X`) | the local notes ref's commit |
 
 A repository's `FORGE_HOST/OWNER/NAME` is its **canonical forge identity** (forge note §5, decision 6): its primary
 remote's `owner/name` under the host of the forge's `url`, when the remote's host is that host or one of the
@@ -462,9 +462,9 @@ On Daniel's machine, 0.5.0's inbox listed 103 items, about 15 of which needed hi
 stops in agents' scratch clones under `/tmp`, and a release item naming a release branch long since tagged. Daniel
 decided (2026-12-01) that the inbox gets two tiers; v0.12 made them four (2026-12-12).
 
-- **`needs_you`**: plans (`plan.*`), `run.stopped` and `run.review`, `runner.stopped`, `host.*` and `pot.doctor` of
-  this host, `forge.credential`, asks, `task.review`, `check.failed`, and a `forge.pr` whose next step is Daniel's (his review, his own, a release
-  branch to land through its plan, his merge, or no merge facts). Listed in full.
+- **`needs_you`**: plans (`plan.*`), `run.stopped` and `run.review`, `runner.stopped`, `host.*` and `pot.doctor` of this
+  host, `forge.credential`, asks, `task.review`, `check.failed`, and a `forge.pr` whose next step is Daniel's (his
+  review, his own, a release branch to land through its plan, his merge, or no merge facts). Listed in full.
 - **`agents`**: `release.unreleased`, `forge.ci`, and an agent's `forge.pr` whose next step is the agent's (a
   draft, CI pending or red, a conflict, a release branch to rebase, or a merge an agent may do), and an upgrade
   bot's (tuteur's, with the repository's behind, tagged pattern and tuteur `pin.behind` items folded under it; or
@@ -473,9 +473,9 @@ decided (2026-12-01) that the inbox gets two tiers; v0.12 made them four (2026-1
   pin behind`); `grove inbox` exits 11 when they are all that is visible.
 - **`elsewhere`**: every item that runs on another host, decided first. One line per host (`mac · 1 switch · 3
   doctor`); on that host the same items are listed in full.
-- **`housekeeping`**: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind`, `git.worktrees`, `check.unrun` and `facts.unpushed`, and an item
-  waiting on someone else (§18). One line per repository counting them (`assistant · 14 old worktrees · 3 pins
-  behind · 1 unpushed`).
+- **`housekeeping`**: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind`, `git.worktrees`, `check.unrun` and
+  `facts.unpushed`, and an item waiting on someone else (§18). One line per repository counting them (`assistant · 14
+  old worktrees · 3 pins behind · 1 unpushed`).
 
 `grove inbox --tier TIER` lists one tier in full (`--housekeeping` is `--tier housekeeping`), and the dashboard
 opens a line with Enter, space or →. The tier is a function of the kind, the verb, facts grove already reads and

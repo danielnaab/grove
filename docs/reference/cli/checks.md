@@ -386,7 +386,10 @@ which only a recipe name matching `^[A-Za-z][A-Za-z0-9_-]*$` or a run id matchin
 | `facts.unpushed` | checkout, remote and local `refs/notes/facts/X` with commits `refs/notes/remotes/REMOTE/facts/X` lacks (or that is missing) | `git -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push), after `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local) when the remote moved too | housekeeping | `facts-push:REPO:REMOTE:REF`; the local ref's commit |
 
 `check.failed` ends when a newer line for that tree and export passes, `check.unrun` when a line for it comes, and
-both when `HEAD^{tree}` changes; `facts.unpushed` ends when the remote-tracking ref holds the local ref's commits.
+both when `HEAD^{tree}` changes; `facts.unpushed` ends when the remote-tracking ref holds the local ref's commits,
+which is after the next [`grove sync`](sync.md): a push does not move `refs/notes/remotes/REMOTE/facts/X`, since no
+repository's config names that refspec. A `check/1` note grove could not read (over 1 MiB, past a cap) may hold the
+line it looks for, so while one is unread the repository has no `check.unrun`.
 `failing`'s gate ran on two hosts, and `mac`'s fail is newer than `platform-vm`'s pass, so it is red; its log is on
 `mac`, so the step is a person's. Its lint failed here, so the step shows that run:
 

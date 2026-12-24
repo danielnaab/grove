@@ -55,7 +55,8 @@ no notes refs is not an error.
 
 ## 4. `grove status` and `grove facts`
 
-- **`grove status REPO`**, facts section: one row per notes ref that has a note on `HEAD^{tree}`: ref, contract, and
+- **`grove status REPO`**, facts section: one row per notes ref that has a note on `HEAD^{tree}` (a name's local and
+  remote-tracking refs joined into one row, as §2 joins their lines, naming the refs that held a note): ref, contract, and
   for `check/1` a summary (`check/1: gate pass (platform-vm, run 7c1e, 2026-12-24)`, the newest line per export).
   `exports/1` documents get a summary as `tasks/1` does (`exports/1: 4 recipes, 1 produces check/1`).
 - **`grove facts [ADDRESS] [--contract check/1] [--json]`** prints a note's lines, parsed, in `grove/1`, with the
@@ -65,7 +66,7 @@ no notes refs is not an error.
 
 | kind | source | one item per | next (class) | ends when |
 |---|---|---|---|---|
-| `check.failed` | `check/1` on the main checkout's `HEAD^{tree}` | repository and export whose newest line (by `ended_at`, ties by host then run) says `fail` | on this host: `pot runs RUN` in the checkout (read); another host's run: manual, "run RUN on HOST" | a newer line for that tree and export passes, or `HEAD^{tree}` changes |
+| `check.failed` | `check/1` on the main checkout's `HEAD^{tree}` | repository and export whose newest line (by `ended_at`, ties by host then run) says `fail` | on this host: `pot runs RUN` in the checkout (read); another host's run: manual, "run RUN on HOST" (shown as `on HOST: pot runs RUN`) | a newer line for that tree and export passes, or `HEAD^{tree}` changes |
 | `check.unrun` | `exports/1` at `HEAD`, and `check/1` on `HEAD^{tree}` | repository and export that `produces` `check/1`, whose params are all optional (none required without a default), with no line for that tree and export | `pot dispatch --recipe NAME --params {}` in the main checkout (local) | a line for that tree and export, or `HEAD^{tree}` changes, or the export is gone |
 | `facts.unpushed` | the notes refs | checkout, remote and notes ref whose local `refs/notes/facts/X` has commits that `refs/notes/remotes/REMOTE/facts/X` lacks (the remote ref missing counts) | if the remote ref has commits the local lacks: `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local), then `git -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push) | the remote ref holds the local ref's commits |
 
@@ -95,4 +96,14 @@ no notes refs is not an error.
 
 ## 7. Open
 
-Nothing yet. Questions found while building go to Daniel through the lead.
+Questions found while building, for Daniel (the build follows the note as written):
+
+- **`facts.unpushed` ends at the next `grove sync`, not at the push.** `git push` moves a remote-tracking ref only
+  through a configured fetch refspec, and §3 configures none, so after the item's push `refs/notes/remotes/REMOTE/facts/X`
+  stays where it was until `grove sync` fetches it. Carrying the refspec in the push step (`git -c
+  remote.R.fetch=+refs/notes/facts/*:refs/notes/remotes/R/facts/* -C PATH push …`) would end it at once, but changes
+  §5's template.
+- **A clone that does not decide offers no `facts.unpushed`.** §5's table says one item per checkout, its last bullet
+  that the deciding clone decides for these items too, and the id has no checkout in it; the build follows the bullet,
+  so lines only another clone holds (a gate run there) are not offered for a push. One item per checkout would need a
+  checkout in the id.

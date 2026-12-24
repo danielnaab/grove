@@ -18,7 +18,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - pot's **`check/1`** (a gate's result: export, kit, host, run, outcome, exit, times) and **`exports/1`** (the
   committed `exports.facts.json`: each recipe's name, params and what it `produces`) are read leniently, as data;
   nothing in either becomes a command but a recipe name or run id that matches its pattern, in a fixed template.
-- **`grove status`** shows a row per notes ref with a note on `HEAD^{tree}` (`check/1`: the newest line per export,
+- **`grove status`** shows a row per notes name with a note on `HEAD^{tree}` (the local and remote-tracking refs
+  joined, naming the refs that held one) (`check/1`: the newest line per export,
   `gate pass (platform-vm, run 7c1e, 2026-12-24)`) and summarizes `exports/1` (`2 recipes, 1 produces check/1`);
   **`grove facts`** prints a note's lines, parsed, with the tree, the commit and the refs that held each
   ([checks.md](docs/reference/cli/checks.md)).

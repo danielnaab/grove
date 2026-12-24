@@ -21,7 +21,8 @@ has arrived.
 
 This note covers step 1 only. The whole design (facts about a commit stored as git notes, typed pot recipes that
 produce them, the trigger question) is the cross-tool record in potting-shed
-(`notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md`); grove's step 2 gets its own note.
+(`notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md`); grove's step 2 is
+[facts about a tree, from git notes](commit-facts.md).
 
 graft v1 had state queries: a command in `graft.yaml`, cached by commit. grove v1 showed "(not cached)" with no way
 to fill it, because grove could not run the queries. Step 1 needs no run at all: the producer writes the document

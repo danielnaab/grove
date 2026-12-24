@@ -65,7 +65,8 @@ at a terminal; the `tui` feature, on by default: `--no-default-features` builds 
   [the inbox: items, identity and actions](docs/concepts/inbox.md) (G2 design),
   [forge reads: the read-only adapters](docs/concepts/forge.md) (G2 design),
   [Daniel's steps: Merge, runner grants and asks](docs/concepts/reserved-steps.md) (v0.11 design, draft),
-  [repository facts: data a repository commits](docs/concepts/repository-facts.md) (step 1 design, draft)
+  [repository facts: data a repository commits](docs/concepts/repository-facts.md) (step 1 design, draft);
+  [step 2: facts about a tree, from git notes](docs/concepts/commit-facts.md) (draft)
 - Guides (how): [set up grove](docs/guides/setup.md), [use grove from Rex](docs/guides/rex.md) (the inbox picker;
   the dashboard, `grove here` and `grove rollout` in floating panes; a watcher per session), [develop and test grove](docs/guides/develop.md)
 - Reference (exact): [CLI transcripts](docs/reference/cli/), [the dashboard](docs/reference/cli/dashboard.md), [grove.toml](docs/reference/config.md),

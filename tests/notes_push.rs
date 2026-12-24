@@ -27,9 +27,30 @@ fn unpushed(world: &World) -> Vec<Value> {
         .collect()
 }
 
+/// The item of checkout `~/src/NAME` toward origin: `facts-push:REPO_ID:CHECKOUT:origin:REF`.
 fn of<'a>(items: &'a [Value], name: &str) -> Option<&'a Value> {
-    let id = format!("facts-push:git.example.org/daniel/{name}:origin:{REF}");
-    items.iter().find(|i| i["id"] == id)
+    let start = format!("facts-push:git.example.org/daniel/{name}:");
+    let end = format!("/src/{name}:origin:{REF}");
+    items.iter().find(|i| {
+        let id = i["id"].as_str().unwrap();
+        id.starts_with(&start) && id.ends_with(&end)
+    })
+}
+
+/// The push step's argv: it carries the notes refspec, so git moves the remote-tracking ref on the push.
+fn push_argv(dir: &str) -> Vec<String> {
+    [
+        "git",
+        "-c",
+        "remote.origin.fetch=+refs/notes/facts/*:refs/notes/remotes/origin/facts/*",
+        "-C",
+        dir,
+        "push",
+        "origin",
+        &format!("{REF}:{REF}"),
+    ]
+    .map(str::to_string)
+    .to_vec()
 }
 
 fn argv(step: &Value) -> Vec<&str> {
@@ -58,10 +79,7 @@ fn a_ref_the_remote_lacks_is_one_push() {
     assert_eq!(item["class"], "push");
     let next = item["next"].as_array().unwrap();
     assert_eq!(next.len(), 1, "{item:#}");
-    assert_eq!(
-        argv(&next[0]),
-        ["git", "-C", &dir, "push", "origin", &format!("{REF}:{REF}")]
-    );
+    assert_eq!(argv(&next[0]), push_argv(&dir));
     assert_eq!(next[0]["cwd"], dir);
     assert_eq!(next[0]["class"], "push");
     let local = world.git(&failing, &["rev-parse", REF]);
@@ -103,10 +121,7 @@ fn diverged_refs_merge_then_push() {
         ]
     );
     assert_eq!(next[0]["class"], "local");
-    assert_eq!(
-        argv(&next[1]),
-        ["git", "-C", &dir, "push", "origin", &format!("{REF}:{REF}")]
-    );
+    assert_eq!(argv(&next[1]), push_argv(&dir));
     assert_eq!(next[1]["class"], "push");
     assert_eq!(item["facts"]["merge"]["value"], true);
     let remote_commit = world.git(&gated, &["rev-parse", remote]);
@@ -297,5 +312,114 @@ fn local_refs_past_the_cap_are_said_once() {
     assert!(
         detail.contains("failing: not read: 7 local notes refs past the first 64"),
         "{detail}"
+    );
+}
+
+/// The printed push carries the notes refspec, so running it (here by hand, in the test world, as `grove do` would
+/// after a `y`) moves the remote-tracking notes ref and the item ends at once, with no `grove sync` (the lead's
+/// answer, 2026-12-24).
+#[test]
+fn the_push_ends_the_item_at_once() {
+    let world = World::checks();
+    let failing = world.src("failing");
+    let items = unpushed(&world);
+    let item = of(&items, "failing").expect("an item");
+    let next = item["next"].as_array().unwrap();
+    let argv = argv(&next[0]);
+    let out = std::process::Command::new("git")
+        .args(&argv[1..])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let local = world.git(&failing, &["rev-parse", REF]);
+    let tracking = world.git(
+        &failing,
+        &["rev-parse", "refs/notes/remotes/origin/facts/check-1"],
+    );
+    assert_eq!(local, tracking);
+    assert!(of(&unpushed(&world), "failing").is_none());
+}
+
+/// Only the remote the main checkout's upstream names is offered: a second remote, which may never take notes, is
+/// not; a checkout with no upstream has nothing offered.
+#[test]
+fn only_the_upstream_remote() {
+    let world = World::checks();
+    let failing = world.src("failing");
+    world.git(
+        &failing,
+        &[
+            "remote",
+            "add",
+            "upstream",
+            "https://git.example.org/daniel/failing.git",
+        ],
+    );
+    let items = unpushed(&world);
+    assert!(of(&items, "failing").is_some());
+    assert!(
+        !items
+            .iter()
+            .any(|i| i["id"].as_str().unwrap().contains(":upstream:")),
+        "{items:#?}"
+    );
+    world.git(&failing, &["branch", "--unset-upstream"]);
+    assert!(of(&unpushed(&world), "failing").is_none());
+}
+
+/// Two clones of one repository each offer their own notes: the checkout is in the id.
+#[test]
+fn each_clone_offers_its_own() {
+    let world = World::checks();
+    let failing = world.src("failing");
+    let other = world.home.join("src/failing-2");
+    let remote = world.root.join("remotes/failing.git");
+    world.git(
+        &world.home.join("src"),
+        &[
+            "clone",
+            "-q",
+            &remote.display().to_string(),
+            &other.display().to_string(),
+        ],
+    );
+    world.git(
+        &other,
+        &[
+            "remote",
+            "set-url",
+            "origin",
+            "https://git.example.org/daniel/failing.git",
+        ],
+    );
+    world.git(
+        &other,
+        &[
+            "config",
+            &format!("url.{}/.insteadOf", world.root.join("remotes").display()),
+            "https://git.example.org/daniel/",
+        ],
+    );
+    let tree = world.git(&other, &["rev-parse", "HEAD^{tree}"]);
+    world.git(
+        &other,
+        &["notes", "--ref", REF, "add", "-m", "{\"x\":1}", tree.trim()],
+    );
+    let items = unpushed(&world);
+    let ours: Vec<&str> = items
+        .iter()
+        .map(|i| i["id"].as_str().unwrap())
+        .filter(|id| id.starts_with("facts-push:git.example.org/daniel/failing:"))
+        .collect();
+    assert_eq!(ours.len(), 2, "{ours:?}");
+    assert!(
+        ours.iter()
+            .any(|id| id.contains(&format!("{}:", failing.display())))
+    );
+    assert!(
+        ours.iter()
+            .any(|id| id.contains(&format!("{}:", other.display())))
     );
 }

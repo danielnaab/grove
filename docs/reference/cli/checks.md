@@ -376,20 +376,21 @@ oddnotes  refs/notes/facts/Odd  ?  at 8ca5738c, tree 36eefabd
 ## The inbox
 
 Three kinds of item come from these facts ([inbox](../../concepts/inbox.md) §2; [commit facts](../../concepts/commit-facts.md)
-§5). Like `task.review`, each is read from one checkout per repository (the clone that decides for its facts), at
-its main checkout's `HEAD`, and nothing in a note or an export becomes a command: each step is a fixed template, into
+§5). Like `task.review`, the check items are read from one checkout per repository (the clone that decides for its
+facts), at its main checkout's `HEAD` (`facts.unpushed` from each clone, whose notes refs are its own), and nothing in a note or an export becomes a command: each step is a fixed template, into
 which only a recipe name matching `^[A-Za-z][A-Za-z0-9_-]*$` or a run id matching `^[0-9a-f]{4}$` is put.
 
 | kind | one item per | next (class) | tier | id, rev |
 |---|---|---|---|---|
 | `check.failed` | repository and export whose newest line on `HEAD^{tree}` (by `ended_at`, ties by host, then run) failed | this host's run: `pot runs RUN` in the checkout (read); another host's: manual (`on HOST: pot runs RUN`); none when the run id fails its pattern | needs you | `check:REPO:EXPORT`; the tree, host and run |
 | `check.unrun` | repository and export in `exports/1` that produces `check/1`, needs no param without a default, and has no line on `HEAD^{tree}` | `pot dispatch --recipe NAME --params {}` in the main checkout (local); none when NAME fails its pattern | housekeeping | `check-unrun:REPO:EXPORT`; the tree |
-| `facts.unpushed` | checkout, remote and local `refs/notes/facts/X` with commits `refs/notes/remotes/REMOTE/facts/X` lacks (or that is missing) | `git -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push), after `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local) when the remote moved too | housekeeping | `facts-push:REPO:REMOTE:REF`; the local ref's commit |
+| `facts.unpushed` | checkout, the remote its upstream names, and local `refs/notes/facts/X` with commits `refs/notes/remotes/REMOTE/facts/X` lacks (or that is missing) | `git -c remote.REMOTE.fetch=+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/* -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push), after `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local) when the remote moved too | housekeeping | `facts-push:REPO:CHECKOUT:REMOTE:REF`; the local ref's commit |
 
 `check.failed` ends when a newer line for that tree and export passes, `check.unrun` when a line for it comes, and
-both when `HEAD^{tree}` changes; `facts.unpushed` ends when the remote-tracking ref holds the local ref's commits,
-which is after the next [`grove sync`](sync.md): a push does not move `refs/notes/remotes/REMOTE/facts/X`, since no
-repository's config names that refspec. A `check/1` note grove could not read (over 1 MiB, past a cap) may hold the
+both when `HEAD^{tree}` changes; `facts.unpushed` ends when the remote-tracking ref holds the local ref's commits:
+its push carries the notes refspec (`-c remote.REMOTE.fetch=…`, never in the config), so git moves
+`refs/notes/remotes/REMOTE/facts/X` on the push, as [`grove sync`](sync.md) does on a fetch. Each clone offers its own
+notes, toward the remote its upstream names only. A `check/1` note grove could not read (over 1 MiB, past a cap) may hold the
 line it looks for, so while one is unread the repository has no `check.unrun`; a `check.failed` is decided from the
 lines that were read.
 
@@ -424,9 +425,9 @@ notes ref and `origin`'s each hold a run the other lacks, so pushing first merge
 $ grove inbox --tier housekeeping gated
 ? 3
 gated  1 unpushed notes ref
-  f846b6  Push notes  gated: push refs/notes/facts/check-1 to origin (merge first)  push
+  [..]  Push notes  gated: push refs/notes/facts/check-1 to origin (merge first)  push
     next: git -C ~/src/gated notes --ref refs/notes/facts/check-1 merge -s cat_sort_uniq refs/notes/remotes/origin/facts/check-1
-    next: git -C ~/src/gated push origin refs/notes/facts/check-1:refs/notes/facts/check-1
+    next: git -c 'remote.origin.fetch=+refs/notes/facts/*:refs/notes/remotes/origin/facts/*' -C ~/src/gated push origin refs/notes/facts/check-1:refs/notes/facts/check-1
 
 1 housekeeping item in 1 repository
 ? runs: pot not found on PATH
@@ -439,8 +440,8 @@ gated  1 unpushed notes ref
 $ grove inbox --tier housekeeping failing
 ? 3
 failing  1 unpushed notes ref
-  afaf13  Push notes  failing: push refs/notes/facts/check-1 to origin  push
-    next: git -C ~/src/failing push origin refs/notes/facts/check-1:refs/notes/facts/check-1
+  [..]  Push notes  failing: push refs/notes/facts/check-1 to origin  push
+    next: git -c 'remote.origin.fetch=+refs/notes/facts/*:refs/notes/remotes/origin/facts/*' -C ~/src/failing push origin refs/notes/facts/check-1:refs/notes/facts/check-1
 
 1 housekeeping item in 1 repository
 ? runs: pot not found on PATH
@@ -484,7 +485,8 @@ checks
 
 ```
 
-`oddnotes` is local only, so its items' ids hold its path, which differs from world to world (`[..]` here).
+`oddnotes` is local only, so its items' ids hold its path, which differs from world to world (`[..]` here), as do
+`facts.unpushed` ids, which hold the checkout.
 
 `grove show` gives an item in full, with its facts and their sources. `failing`'s gate failed on `mac`, so its one
 step is for a person there:

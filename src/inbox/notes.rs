@@ -1,18 +1,21 @@
-//! Items from facts notes refs (`docs/concepts/commit-facts.md` §5): `facts.unpushed`, one per repository, remote
-//! and local `refs/notes/facts/X` whose commits its remote-tracking `refs/notes/remotes/REMOTE/facts/X` (what
-//! `grove sync` last fetched) does not hold, a missing remote ref included.
+//! Items from facts notes refs (`docs/concepts/commit-facts.md` §5): `facts.unpushed`, one per checkout (each clone's
+//! main checkout: notes refs are a clone's, shared by its worktrees) and local `refs/notes/facts/X` whose commits its
+//! remote-tracking `refs/notes/remotes/REMOTE/facts/X` (what `grove sync` last fetched, or the last push) does not
+//! hold, a missing remote ref included.
 //!
-//! Every local ref under `refs/notes/facts/` counts, whatever its name: one that is not `NAME-MAJOR` is not read
-//! into facts (§2), but it is the person's notes all the same, and `grove sync` fetches it back like any other. Each
-//! of the repository's configured remotes is compared; a repository without remotes has nothing to push to. The step
-//! is a push (`git push REMOTE REF:REF`), with a `cat_sort_uniq` merge of the remote ref first (class local) when
-//! the remote ref has commits the local lacks, so the push is a fast-forward. grove itself never merges or pushes
-//! notes: only `grove do` runs these steps, on a person's `y`. A production repository's item is shown, never run.
+//! REMOTE is the one the main checkout's branch's upstream names (`origin` for `origin/main`); a checkout with no
+//! upstream has nothing offered (the lead's answer, 2026-12-24). Every local ref under `refs/notes/facts/` counts,
+//! whatever its name: one that is not `NAME-MAJOR` is not read into facts (§2), but it is the person's notes all the
+//! same. The step is a push that carries the notes refspec (`git -c remote.R.fetch=+refs/notes/facts/*:
+//! refs/notes/remotes/R/facts/* -C PATH push R REF:REF`), so git moves the remote-tracking ref on the push and the
+//! item ends at once; with a `cat_sort_uniq` merge of the remote ref first (class local) when the remote ref has
+//! commits the local lacks, so the push is a fast-forward. grove itself never merges or pushes notes: only `grove do`
+//! runs these steps, on a person's `y`. A production repository's item is shown, never run.
 //!
-//! As `task.review`, of two clones of one repository only the deciding one (`tasks::deciding`) has items: the ids,
-//! `facts-push:REPO_ID:REMOTE:REF`, would be the same. Reads: `git for-each-ref` once per repository, then one `git
-//! merge-base --is-ancestor` per local ref and remote whose refs differ (two when the local is not held), and `git
-//! log -1` for each item's time. A repository whose refs cannot be listed makes the facts source `failed` (exit 3).
+//! The id, `facts-push:REPO_ID:CHECKOUT:REMOTE:REF`, holds the checkout, so two clones of one repository each offer
+//! their own notes. Reads: `git status` and `git for-each-ref` once per checkout, then one `git merge-base
+//! --is-ancestor` per local ref whose remote ref differs (two when the local is not held), and `git log -1` for each
+//! item's time. A checkout whose status or refs cannot be read makes the facts source `failed` (exit 3).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -33,10 +36,11 @@ use crate::step::{Class, Step};
 pub const KIND: &str = "facts.unpushed";
 
 pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
-    let (deciding, mut failed) = super::tasks::deciding(ctx, &setup.repos);
-    let read = crate::parallel::map(&deciding, |repo| repo_items(ctx, setup, repo));
+    let mut failed = Vec::new();
+    let repos: Vec<&Repo> = setup.repos.iter().collect();
+    let read = crate::parallel::map(&repos, |repo| repo_items(ctx, setup, repo));
     let mut drafts = Vec::new();
-    for (result, repo) in read.into_iter().zip(&deciding) {
+    for (result, repo) in read.into_iter().zip(&repos) {
         match result {
             Ok((found, past)) => {
                 drafts.extend(found);
@@ -77,12 +81,15 @@ fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<(Vec<Draft>, 
         .repos
         .iter()
         .position(|r| r.path == repo.path)
-        .expect("a deciding repository is one of the setup's");
+        .expect("a repository is one of the setup's");
     let blocked = setup
         .groups
         .is_production(i)
         .then(|| format!("{} is production on {}: observed only", repo.name, ctx.host));
     let mut drafts = Vec::new();
+    let Some(remote) = upstream_remote(repo)? else {
+        return Ok((drafts, None));
+    };
     let mut locals: Vec<&notes::Ref> = refs.iter().filter(|r| r.name.starts_with(notes::LOCAL)).collect();
     // In the reader's order (`check-1` first), so the cap keeps the ref grove reads.
     locals.sort_by_key(|r| (notes::rank(&r.suffix), r.suffix.as_str()));
@@ -95,48 +102,52 @@ fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<(Vec<Draft>, 
         )
     });
     for local in locals.into_iter().take(notes::MAX_REFS) {
-        // The local commit's time, read once whatever the number of remotes.
-        let mut at: Option<Option<String>> = None;
-        for remote in &repo.remotes {
-            // A name git would read as an option is never put in argv.
-            if remote.name.starts_with('-') {
-                continue;
-            }
-            // A remote named `local` is not read (its notes would be taken for the local ones): nothing to compare.
-            if remote.name == "local" {
-                continue;
-            }
-            let remote_ref = format!("{REMOTES}{}/facts/{}", remote.name, local.suffix);
-            let remote_commit = by_name.get(remote_ref.as_str()).copied();
-            let merge = match remote_commit {
-                None => false,
-                Some(theirs) => {
-                    if theirs == local.commit || ancestor(path, &local.commit, theirs)? {
-                        continue;
-                    }
-                    !ancestor(path, theirs, &local.commit)?
+        let remote_ref = format!("{REMOTES}{}/facts/{}", remote.name, local.suffix);
+        let remote_commit = by_name.get(remote_ref.as_str()).copied();
+        let merge = match remote_commit {
+            None => false,
+            Some(theirs) => {
+                if theirs == local.commit || ancestor(path, &local.commit, theirs)? {
+                    // Held: nothing to push.
+                    continue;
                 }
-            };
-            let unpushed = Unpushed {
-                notes_ref: &local.name,
-                commit: &local.commit,
-                remote: &remote.name,
-                remote_ref,
-                remote_commit,
-                merge,
-            };
-            let at = at
-                .get_or_insert_with(|| {
-                    git::commit(path, &local.commit)
-                        .ok()
-                        .flatten()
-                        .map(|c| time(c.time))
-                })
-                .clone();
-            drafts.push(draft(ctx, repo, &unpushed, at, blocked.clone()));
-        }
+                !ancestor(path, theirs, &local.commit)?
+            }
+        };
+        let unpushed = Unpushed {
+            notes_ref: &local.name,
+            commit: &local.commit,
+            remote: &remote.name,
+            remote_ref,
+            remote_commit,
+            merge,
+        };
+        let at = git::commit(path, &local.commit)
+            .ok()
+            .flatten()
+            .map(|c| time(c.time));
+        drafts.push(draft(ctx, repo, &unpushed, at, blocked.clone()));
     }
     Ok((drafts, past))
+}
+
+/// The remote the main checkout's branch's upstream names (`origin` for `origin/main`: the longest remote name that is
+/// a prefix of it); `None` when it has no upstream, or the remote is one no step names (a name git would read as an
+/// option, or `local`, whose notes the reader does not read). `Err`: `git status` failed.
+fn upstream_remote(repo: &Repo) -> Result<Option<&git::Remote>, String> {
+    let status = match git::status(&repo.path) {
+        Ok(Ok(status)) => status,
+        Ok(Err(why)) | Err(crate::error::Error { message: why, .. }) => return Err(why),
+    };
+    let Some(upstream) = status.upstream else {
+        return Ok(None);
+    };
+    let remote = repo
+        .remotes
+        .iter()
+        .filter(|r| upstream.name.starts_with(&format!("{}/", r.name)))
+        .max_by_key(|r| r.name.len());
+    Ok(remote.filter(|r| !r.name.starts_with('-') && r.name != "local"))
 }
 
 fn ancestor(path: &Path, a: &str, b: &str) -> Result<bool, String> {
@@ -177,8 +188,13 @@ fn draft(ctx: &Context, repo: &Repo, u: &Unpushed, at: Option<String>, blocked: 
             Class::Local,
         ));
     }
+    // The notes refspec rides along, so git moves the remote-tracking ref on the push (§5; never in the config).
+    let tracking = format!(
+        "remote.{0}.fetch=+refs/notes/facts/*:refs/notes/remotes/{0}/facts/*",
+        u.remote
+    );
     next.push(Step::run(
-        ["git", "-C", &dir, "push", u.remote, &refspec],
+        ["git", "-c", &tracking, "-C", &dir, "push", u.remote, &refspec],
         &repo.path,
         Class::Push,
     ));
@@ -187,7 +203,13 @@ fn draft(ctx: &Context, repo: &Repo, u: &Unpushed, at: Option<String>, blocked: 
         host: None,
         kind: KIND,
         group: "repos",
-        id: format!("{}:{}:{}", repo_identity(ctx, repo), u.remote, u.notes_ref),
+        id: format!(
+            "{}:{}:{}:{}",
+            repo_identity(ctx, repo),
+            repo.path.display(),
+            u.remote,
+            u.notes_ref
+        ),
         title: format!(
             "{}: push {} to {}{first}",
             repo.name,

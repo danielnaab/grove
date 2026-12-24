@@ -29,17 +29,17 @@ frontmatter or knows its status words. Each active task whose `surface_on` is to
 A due date is a date, not permission to do the task's work: the item only prints the task.
 
 Two clones of one repository share its identity, so one decides for all its tasks; path order only breaks ties. A clone
-with a commit beats one whose `HEAD` is unborn, and a clone behind another (its `HEAD` an ancestor of the other's)
-does not decide, so a clone that is ahead wins, whatever its history says of times. Of the rest (diverged, or not known
-to be behind one another: no clone has both `HEAD`s), the one whose facts documents changed last (the last commit at
-its `HEAD` that touched a `*.facts.json`, or at a clone it is ahead of), or the first in path order when the times are
-equal. A stale clone (behind, or never fetched) cannot bring back a task the other re-dated, even with newer commits
-of other files; the inbox reads only the deciding clone. A clone whose `HEAD` cannot be read makes the source partial
-(`NAME: HEAD unreadable`), and so does a clone that did not decide and whose time cannot be told, so may be newer
-than the one that did: a shallow clone whose last change to facts is its boundary commit (`NAME: shallow, cannot tell
-whether it is newer than OTHER`), or a clone whose history cannot be read without fetching, as a treeless one (`NAME:
-history unreadable, …`). Several documents of a repository not read for one kind of reason are one entry: `NAME: N
-documents not read (REASON)`, without serde_json's line and column.
+with a commit beats one whose `HEAD` is unborn, and a clone behind another (its `HEAD` an ancestor of the other's) does
+not decide, so a clone that is ahead wins, whatever its history says of times. Of the rest (diverged, or not known to be
+behind one another: no clone has both `HEAD`s), the one whose facts documents changed last (the last commit at its
+`HEAD` that touched a `*.facts.json`, or, if later, that of a clone it is ahead of), or the first in path order when the
+times are equal. A stale clone (behind, or never fetched) cannot bring back a task the other re-dated, even with newer
+commits of other files; the inbox reads only the deciding clone. A clone whose `HEAD` cannot be read makes the source
+partial (`NAME: HEAD unreadable`), and so does a clone that did not decide but whose time cannot be told, so it may be
+newer than the one that did: a shallow clone whose last change to facts is its boundary commit (`NAME: shallow, cannot
+tell whether it is newer than OTHER`), or a clone whose history cannot be read without fetching, as a treeless one
+(`NAME: history unreadable, …`). Several documents of a repository not read for one kind of reason are one entry: `NAME:
+N documents not read (REASON)`, without serde_json's line and column.
 
 Documents are read at the main checkout's `HEAD`, never from the working tree or a worktree, and production
 repositories are read too: reading a blob changes nothing. **A fact never becomes a command:** the step is grove's

@@ -28,10 +28,10 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   HEAD:PATH --`, read; the `--` so a file named `HEAD:…` cannot make it ambiguous). Nothing in a document becomes a
   command: the step is a fixed template, and the task's path is used only when it is a file in the commit's tree;
   when it is not, the item has nothing to run. The items are in a group of their own, `tasks` (`2 need you: 2
-  tasks`), the most overdue first. Two clones of one repository give one item per task, path order only breaking
-  ties: a clone behind another (or unborn) never decides, and of the rest (diverged, or not known to be behind one
-  another) the one whose facts documents changed last, so a stale one cannot bring back a re-dated task (an
-  unreadable clone `HEAD` is partial, and so is a shallow or treeless clone that did not decide and whose time
+  tasks`), the most overdue first. Two clones of one repository give one item per task, path order only breaking ties: a
+  clone behind another never decides, nor an unborn one over one with a commit, and of the rest (diverged, or not known
+  to be behind one another) the one whose facts documents changed last, so a stale one cannot bring back a re-dated task
+  (an unreadable clone `HEAD` is partial, and so is a shallow or treeless clone that did not decide and whose time
   cannot be told).
 - **The inbox's `facts` source**: any unreadable facts document (in each repository's deciding checkout) makes the
   inbox partial, exit 3, as in `grove status` and `grove facts`: `? facts: NAME: PATH: reason`, `NAME: N documents

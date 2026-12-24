@@ -111,7 +111,9 @@ sequences included) reach the terminal when a person runs it (decided: §7, deci
     later in path order). Ancestry (`git merge-base --is-ancestor`, never a fetch) is read in any of the clones that
     has both commits, so it is known only where one clone has the other's `HEAD` (fetched, merged, or the same
     history). So a clone strictly ahead decides even when `git log`'s history simplification would give it an older
-    facts change (it merged a side branch whose re-date won).
+    facts change (it merged a side branch whose re-date won). Looking up one clone's `HEAD` in another runs with
+    `GIT_NO_LAZY_FETCH=1`, like every read; a git before 2.44 ignores it, so a partial clone lacking that commit could
+    fetch it.
   - **Of the rest** (diverged, or not known to be behind one another): the one whose facts documents changed last,
     by the committer time of the last commit reachable from its `HEAD` that touched a `*.facts.json` path (`git log
     -1 --format='%H %ct' HEAD -- ':(glob)**/?*.facts.json'`), or of a clone it is ahead of when that is later (it

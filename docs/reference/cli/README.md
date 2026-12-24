@@ -30,6 +30,8 @@ not installed. That is why pins and runs show as `?`.
 - [`grove log`](log.md): what `grove do` ran
 - [`grove inbox`'s tasks](tasks.md): `task.review` items from notebook-kit's `tasks/1` repository facts (runs in the
   facts world)
+- [Gate results](checks.md): `check/1` notes on trees and `exports/1`, in `grove status`, `grove facts` and the
+  inbox (`check.failed`, `check.unrun`, `facts.unpushed`; runs in the checks world)
 - [`grove inbox`'s runner grants](runner.md): a pot runner's stops, from the status its host publishes (runs in a
   world of its own)
 - [`grove ask`](ask.md): a step an agent files for you to run, as an inbox item (at least `push`, expires within

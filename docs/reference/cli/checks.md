@@ -390,6 +390,7 @@ both when `HEAD^{tree}` changes; `facts.unpushed` ends when the remote-tracking 
 which is after the next [`grove sync`](sync.md): a push does not move `refs/notes/remotes/REMOTE/facts/X`, since no
 repository's config names that refspec. A `check/1` note grove could not read (over 1 MiB, past a cap) may hold the
 line it looks for, so while one is unread the repository has no `check.unrun`.
+
 `failing`'s gate ran on two hosts, and `mac`'s fail is newer than `platform-vm`'s pass, so it is red; its log is on
 `mac`, so the step is a person's. Its lint failed here, so the step shows that run:
 

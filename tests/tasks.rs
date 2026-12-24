@@ -419,8 +419,8 @@ fn notebook_tasks(world: &World) -> Vec<(String, String)> {
         .collect()
 }
 
-/// Two clones of one repository: the one whose facts documents changed last decides for all its tasks, so a stale clone
-/// never brings back a task the other re-dated. (With the same commit, and so the same time, the first in path order
+/// Two clones of one repository: the one ahead decides for all its tasks, so a stale clone never brings back a task
+/// the other re-dated. (With the same commit, and so the same time, the first in path order
 /// decides: `two_clones_of_one_repository_give_one_item_per_task`.)
 #[test]
 fn the_newest_clone_decides() {
@@ -785,6 +785,34 @@ fn an_up_to_date_shallow_clone() {
             }
             assert!(reason.contains(shallow), "{reason}");
         }
+    }
+}
+
+/// With a third clone, an up-to-date shallow clone ahead of a stale one still does not lose quietly to a diverged
+/// clone: what it is known to hold (the stale clone's change) says only that its own change is no older, so when the
+/// diverged clone's change is later, the source says which comparison it could not make. In either path order.
+#[test]
+fn a_shallow_clone_ahead_of_a_stale_one_does_not_lose_quietly() {
+    for name in ["notebook1", "notebook3"] {
+        let world = World::facts();
+        push_re_date(&world);
+        let shallow = second_clone_with(&world, &["--depth", "1"]);
+        // The stale main checkout has the shallow clone's `HEAD` (fetched, not merged): it is known to be behind.
+        let first = world.src("notebook");
+        let remote = world.root.join("remotes/notebook.git");
+        world.git(&first, &["fetch", "-q", &remote.display().to_string(), "main"]);
+        // A clone diverged from the remote: its own re-date, older than the remote's (2026-12-15).
+        let diverged = clone_named(&world, name);
+        world.git(&diverged, &["reset", "-q", "--hard", "HEAD~1"]);
+        re_date_publish_guide_at(&world, &diverged, Some("2026-12-10T00:00:00Z"));
+        let items = notebook_tasks(&world);
+        for (_, checkout) in &items {
+            assert_eq!(checkout, &diverged.display().to_string(), "{name}");
+        }
+        let reason = facts_reason(&world);
+        let expected = format!("notebook2: shallow, cannot tell whether it is newer than {name}");
+        assert!(reason.contains(&expected), "{name}: {reason}");
+        assert!(shallow.exists());
     }
 }
 

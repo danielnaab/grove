@@ -174,18 +174,22 @@ fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, Vec<String>
     (chosen, reasons)
 }
 
-/// The clone that decides among `clones` (one identity's, in path order; not empty), whatever that order:
+/// The clone that decides among `clones` (one identity's, in path order; not empty), path order only breaking ties:
 ///
 /// 1. A clone with a commit beats one whose `HEAD` is unborn.
 /// 2. A clone behind another (its `HEAD` an ancestor of the other's, or the same commit later in path order) does not
 ///    decide. Ancestry is read in any of the clones that has both commits (`git merge-base --is-ancestor`, never a
-///    fetch), so it is known only where one has the other's `HEAD` (fetched, merged, or the same history).
+///    fetch), so it is known only where one has the other's `HEAD` (fetched, merged, or the same history). Looking
+///    up another clone's commit runs with `GIT_NO_LAZY_FETCH=1`; git before 2.44 ignores it, so in a partial clone
+///    that lookup could fetch, as any read could (`git.rs`).
 /// 3. Of the rest (diverged, or not known to be one behind the other), the one whose facts documents changed last:
 ///    the committer time of the last commit reachable from its `HEAD` that touched a `*.facts.json` path, or of a
 ///    clone it is ahead of when that is later (it holds that change). With the same time, the first in path order. A
 ///    clone no such commit touched is older than any that has one. A time that cannot be read (the last such commit
 ///    is the shallow boundary, which seems to add every file; or `git log` fails, as in a treeless clone that never
-///    fetches the trees it lacks) counts as none, and `reasons` says which comparison could not be made.
+///    fetches the trees it lacks) counts as none, or as the time it holds; when such a clone does not decide,
+///    `reasons` says which comparison could not be made (`NAME: shallow, cannot tell whether it is newer than
+///    WINNER`). One that decides needs no word: its own change is no older than what it holds.
 fn pick<'a>(clones: &[(&'a Repo, Head)], reasons: &mut Vec<String>) -> &'a Repo {
     let born: Vec<usize> = (0..clones.len())
         .filter(|&i| clones[i].1.commit.is_some())
@@ -194,22 +198,35 @@ fn pick<'a>(clones: &[(&'a Repo, Head)], reasons: &mut Vec<String>) -> &'a Repo 
         return clones[0].0;
     }
     let commit = |i: usize| clones[i].1.commit.as_deref().unwrap_or_default();
-    // Whether clone `i` is behind clone `j`.
-    let behind = |i: usize, j: usize| {
+    // Which clone has which `HEAD`, looked up once each (n² reads, in parallel).
+    let pairs: Vec<(usize, usize)> = (0..clones.len())
+        .flat_map(|k| born.iter().map(move |&i| (k, i)))
+        .collect();
+    let has = crate::parallel::map(&pairs, |&(k, i)| {
+        crate::git::has_commit(&clones[k].0.path, commit(i)).unwrap_or(false)
+    });
+    let has = |k: usize, i: usize| pairs.iter().position(|&p| p == (k, i)).is_some_and(|n| has[n]);
+    // Whether clone `i` is behind clone `j`: the same commit, later in path order, or an ancestor, as any clone that
+    // has both commits knows (`git merge-base --is-ancestor`, never a fetch).
+    let is_behind = |i: usize, j: usize| {
         if commit(i) == commit(j) {
             return j < i;
         }
-        clones
-            .iter()
-            .any(|(repo, _)| ancestor_in(&repo.path, commit(i), commit(j)))
-    };
-    let behind: Vec<Vec<bool>> = (0..clones.len())
-        .map(|i| {
-            (0..clones.len())
-                .map(|j| i != j && born.contains(&i) && born.contains(&j) && behind(i, j))
-                .collect()
+        (0..clones.len()).any(|k| {
+            has(k, i)
+                && has(k, j)
+                && crate::git::is_ancestor(&clones[k].0.path, commit(i), commit(j)).unwrap_or(false)
         })
-        .collect();
+    };
+    let mut behind = vec![vec![false; clones.len()]; clones.len()];
+    for &i in &born {
+        for &j in &born {
+            // One of two clones can be behind the other, not both.
+            if i != j && !behind[j][i] {
+                behind[i][j] = is_behind(i, j);
+            }
+        }
+    }
     let ahead: Vec<usize> = born
         .iter()
         .copied()
@@ -224,31 +241,27 @@ fn pick<'a>(clones: &[(&'a Repo, Head)], reasons: &mut Vec<String>) -> &'a Repo 
         Changed::At(time) => time,
         Changed::Unknown(_) => None,
     };
-    // A clone holds the changes of every clone it is ahead of.
+    // A clone holds the changes of every clone it is ahead of: for one whose own time is not known, a lower bound.
     let held = |i: usize| {
         born.iter()
             .filter(|&&r| behind[r][i])
             .map(|&r| time(r))
             .fold(time(i), Option::max)
     };
-    for &i in &ahead {
-        if let (Changed::Unknown(why), None) = (&clones[i].1.changed, held(i)) {
-            let others: Vec<&str> = ahead
-                .iter()
-                .filter(|&&j| j != i)
-                .map(|&j| clones[j].0.name.as_str())
-                .collect();
-            reasons.push(format!(
-                "{}: {why}, cannot tell whether it is newer than {}",
-                clones[i].0.name,
-                others.join(", ")
-            ));
-        }
-    }
     let mut winner = ahead[0];
     for &i in &ahead[1..] {
         if held(i) > held(winner) {
             winner = i;
+        }
+    }
+    // A clone whose own time is not known and that did not decide may be newer than the one that did: say so. (One
+    // that decided would have, whatever its time: that is no older than what it holds.)
+    for &i in &ahead {
+        if let (Changed::Unknown(why), true) = (&clones[i].1.changed, i != winner) {
+            reasons.push(format!(
+                "{}: {why}, cannot tell whether it is newer than {}",
+                clones[i].0.name, clones[winner].0.name
+            ));
         }
     }
     clones[winner].0
@@ -274,14 +287,6 @@ impl Default for Changed {
     fn default() -> Self {
         Changed::At(None)
     }
-}
-
-/// Whether commit `a` is an ancestor of `b`, as the repository at `dir` knows: false when it lacks either. Never
-/// fetches (`git::has_commit`, `git::is_ancestor`, run with `GIT_NO_LAZY_FETCH=1`; git before 2.44 ignores it, so
-/// looking up the other clone's commit in a partial clone could fetch there, as any read could: `git.rs`).
-fn ancestor_in(dir: &Path, a: &str, b: &str) -> bool {
-    let has = |rev: &str| crate::git::has_commit(dir, rev).unwrap_or(false);
-    has(a) && has(b) && crate::git::is_ancestor(dir, a, b).unwrap_or(false)
 }
 
 /// `repo`'s [`Head`]. `Err`: its `HEAD` could not be read (`HEAD unreadable`; an unborn `HEAD` is not an error).

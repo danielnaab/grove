@@ -8,7 +8,8 @@
 //! (`--git-dir`) `rev-parse HEAD`, `symbolic-ref HEAD`, `for-each-ref`, `refs/stash` and `rev-list --all --reflog
 //! --not --remotes`. For landing plans and repository facts: `ls-tree -r -z`, `cat-file -s` and `cat-file blob`
 //! (by path or by id), `show-ref --verify` and `symbolic-ref HEAD`, `rev-parse --verify HEAD^{commit}`, and between
-//! two clones `log -1 --format='%H %ct' --no-show-signature HEAD -- PATHSPEC` and the `shallow` file.
+//! two clones `log -1 --format='%H %ct' --no-show-signature HEAD -- PATHSPEC`, the `shallow` file, `rev-parse
+//! --verify SHA^{commit}` (whether a clone has another's `HEAD`) and `merge-base --is-ancestor`.
 //!
 //! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch (git 2.44
 //! or later; an older git ignores the variable).

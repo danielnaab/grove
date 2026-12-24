@@ -1,0 +1,365 @@
+//! Step 2's store (`docs/concepts/commit-facts.md` §2): facts about a commit's **tree**, in git notes. Every
+//! `refs/notes/facts/NAME-MAJOR` and `refs/notes/remotes/REMOTE/facts/NAME-MAJOR` is listed (`git for-each-ref`);
+//! the suffix names the contract (`check-1` is `check/1`). For the commit's tree, each ref's note blob is found with
+//! `git notes --ref REF list TREE` and read with `git cat-file blob`, all with `GIT_NO_LAZY_FETCH=1` (`git.rs`).
+//! The lines of the local ref and of every remote ref of one name are joined, identical lines once, into one
+//! document per name, which lists the refs that held each line.
+//!
+//! Caps, as the tree store's: a note blob over 1 MiB is not read; at most [`MAX_REFS`] refs are read; the
+//! repository's byte budget ([`super::MAX_BYTES`]) is shared with the tree's documents. Each line is checked on its
+//! own: an invalid line gives nothing and is a problem (the read is partial), the others still count. A name that
+//! is not `NAME-MAJOR` is a document of its own, unknown, and read no further. Nothing here writes: no `git notes
+//! merge`, `add` or `append`.
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::{Budget, Document, Keep, Producer, SIZE_CAP, check};
+
+/// The prefix of the local facts notes refs.
+pub const LOCAL: &str = "refs/notes/facts/";
+/// The prefix of the remote-tracking notes refs (`refs/notes/remotes/REMOTE/facts/NAME`).
+pub const REMOTES: &str = "refs/notes/remotes/";
+/// At most this many notes refs of a repository are read; the rest are problems (§2).
+pub const MAX_REFS: usize = 64;
+/// The reason for a ref past [`MAX_REFS`].
+pub const TOO_MANY: &str = "not read: more than 64 notes refs";
+/// The reason for a note past the repository's byte budget.
+pub const TOO_LARGE: &str = "not read: the repository's facts pass 8 MiB";
+/// The reason for a note blob over [`SIZE_CAP`].
+pub const NOTE_OVER_CAP: &str = "note over 1 MiB";
+
+/// A notes ref, parsed: which name it is for, and who holds it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Ref {
+    /// The whole ref: `refs/notes/remotes/origin/facts/check-1`.
+    pub name: String,
+    /// `check-1`: the part after `facts/`.
+    pub suffix: String,
+    /// `local`, or the remote's name.
+    pub holder: String,
+    /// The notes ref's commit.
+    pub commit: String,
+}
+
+/// One ref's part in a document: the ref, and its note blob on the tree (`None`: it was not read, or holds none).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Held {
+    pub notes_ref: Ref,
+    pub blob: Option<String>,
+}
+
+/// One line of a note, as joined across refs.
+#[derive(Debug, Clone)]
+pub struct Line {
+    /// Who held it: `local`, `origin`, … (in the order the refs were read: local first).
+    pub held_by: Vec<String>,
+    /// Where it was first read: `refs/notes/facts/check-1 line 2`.
+    pub at: String,
+    /// The line's bytes (`Keep::Documents` only).
+    pub raw: Option<Vec<u8>>,
+    /// Whether it is valid, or why not.
+    pub value: Result<(), String>,
+    /// The parsed `check/1` line, for a valid one in a `check-1` ref.
+    pub check: Option<check::Line>,
+}
+
+/// What a notes document holds beyond [`Document`]'s fields: the tree, the refs, the lines and the problems.
+#[derive(Debug, Clone, Default)]
+pub struct Note {
+    /// The tree the notes are on: the commit's `^{tree}`.
+    pub tree: String,
+    pub refs: Vec<Held>,
+    pub lines: Vec<Line>,
+    /// A ref whose note could not be read: `REF: why`.
+    pub unread: Vec<String>,
+}
+
+impl Note {
+    /// The valid `check/1` lines.
+    pub fn checks(&self) -> impl Iterator<Item = &check::Line> {
+        self.lines.iter().filter_map(|l| l.check.as_ref())
+    }
+
+    /// Every problem: refs not read, then invalid lines (`REF line N: why`).
+    pub fn problems(&self) -> Vec<String> {
+        let lines = self
+            .lines
+            .iter()
+            .filter_map(|l| l.value.as_ref().err().map(|why| format!("{}: {why}", l.at)));
+        self.unread.iter().cloned().chain(lines).collect()
+    }
+
+    /// The note as `grove facts` prints it: the tree, the refs, and each line parsed, with who held it.
+    pub fn document(&self) -> serde_json::Result<Value> {
+        let refs: Vec<Value> = self
+            .refs
+            .iter()
+            .map(|h| {
+                json!({
+                    "ref": h.notes_ref.name,
+                    "held_by": h.notes_ref.holder,
+                    "commit": h.notes_ref.commit,
+                    "blob": h.blob,
+                })
+            })
+            .collect();
+        let mut lines = Vec::with_capacity(self.lines.len());
+        for l in &self.lines {
+            let line = match (&l.value, &l.raw) {
+                (Ok(()), Some(raw)) => {
+                    json!({ "held_by": l.held_by, "line": serde_json::from_slice::<Value>(raw)? })
+                }
+                (Ok(()), None) => json!({ "held_by": l.held_by }),
+                (Err(why), _) => json!({ "held_by": l.held_by, "at": l.at, "unknown": why }),
+            };
+            lines.push(line);
+        }
+        Ok(json!({ "tree": self.tree, "refs": refs, "lines": lines }))
+    }
+}
+
+/// `check-1` → `check/1`: `NAME-MAJOR`, split at the last `-`, as a contract name.
+pub fn contract_of(suffix: &str) -> Option<String> {
+    let (name, major) = suffix.rsplit_once('-')?;
+    let contract = format!("{name}/{major}");
+    super::is_contract_name(&contract).then_some(contract)
+}
+
+/// A facts notes ref: `refs/notes/facts/X` (held by `local`) or `refs/notes/remotes/REMOTE/facts/X`.
+pub fn parse_ref(name: &str, commit: &str) -> Option<Ref> {
+    let (holder, suffix) = if let Some(suffix) = name.strip_prefix(LOCAL) {
+        ("local".to_string(), suffix)
+    } else {
+        let rest = name.strip_prefix(REMOTES)?;
+        let at = rest.rfind("/facts/")?;
+        (rest[..at].to_string(), &rest[at + "/facts/".len()..])
+    };
+    (!holder.is_empty() && !suffix.is_empty()).then(|| Ref {
+        name: name.to_string(),
+        suffix: suffix.to_string(),
+        holder,
+        commit: commit.to_string(),
+    })
+}
+
+/// Every facts notes ref of the repository at `repo`, parsed, in ref order (local refs first). `Err`: git could
+/// not list them.
+pub fn refs(repo: &Path) -> Result<Vec<Ref>, String> {
+    let listed = crate::git::notes_refs(repo)
+        .map_err(|e| e.message)?
+        .ok_or_else(|| format!("git for-each-ref refs/notes failed in {}", repo.display()))?;
+    Ok(listed
+        .iter()
+        .filter_map(|(commit, name)| parse_ref(name, commit))
+        .collect())
+}
+
+/// The notes documents about `commit`'s tree, one per name, in name order: only `contract`'s when one is given
+/// (and those whose name is not `NAME-MAJOR`, which are unknown).
+pub(super) fn documents(
+    repo: &Path,
+    commit: &str,
+    contract: Option<&str>,
+    keep: Keep,
+    budget: &mut Budget,
+) -> Result<Vec<Document>, String> {
+    let tree = crate::git::rev_parse(repo, &format!("{commit}^{{tree}}"))
+        .map_err(|e| e.message)?
+        .ok_or_else(|| format!("git rev-parse {commit}^{{tree}} failed in {}", repo.display()))?;
+    let mut all = refs(repo)?;
+    // By name, local first (`local` sorts before no remote here: it is put first), then remotes in ref order.
+    all.sort_by(|a, b| {
+        (&a.suffix, a.holder != "local", &a.name).cmp(&(&b.suffix, b.holder != "local", &b.name))
+    });
+    let mut documents: Vec<Document> = Vec::new();
+    for (n, r) in all.into_iter().enumerate() {
+        let wanted = contract_of(&r.suffix);
+        if let (Some(c), Some(w)) = (contract, wanted.as_deref()) {
+            if c != w {
+                continue;
+            }
+        }
+        let path = local_name(&r.suffix);
+        let doc_at = if let Some(i) = documents.iter().position(|d| d.path == path) {
+            i
+        } else {
+            documents.push(Document::note(&r.suffix, commit, &tree, wanted.clone()));
+            documents.len() - 1
+        };
+        let doc = &mut documents[doc_at];
+        if wanted.is_none() {
+            // Read no further (§2).
+            doc.value = Err("not NAME-MAJOR: not read".into());
+            continue;
+        }
+        let note = doc.notes.as_mut().expect("a notes document");
+        if n >= MAX_REFS {
+            note.unread.push(format!("{}: {TOO_MANY}", r.name));
+            continue;
+        }
+        let is_check = wanted.as_deref() == Some(check::CONTRACT);
+        if let Some(blob) = read_ref(repo, &tree, &r, note, is_check, budget)? {
+            if doc.blob.is_empty() {
+                doc.blob = blob;
+            }
+            if doc.producer.is_none() {
+                doc.producer = doc.notes.as_ref().and_then(note_producer);
+            }
+        }
+    }
+    if keep == Keep::Parsed {
+        // The bytes are kept only while the refs' lines are joined (identical lines are found by them).
+        for l in documents
+            .iter_mut()
+            .filter_map(|d| d.notes.as_mut())
+            .flat_map(|n| n.lines.iter_mut())
+        {
+            l.raw = None;
+        }
+    }
+    // A name with no note on this tree, and nothing unread, has no document; one not NAME-MAJOR is always listed.
+    documents.retain(|d| {
+        d.value.is_err()
+            || d.notes
+                .as_ref()
+                .is_some_and(|n| !n.refs.is_empty() || !n.unread.is_empty())
+    });
+    Ok(documents)
+}
+
+/// Read `r`'s note on `tree` into `note`: its blob, when it has one (a problem when it could not be read). `Err`: git
+/// could not be run.
+fn read_ref(
+    repo: &Path,
+    tree: &str,
+    r: &Ref,
+    note: &mut Note,
+    is_check: bool,
+    budget: &mut Budget,
+) -> Result<Option<String>, String> {
+    let blob = match crate::git::note_blob(repo, &r.name, tree) {
+        Ok(Ok(Some(blob))) => blob,
+        Ok(Ok(None)) => return Ok(None),
+        Ok(Err(why)) => {
+            note.unread.push(format!("{}: {why}", r.name));
+            return Ok(None);
+        }
+        Err(e) => return Err(e.message),
+    };
+    note.refs.push(Held {
+        notes_ref: r.clone(),
+        blob: Some(blob.clone()),
+    });
+    let unread = |note: &mut Note, why: &str| note.unread.push(format!("{}: {why}", r.name));
+    if budget.full {
+        unread(note, TOO_LARGE);
+        return Ok(Some(blob));
+    }
+    let size = match crate::git::object_size(repo, &blob) {
+        Ok(Some(size)) => size,
+        Ok(None) => {
+            unread(note, &format!("git cat-file -s {blob} failed"));
+            return Ok(Some(blob));
+        }
+        Err(e) => return Err(e.message),
+    };
+    if size > SIZE_CAP {
+        unread(note, NOTE_OVER_CAP);
+        return Ok(Some(blob));
+    }
+    if budget.used + size > super::MAX_BYTES {
+        budget.full = true;
+        unread(note, TOO_LARGE);
+        return Ok(Some(blob));
+    }
+    budget.used += size;
+    match crate::git::blob_by_id(repo, &blob) {
+        Ok(Some(bytes)) => join_lines(note, r, &bytes, is_check),
+        Ok(None) => unread(note, &format!("git cat-file blob {blob} failed")),
+        Err(e) => return Err(e.message),
+    }
+    Ok(Some(blob))
+}
+
+/// `refs/notes/facts/SUFFIX`: a notes document's path.
+fn local_name(suffix: &str) -> String {
+    format!("{LOCAL}{suffix}")
+}
+
+/// The first valid line's producer.
+fn note_producer(note: &Note) -> Option<Producer> {
+    note.checks().find_map(|l| {
+        let (tool, version) = l.producer.as_deref()?.split_once(' ')?;
+        Some(Producer {
+            tool: tool.into(),
+            version: Some(version.into()),
+        })
+    })
+}
+
+/// Add `bytes`' lines, read from `r`, to `note`: a line already there (the same bytes) gains a holder.
+fn join_lines(note: &mut Note, r: &Ref, bytes: &[u8], is_check: bool) {
+    for (i, raw) in bytes.split(|&b| b == b'\n').enumerate() {
+        let raw = raw.strip_suffix(b"\r").unwrap_or(raw);
+        if raw.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        if let Some(seen) = note.lines.iter_mut().find(|l| l.same(raw)) {
+            if !seen.held_by.contains(&r.holder) {
+                seen.held_by.push(r.holder.clone());
+            }
+            continue;
+        }
+        let (value, check) = match serde_json::from_slice::<Value>(raw) {
+            Err(e) => (Err(format!("not JSON: {e}")), None),
+            Ok(v) if is_check => match check::parse(&v) {
+                Ok(line) => (Ok(()), Some(line)),
+                Err(why) => (Err(format!("not {}: {why}", check::CONTRACT)), None),
+            },
+            Ok(Value::Object(_)) => (Ok(()), None),
+            Ok(_) => (Err("not a JSON object".into()), None),
+        };
+        note.lines.push(Line {
+            held_by: vec![r.holder.clone()],
+            at: format!("{} line {}", r.name, i + 1),
+            raw: Some(raw.to_vec()),
+            value,
+            check,
+        });
+    }
+}
+
+impl Line {
+    /// Whether this line is `raw` (its bytes are kept while the refs are joined).
+    fn same(&self, raw: &[u8]) -> bool {
+        self.raw.as_deref() == Some(raw)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names() {
+        assert_eq!(contract_of("check-1").as_deref(), Some("check/1"));
+        assert_eq!(contract_of("build-info-12").as_deref(), Some("build-info/12"));
+        for bad in ["check", "check-", "-1", "Check-1", "check-01", "a/b-1"] {
+            assert_eq!(contract_of(bad), None, "{bad}");
+        }
+        let local = parse_ref("refs/notes/facts/check-1", "c").unwrap();
+        assert_eq!(
+            (local.holder.as_str(), local.suffix.as_str()),
+            ("local", "check-1")
+        );
+        let remote = parse_ref("refs/notes/remotes/up/stream/facts/check-1", "c").unwrap();
+        assert_eq!(
+            (remote.holder.as_str(), remote.suffix.as_str()),
+            ("up/stream", "check-1")
+        );
+        assert_eq!(parse_ref("refs/notes/remotes/origin/other", "c"), None);
+        assert_eq!(parse_ref("refs/notes/commits", "c"), None);
+    }
+}

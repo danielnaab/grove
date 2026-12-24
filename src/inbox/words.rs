@@ -30,13 +30,16 @@ pub fn verb(kind: &str) -> &'static str {
         "forge.credential" => "Add token",
         "ask" => "Do",
         "task.review" => "Read task",
+        "check.failed" => "See failed run",
+        "check.unrun" => "Run check",
+        "facts.unpushed" => "Push notes",
         _ => "Look",
     }
 }
 
 /// Each verb's short form, for the dashboard's verb column (`docs/concepts/inbox.md` §16): one word of at most six
 /// characters, so the column stays narrow. The full verb is in the detail pane, the status line and `grove inbox`.
-pub const WORDS: [(&str, &str); 25] = [
+pub const WORDS: [(&str, &str); 28] = [
     ("Push", "Push"),
     ("Fast-forward", "Sync"),
     ("See changes", "Look"),
@@ -61,6 +64,9 @@ pub const WORDS: [(&str, &str); 25] = [
     ("Merge", "Merge"),
     ("Do", "Do"),
     ("Read task", "Task"),
+    ("See failed run", "Failed"),
+    ("Run check", "Check"),
+    ("Push notes", "Notes"),
     ("Look", "Look"),
 ];
 
@@ -294,6 +300,9 @@ pub fn sentence(kind: &str, title: &str, facts: &BTreeMap<String, Fact<Value>>) 
             )
         }
         "task.review" => task_sentence(facts),
+        "check.failed" => super::checks::failed_sentence(title, facts),
+        "check.unrun" => super::checks::unrun_sentence(title, facts),
+        "facts.unpushed" => super::notes::sentence(title, facts),
         _ => format!("{title}."),
     }
 }
@@ -540,6 +549,9 @@ mod tests {
             "forge.credential",
             "ask",
             "task.review",
+            "check.failed",
+            "check.unrun",
+            "facts.unpushed",
             "odd.kind",
         ] {
             let verb = verb(kind);

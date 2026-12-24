@@ -752,6 +752,50 @@ pub fn canonical(path: &Path) -> PathBuf {
     path.canonicalize().unwrap_or_else(|_| path.to_path_buf())
 }
 
+/// Every facts notes ref (`refs/notes/facts/*` and `refs/notes/remotes/*`), as `(commit, refname)` in ref order
+/// (`git for-each-ref --format='%(objectname) %(refname)'`); `None` when git fails.
+pub fn notes_refs(dir: &Path) -> Result<Option<Vec<(String, String)>>> {
+    let Some(out) = read(
+        dir,
+        &[
+            "for-each-ref",
+            "--format=%(objectname) %(refname)",
+            "refs/notes/facts/",
+            "refs/notes/remotes/",
+        ],
+    )?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        out.lines()
+            .filter_map(|l| l.split_once(' '))
+            .map(|(oid, name)| (oid.to_string(), name.to_string()))
+            .collect(),
+    ))
+}
+
+/// The blob of the note on `object` in the notes ref `notes_ref` (`git notes --ref REF list OBJECT`): `Ok(None)` when
+/// there is no note; `Err` is git's message for any other failure. Reads only (`list` never writes).
+pub fn note_blob(
+    dir: &Path,
+    notes_ref: &str,
+    object: &str,
+) -> Result<std::result::Result<Option<String>, String>> {
+    let mut cmd = git(dir);
+    cmd.args(["notes", "--ref", notes_ref, "list", object]);
+    let out = run(cmd)?;
+    if out.status.success() {
+        let blob = String::from_utf8_lossy(&out.stdout).trim().to_string();
+        return Ok(Ok((!blob.is_empty()).then_some(blob)));
+    }
+    let message = first_line(&out.stderr);
+    if message.starts_with("no note found for object") {
+        return Ok(Ok(None));
+    }
+    Ok(Err(message))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

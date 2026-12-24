@@ -6,7 +6,7 @@
 //!
 //! 1. `where` is not this host: `elsewhere` (§3).
 //! 2. The verb starts with `Waiting on`: `housekeeping` (inbox note §18).
-//! 3. `git.*`, `pin.behind`: `housekeeping`.
+//! 3. `git.*`, `pin.behind`, `check.unrun`, `facts.unpushed`: `housekeeping` (commit facts §5).
 //! 4. `release.unreleased`: `agents` (§2.1).
 //! 5. `forge.ci`: `agents` (§2.2).
 //! 6. `forge.pr`: whose next step it is (§2.3, `pull`; an upgrade bot's is `agents`, §2.4).
@@ -43,7 +43,10 @@ pub fn of(
 ) -> &'static str {
     if where_ != host {
         ELSEWHERE
-    } else if verb.starts_with(WAITING_ON) || kind.starts_with("git.") || kind == "pin.behind" {
+    } else if verb.starts_with(WAITING_ON)
+        || kind.starts_with("git.")
+        || matches!(kind, "pin.behind" | "check.unrun" | "facts.unpushed")
+    {
         HOUSEKEEPING
     } else if kind == "release.unreleased" || kind == "forge.ci" {
         AGENTS
@@ -160,6 +163,14 @@ mod tests {
         assert_eq!(of("git.unpushed", "Push", &none, "here", "here"), HOUSEKEEPING);
         assert_eq!(of("pin.behind", "Bump", &none, "here", "here"), HOUSEKEEPING);
         assert_eq!(
+            of("check.unrun", "Run check", &none, "here", "here"),
+            HOUSEKEEPING
+        );
+        assert_eq!(
+            of("facts.unpushed", "Push notes", &none, "here", "here"),
+            HOUSEKEEPING
+        );
+        assert_eq!(
             of("release.unreleased", "Prepare release", &none, "here", "here"),
             AGENTS
         );
@@ -173,6 +184,7 @@ mod tests {
             "pot.doctor",
             "ask",
             "task.review",
+            "check.failed",
         ] {
             assert_eq!(of(kind, "Do", &none, "here", "here"), NEEDS_YOU, "{kind}");
         }

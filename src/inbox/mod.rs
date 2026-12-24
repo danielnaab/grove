@@ -16,12 +16,14 @@
 //! entries from grove's own `hidden.json`. Steps run only through `act` (`grove do`).
 
 pub mod asks;
+mod checks;
 mod doctor;
 pub mod forge;
 mod git;
 mod hosts;
 mod land;
 pub mod merge;
+mod notes;
 mod pins;
 mod plans;
 mod release;
@@ -995,7 +997,7 @@ pub fn collect(ctx: &Context, setup: &Setup) -> Result<Inbox> {
 /// host reports, then the hosts and `pot doctor`; the forges. Their drafts are put together in one fixed order, so
 /// the result does not depend on which finishes first.
 pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mode) -> Result<Inbox> {
-    let (git_read, pins_read, pot_read, hosts_read, forge_read, runner_read, tasks_read) =
+    let (git_read, pins_read, pot_read, hosts_read, forge_read, runner_read, facts_read) =
         std::thread::scope(|scope| {
             let git = scope.spawn(|| git::items(ctx, setup));
             let pins = scope.spawn(|| pins::items(ctx, setup));
@@ -1014,7 +1016,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
             });
             let forge = scope.spawn(|| forge::items(ctx, setup, forge));
             let runner = scope.spawn(|| runner::items(ctx, setup));
-            let tasks = scope.spawn(|| tasks::items(ctx, setup));
+            let facts = scope.spawn(|| fact_items(ctx, setup));
             (
                 git.join().expect("the git reader does not panic"),
                 pins.join().expect("the pins reader does not panic"),
@@ -1022,7 +1024,7 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
                 hosts.join().expect("the hosts reader does not panic"),
                 forge.join().expect("the forge reader does not panic"),
                 runner.join().expect("the runner reader does not panic"),
-                tasks.join().expect("the facts reader does not panic"),
+                facts.join().expect("the facts reader does not panic"),
             )
         });
     let (mut drafts, git, folds) = git_read;
@@ -1032,8 +1034,8 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     drafts.extend(run_drafts);
     let (runner_drafts, runner) = runner_read;
     drafts.extend(runner_drafts);
-    let (task_drafts, facts) = tasks_read;
-    drafts.extend(task_drafts);
+    let (fact_drafts, facts) = facts_read;
+    drafts.extend(fact_drafts);
     let (pin_drafts, tuteur) = pins_read?;
     drafts.extend(pin_drafts);
     drafts.extend(host_drafts);
@@ -1099,6 +1101,19 @@ pub fn collect_with(ctx: &Context, setup: &Setup, forge: crate::forge::read::Mod
     Ok(inbox)
 }
 
+/// The items from repository facts, tree and notes (`task.review`; `check.failed`, `check.unrun`;
+/// `facts.unpushed`), and their one source's state: each reader's reasons, each said once.
+fn fact_items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
+    let (tasks, checks, notes) = (
+        tasks::items(ctx, setup),
+        checks::items(ctx, setup),
+        notes::items(ctx, setup),
+    );
+    let state = State::merge([tasks.1, checks.1, notes.1]);
+    let drafts = [tasks.0, checks.0, notes.0].into_iter().flatten().collect();
+    (drafts, state)
+}
+
 /// Whether the source that would produce the item `id` read fine, so an item it no longer produces has ended
 /// (an unread source is not an ended item).
 fn source_ok(sources: &Sources, id: &str) -> bool {
@@ -1113,7 +1128,7 @@ fn source_ok(sources: &Sources, id: &str) -> bool {
         "pr" | "ci" | "credential" => &sources.forge,
         "runner" => &sources.runner,
         "ask" => &sources.asks,
-        "task" => &sources.facts,
+        "task" | "check" | "check-unrun" | "facts-push" => &sources.facts,
         _ => return false,
     };
     *state == State::Ok
@@ -1309,6 +1324,15 @@ fn prefix(kind: &str, host: &str) -> String {
     }
     if kind == "task.review" {
         return "task".into();
+    }
+    if kind == "check.failed" {
+        return "check".into();
+    }
+    if kind == "check.unrun" {
+        return "check-unrun".into();
+    }
+    if kind == "facts.unpushed" {
+        return "facts-push".into();
     }
     if kind == "forge.credential" {
         return format!("credential:{host}");

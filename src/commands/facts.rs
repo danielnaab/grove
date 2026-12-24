@@ -16,7 +16,7 @@ use crate::context::Context;
 use crate::error::{Error, Result};
 use crate::exit::Exit;
 use crate::output::{self, plural};
-use crate::sources::facts::{self, Document, Producer, RepoFacts, TreeStore};
+use crate::sources::facts::{self, Document, Producer, RepoFacts, RepoStore};
 
 /// The fact's source for a repository's facts as a whole (its `HEAD` tree), when they could not be read.
 pub const SOURCE: &str = "facts";
@@ -51,7 +51,7 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
     }
     for chunk in which.chunks(CHUNK) {
         let paths: Vec<&std::path::Path> = chunk.iter().map(|&i| setup.repos[i].path.as_path()).collect();
-        let read = facts::at_heads(&TreeStore, &paths, contract, facts::Keep::Documents);
+        let read = facts::at_heads(&RepoStore, &paths, contract, facts::Keep::Documents);
         partial |= read.iter().any(|r| r.as_ref().map_or(true, RepoFacts::partial));
         for (&i, facts) in chunk.iter().zip(&read) {
             let repo = &setup.repos[i];

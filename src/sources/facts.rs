@@ -94,22 +94,6 @@ impl FactStore for RepoStore {
     }
 }
 
-/// Only the notes on the commit's tree, under a budget of their own.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct NotesStore;
-
-impl FactStore for NotesStore {
-    fn documents(
-        &self,
-        repo: &Path,
-        commit: &str,
-        contract: Option<&str>,
-        keep: Keep,
-    ) -> Result<Vec<Document>, String> {
-        notes::documents(repo, commit, contract, keep, &mut Budget::default())
-    }
-}
-
 /// Step 1's store: `*.facts.json` regular files in the commit's tree (a symlink or a submodule of that name is no
 /// document: Daniel, 2026-12-23), at most [`MAX_DOCUMENTS`] of them and [`MAX_BYTES`] in all.
 #[derive(Debug, Clone, Copy, Default)]
@@ -135,48 +119,46 @@ fn tree_documents(
     keep: Keep,
     budget: &mut Budget,
 ) -> Result<Vec<Document>, String> {
-    {
-        let entries = crate::git::tree_entries(repo, commit)
-            .map_err(|e| e.message)?
-            .ok_or_else(|| format!("git ls-tree {commit} failed in {}", repo.display()))?;
-        let mut documents = Vec::new();
-        let files = entries
-            .iter()
-            .filter(|e| e.regular_file() && is_facts_file(&e.path));
-        for (n, entry) in files.enumerate() {
-            let mut doc = Document::at(entry, commit);
-            if n >= MAX_DOCUMENTS {
-                doc.value = Err(TOO_MANY.into());
-            } else if budget.full {
-                doc.value = Err(TOO_LARGE.into());
-            } else {
-                match size(repo, entry) {
-                    Err(why) => doc.value = Err(why),
-                    Ok(size) if size > SIZE_CAP => doc.value = Err(OVER_CAP.into()),
-                    Ok(size) if budget.used + size > MAX_BYTES => {
-                        // This one and every later one: the read stops at the budget.
-                        budget.full = true;
-                        doc.value = Err(TOO_LARGE.into());
-                    }
-                    Ok(size) => {
-                        budget.used += size;
-                        let bytes = read_blob(repo, entry, &mut doc);
-                        if keep == Keep::Documents && doc.value.is_ok() {
-                            // The bytes are what is printed; the parsed body is not needed.
-                            doc.raw = bytes;
-                            doc.known = None;
-                        }
+    let entries = crate::git::tree_entries(repo, commit)
+        .map_err(|e| e.message)?
+        .ok_or_else(|| format!("git ls-tree {commit} failed in {}", repo.display()))?;
+    let mut documents = Vec::new();
+    let files = entries
+        .iter()
+        .filter(|e| e.regular_file() && is_facts_file(&e.path));
+    for (n, entry) in files.enumerate() {
+        let mut doc = Document::at(entry, commit);
+        if n >= MAX_DOCUMENTS {
+            doc.value = Err(TOO_MANY.into());
+        } else if budget.full {
+            doc.value = Err(TOO_LARGE.into());
+        } else {
+            match size(repo, entry) {
+                Err(why) => doc.value = Err(why),
+                Ok(size) if size > SIZE_CAP => doc.value = Err(OVER_CAP.into()),
+                Ok(size) if budget.used + size > MAX_BYTES => {
+                    // This one and every later one: the read stops at the budget.
+                    budget.full = true;
+                    doc.value = Err(TOO_LARGE.into());
+                }
+                Ok(size) => {
+                    budget.used += size;
+                    let bytes = read_blob(repo, entry, &mut doc);
+                    if keep == Keep::Documents && doc.value.is_ok() {
+                        // The bytes are what is printed; the parsed body is not needed.
+                        doc.raw = bytes;
+                        doc.known = None;
                     }
                 }
             }
-            // A document that could not be read far enough to tell its contract may be the one asked for: it is
-            // kept, unknown, so a filtered read is partial too.
-            if contract.is_none_or(|c| doc.contract.as_deref().is_none_or(|d| d == c)) {
-                documents.push(doc);
-            }
         }
-        Ok(documents)
+        // A document that could not be read far enough to tell its contract may be the one asked for: it is
+        // kept, unknown, so a filtered read is partial too.
+        if contract.is_none_or(|c| doc.contract.as_deref().is_none_or(|d| d == c)) {
+            documents.push(doc);
+        }
     }
+    Ok(documents)
 }
 
 /// `NAME.facts.json`, at any depth, with a non-empty NAME.
@@ -417,10 +399,7 @@ impl Document {
             value: Ok(()),
             raw: None,
             known: None,
-            notes: Some(notes::Note {
-                tree: tree.to_string(),
-                ..notes::Note::default()
-            }),
+            notes: Some(notes::Note::on(tree)),
         }
     }
 

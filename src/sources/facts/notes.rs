@@ -74,9 +74,21 @@ pub struct Note {
     pub lines: Vec<Line>,
     /// A ref whose note could not be read: `REF: why`.
     pub unread: Vec<String>,
+    /// While the refs are joined: each line's bytes, to its index in `lines` (one lookup per line, not a scan).
+    joined: std::collections::HashMap<Vec<u8>, usize>,
+    /// While the refs are joined: the blobs already read, whose bytes count once against the budget.
+    read: std::collections::HashSet<String>,
 }
 
 impl Note {
+    /// A note on `tree`, nothing read yet.
+    pub fn on(tree: &str) -> Note {
+        Note {
+            tree: tree.to_string(),
+            ..Note::default()
+        }
+    }
+
     /// The valid `check/1` lines.
     pub fn checks(&self) -> impl Iterator<Item = &check::Line> {
         self.lines.iter().filter_map(|l| l.check.as_ref())
@@ -174,7 +186,9 @@ pub(super) fn documents(
         (&a.suffix, a.holder != "local", &a.name).cmp(&(&b.suffix, b.holder != "local", &b.name))
     });
     let mut documents: Vec<Document> = Vec::new();
-    for (n, r) in all.into_iter().enumerate() {
+    // The refs read so far (of the contract asked for, with a NAME-MAJOR name): the cap counts only these.
+    let mut n = 0;
+    for r in all {
         let wanted = contract_of(&r.suffix);
         if let (Some(c), Some(w)) = (contract, wanted.as_deref()) {
             if c != w {
@@ -199,6 +213,7 @@ pub(super) fn documents(
             note.unread.push(format!("{}: {TOO_MANY}", r.name));
             continue;
         }
+        n += 1;
         let is_check = wanted.as_deref() == Some(check::CONTRACT);
         if let Some(blob) = read_ref(repo, &tree, &r, note, is_check, budget)? {
             if doc.blob.is_empty() {
@@ -209,14 +224,14 @@ pub(super) fn documents(
             }
         }
     }
-    if keep == Keep::Parsed {
-        // The bytes are kept only while the refs' lines are joined (identical lines are found by them).
-        for l in documents
-            .iter_mut()
-            .filter_map(|d| d.notes.as_mut())
-            .flat_map(|n| n.lines.iter_mut())
-        {
-            l.raw = None;
+    for note in documents.iter_mut().filter_map(|d| d.notes.as_mut()) {
+        // What joining needed is dropped; the bytes are kept only to print them.
+        note.joined = std::collections::HashMap::new();
+        note.read = std::collections::HashSet::new();
+        if keep == Keep::Parsed {
+            for l in &mut note.lines {
+                l.raw = None;
+            }
         }
     }
     // A name with no note on this tree, and nothing unread, has no document; one not NAME-MAJOR is always listed.
@@ -253,6 +268,17 @@ fn read_ref(
         blob: Some(blob.clone()),
     });
     let unread = |note: &mut Note, why: &str| note.unread.push(format!("{}: {why}", r.name));
+    // A blob another ref of this name holds too (a fetched ref equal to the local one) was read: its lines gain
+    // this holder, and its bytes are not counted again.
+    let again = note.read.contains(&blob);
+    if again {
+        match crate::git::blob_by_id(repo, &blob) {
+            Ok(Some(bytes)) => join_lines(note, r, &bytes, is_check),
+            Ok(None) => unread(note, &format!("git cat-file blob {blob} failed")),
+            Err(e) => return Err(e.message),
+        }
+        return Ok(Some(blob));
+    }
     if budget.full {
         unread(note, TOO_LARGE);
         return Ok(Some(blob));
@@ -276,7 +302,10 @@ fn read_ref(
     }
     budget.used += size;
     match crate::git::blob_by_id(repo, &blob) {
-        Ok(Some(bytes)) => join_lines(note, r, &bytes, is_check),
+        Ok(Some(bytes)) => {
+            join_lines(note, r, &bytes, is_check);
+            note.read.insert(blob.clone());
+        }
         Ok(None) => unread(note, &format!("git cat-file blob {blob} failed")),
         Err(e) => return Err(e.message),
     }
@@ -306,12 +335,14 @@ fn join_lines(note: &mut Note, r: &Ref, bytes: &[u8], is_check: bool) {
         if raw.iter().all(u8::is_ascii_whitespace) {
             continue;
         }
-        if let Some(seen) = note.lines.iter_mut().find(|l| l.same(raw)) {
+        if let Some(&at) = note.joined.get(raw) {
+            let seen = &mut note.lines[at];
             if !seen.held_by.contains(&r.holder) {
                 seen.held_by.push(r.holder.clone());
             }
             continue;
         }
+        note.joined.insert(raw.to_vec(), note.lines.len());
         let (value, check) = match serde_json::from_slice::<Value>(raw) {
             Err(e) => (Err(format!("not JSON: {e}")), None),
             Ok(v) if is_check => match check::parse(&v) {
@@ -331,16 +362,31 @@ fn join_lines(note: &mut Note, r: &Ref, bytes: &[u8], is_check: bool) {
     }
 }
 
-impl Line {
-    /// Whether this line is `raw` (its bytes are kept while the refs are joined).
-    fn same(&self, raw: &[u8]) -> bool {
-        self.raw.as_deref() == Some(raw)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn joins_identical_lines_once() {
+        let mut note = Note::default();
+        let local = parse_ref("refs/notes/facts/x-1", "c").unwrap();
+        let origin = parse_ref("refs/notes/remotes/origin/facts/x-1", "d").unwrap();
+        // Many distinct lines, as a note near the cap holds: each is looked up, never scanned for.
+        let many = (0..50_000).fold(String::new(), |mut out, i| {
+            use std::fmt::Write;
+            let _ = writeln!(out, "{{\"a\":{i}}}");
+            out
+        });
+        join_lines(&mut note, &local, many.as_bytes(), false);
+        join_lines(&mut note, &origin, b"{\"a\":7}\r\n\n  \n{\"b\":1}\n", false);
+        assert_eq!(note.lines.len(), 50_001);
+        assert_eq!(note.lines[7].held_by, ["local", "origin"]);
+        assert_eq!(note.lines[50_000].held_by, ["origin"]);
+        assert_eq!(
+            note.lines[50_000].at,
+            "refs/notes/remotes/origin/facts/x-1 line 4"
+        );
+    }
 
     #[test]
     fn names() {

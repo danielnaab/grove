@@ -105,7 +105,7 @@ sequences included) reach the terminal when a person runs it (decided: §7, deci
 - **id** `task:REPO_ID:PATH`, with the repository's canonical forge identity (inbox §2) and the task's path in the
   tree. **rev** covers `surface_on`, `status` and `updated`, so a task that was looked at and re-dated is new again.
 - **One checkout per repository:** two clones of one forge repository share its identity, and one of them decides
-  for all its tasks, whatever the clones' path order:
+  for all its tasks; path order only breaks ties:
   - **A commit beats none:** a clone whose `HEAD` is unborn never decides over one with a commit.
   - **A clone behind another does not decide:** one whose `HEAD` is an ancestor of another's (or the same commit,
     later in path order). Ancestry (`git merge-base --is-ancestor`, never a fetch) is read in any of the clones that
@@ -118,12 +118,13 @@ sequences included) reach the terminal when a person runs it (decided: §7, deci
     holds that change); with the same time, the first in path order. A clone no such commit touched is older than
     any that has one. So a stale clone (behind, or production and never fetched) cannot bring back a task the other
     re-dated, even with newer commits of other files.
-  - **A time that cannot be known** counts as no change, and the facts source is partial, naming the comparison: a
-    shallow clone whose last change to facts would be its boundary commit (git sees it add every file: `NAME:
-    shallow, cannot tell whether it is newer than OTHER`), or one whose history `git log` cannot read (a treeless
-    clone lacks older trees, and reads never fetch: `NAME: history unreadable, cannot tell whether it is newer than
-    OTHER`, the other clones it was compared with). Only a comparison that needs the time says so: a treeless or
-    shallow clone that is ahead decides quietly.
+  - **A time that cannot be known** counts as no change (or as the time of a clone it is ahead of, which it holds):
+    a shallow clone whose last change to facts would be its boundary commit (git sees it add every file), or one
+    whose history `git log` cannot read (a treeless clone lacks older trees, and reads never fetch). When such a
+    clone does not decide, it may be newer than the one that does, so the facts source is partial and names the
+    comparison: `NAME: shallow, cannot tell whether it is newer than OTHER` or `NAME: history unreadable, cannot
+    tell whether it is newer than OTHER`, OTHER the clone that decided. One that decides needs no word (its own
+    change is no older than what it holds), nor does one that is behind another.
   - **A clone whose `HEAD` cannot be read** (not unborn) is left out and named: the source is partial (`NAME: HEAD
     unreadable`), not quietly decided by the other.
 

@@ -105,23 +105,25 @@ sequences included) reach the terminal when a person runs it (decided: §7, deci
 - **id** `task:REPO_ID:PATH`, with the repository's canonical forge identity (inbox §2) and the task's path in the
   tree. **rev** covers `surface_on`, `status` and `updated`, so a task that was looked at and re-dated is new again.
 - **One checkout per repository:** two clones of one forge repository share its identity, and one of them decides
-  for all its tasks. The clones are taken in path order; a later one replaces the one kept only when it is newer:
-  - **Same commit:** the one kept stays (the first in path order).
-  - **One `HEAD` an ancestor of the other's:** the descendant decides, whatever its times say
-    (`git merge-base --is-ancestor`, read in a clone that has both commits, the later one first; never a fetch). So
-    a clone strictly ahead decides even when `git log`'s history simplification would give it an older facts change
-    (it merged a side branch whose re-date won). Ancestry is known only where one clone has the other's `HEAD`.
-  - **Otherwise** (diverged, or neither has the other's `HEAD`): the one whose facts documents changed last, by the
-    committer time of the last commit reachable from its `HEAD` that touched a `*.facts.json` path (`git log -1
-    --format='%H %ct' HEAD -- ':(glob)**/?*.facts.json'`); with the same time, the one kept. A clone no such commit
-    touched, or whose `HEAD` is unborn, is older than any that has one. So a stale clone (behind, or production and
-    never fetched) cannot bring back a task the other re-dated, even with newer commits of other files.
+  for all its tasks, whatever the clones' path order:
+  - **A commit beats none:** a clone whose `HEAD` is unborn never decides over one with a commit.
+  - **A clone behind another does not decide:** one whose `HEAD` is an ancestor of another's (or the same commit,
+    later in path order). Ancestry (`git merge-base --is-ancestor`, never a fetch) is read in any of the clones that
+    has both commits, so it is known only where one clone has the other's `HEAD` (fetched, merged, or the same
+    history). So a clone strictly ahead decides even when `git log`'s history simplification would give it an older
+    facts change (it merged a side branch whose re-date won).
+  - **Of the rest** (diverged, or not known to be behind one another): the one whose facts documents changed last,
+    by the committer time of the last commit reachable from its `HEAD` that touched a `*.facts.json` path (`git log
+    -1 --format='%H %ct' HEAD -- ':(glob)**/?*.facts.json'`), or of a clone it is ahead of when that is later (it
+    holds that change); with the same time, the first in path order. A clone no such commit touched is older than
+    any that has one. So a stale clone (behind, or production and never fetched) cannot bring back a task the other
+    re-dated, even with newer commits of other files.
   - **A time that cannot be known** counts as no change, and the facts source is partial, naming the comparison: a
     shallow clone whose last change to facts would be its boundary commit (git sees it add every file: `NAME:
     shallow, cannot tell whether it is newer than OTHER`), or one whose history `git log` cannot read (a treeless
     clone lacks older trees, and reads never fetch: `NAME: history unreadable, cannot tell whether it is newer than
-    OTHER`). Only a comparison that needs the time says so: a treeless or shallow clone that is ahead decides
-    quietly.
+    OTHER`, the other clones it was compared with). Only a comparison that needs the time says so: a treeless or
+    shallow clone that is ahead decides quietly.
   - **A clone whose `HEAD` cannot be read** (not unborn) is left out and named: the source is partial (`NAME: HEAD
     unreadable`), not quietly decided by the other.
 

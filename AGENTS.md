@@ -119,10 +119,11 @@ transcripts in [docs/reference/cli/](docs/reference/cli/), which are also the te
   treats them as data: it parses them leniently, ignores unknown fields, and turns a missing or unreadable
   source into `unknown` facts.
 - Repository facts: committed `*.facts.json` documents read at a repository's `HEAD`
-  ([repository facts](docs/concepts/repository-facts.md)), behind `FactStore` in `src/sources/facts.rs`. The one
-  contract grove has a producer for is notebook-kit's `tasks/1` (`task.review`, its reader in
-  `src/sources/facts/tasks.rs`); a document of another contract is listed, not read into items. A document supplies
-  values, never a command.
+  ([repository facts](docs/concepts/repository-facts.md)), and git notes on `HEAD^{tree}` in `refs/notes/facts/*`
+  ([step 2](docs/concepts/commit-facts.md)), behind `FactStore` in `src/sources/facts.rs`. The contracts grove has
+  producers for are notebook-kit's `tasks/1` (`task.review`) and pot's `exports/1` and `check/1` (`check.failed`,
+  `check.unrun`; `check/1` read from git notes, `src/sources/facts/notes.rs`); a document or note of another contract
+  is listed, not read into items. A document or note supplies values, never a command.
 - `grove-ask/1` is grove's own, the first contract grove produces: the asks agents file with `grove ask add`
   (`contracts/grove-ask-1.schema.json`).
 - The release-flow conventions (a `CHANGELOG.md` section per tag, signed `vX.Y.Z` tags, pot's `release.json`)

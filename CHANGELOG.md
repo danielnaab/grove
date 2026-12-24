@@ -29,7 +29,7 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - Three inbox kinds ([inbox](docs/concepts/inbox.md) §2): **`check.failed`** (needs you: the newest line for an export
   on `HEAD^{tree}` failed; `pot runs RUN` when the run was on this host, else manual), **`check.unrun`**
   (housekeeping: an export that produces `check/1` and has no required param without a default has no line for this
-  tree; `pot dispatch --recipe NAME --params {}`, local) and **`facts.unpushed`** (housekeeping: a local facts notes
+  tree, and no `check/1` note is unread nor refs past the 64-ref cap; `pot dispatch --recipe NAME --params {}`, local) and **`facts.unpushed`** (housekeeping: a local facts notes
   ref of a checkout has commits the remote-tracking ref of `main`'s upstream's remote lacks; `git -c
   remote.REMOTE.fetch=… push REMOTE refs/notes/facts/X:refs/notes/facts/X`, push, which moves the remote-tracking ref
   so the item ends at once, after a `git notes merge -s cat_sort_uniq` when the remote moved too, local).

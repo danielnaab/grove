@@ -806,13 +806,15 @@ fn a_shallow_clone_ahead_of_a_stale_one_does_not_lose_quietly() {
         world.git(&diverged, &["reset", "-q", "--hard", "HEAD~1"]);
         re_date_publish_guide_at(&world, &diverged, Some("2026-12-10T00:00:00Z"));
         let items = notebook_tasks(&world);
+        let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"], "{name}");
         for (_, checkout) in &items {
             assert_eq!(checkout, &diverged.display().to_string(), "{name}");
+            assert_ne!(checkout, &shallow.display().to_string(), "{name}");
         }
         let reason = facts_reason(&world);
         let expected = format!("notebook2: shallow, cannot tell whether it is newer than {name}");
         assert!(reason.contains(&expected), "{name}: {reason}");
-        assert!(shallow.exists());
     }
 }
 
@@ -847,6 +849,11 @@ fn a_treeless_clones_history_is_unreadable() {
             }
             assert!(!reason.contains("notebook2"), "{reason}");
         } else {
+            // The first clone's time is known and the treeless one's is not: the first decides, and that is said.
+            assert_eq!(items.len(), 3, "{items:?}");
+            for (_, checkout) in &items {
+                assert_eq!(checkout, &world.src("notebook").display().to_string());
+            }
             assert!(
                 reason
                     .contains("notebook2: history unreadable, cannot tell whether it is newer than notebook"),

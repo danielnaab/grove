@@ -83,7 +83,9 @@ fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<(Vec<Draft>, 
         .is_production(i)
         .then(|| format!("{} is production on {}: observed only", repo.name, ctx.host));
     let mut drafts = Vec::new();
-    let locals: Vec<&notes::Ref> = refs.iter().filter(|r| r.name.starts_with(notes::LOCAL)).collect();
+    let mut locals: Vec<&notes::Ref> = refs.iter().filter(|r| r.name.starts_with(notes::LOCAL)).collect();
+    // In the reader's order (`check-1` first), so the cap keeps the ref grove reads.
+    locals.sort_by_key(|r| (notes::rank(&r.suffix), r.suffix.as_str()));
     // At most as many local refs as the reader reads; the rest are said once.
     let past = (locals.len() > notes::MAX_REFS).then(|| {
         format!(

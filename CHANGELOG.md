@@ -26,12 +26,12 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - **`grove sync`** fetches facts notes beside branches with the refspec
   `+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/*` given on the command line, never by editing a
   repository's config; local `refs/notes/facts/*` are never touched ([sync.md](docs/reference/cli/sync.md)).
-- Three inbox kinds ([inbox](docs/concepts/inbox.md) §2): **`check.failed`** (needs you: the newest line for an
-  export on `HEAD^{tree}` failed; `pot runs RUN` when the run was on this host, else manual), **`check.unrun`**
-  (housekeeping: an export that produces `check/1` and has no required param without a default has no line for this tree; `pot dispatch
-  --recipe NAME --params {}`, local) and **`facts.unpushed`** (housekeeping: a local facts notes ref has commits its
-  remote-tracking ref lacks; `git push REMOTE refs/notes/facts/X:refs/notes/facts/X`, push, after a `git notes merge
-  -s cat_sort_uniq` when the remote moved too, local).
+- Three inbox kinds ([inbox](docs/concepts/inbox.md) §2): **`check.failed`** (needs you: the newest line for an export
+  on `HEAD^{tree}` failed; `pot runs RUN` when the run was on this host, else manual), **`check.unrun`**
+  (housekeeping: an export that produces `check/1` and has no required param without a default has no line for this
+  tree; `pot dispatch --recipe NAME --params {}`, local) and **`facts.unpushed`** (housekeeping: a local facts notes
+  ref has commits its remote-tracking ref lacks; `git push REMOTE refs/notes/facts/X:refs/notes/facts/X`, push, after
+  a `git notes merge -s cat_sort_uniq` when the remote moved too, local).
 
 ## 0.14.0
 

@@ -59,8 +59,8 @@ no notes refs is not an error.
 ## 4. `grove status` and `grove facts`
 
 - **`grove status REPO`**, facts section: one row per notes ref that has a note on `HEAD^{tree}` (a name's local and
-  remote-tracking refs joined into one row, as §2 joins their lines, naming the refs that held a note): ref, contract, and
-  for `check/1` a summary (`check/1: gate pass (platform-vm, run 7c1e, 2026-12-24)`, the newest line per export).
+  remote-tracking refs joined into one row, as §2 joins their lines, naming the refs that held a note): ref, contract,
+  and for `check/1` a summary (`check/1: gate pass (platform-vm, run 7c1e, 2026-12-24)`, the newest line per export).
   `exports/1` documents get a summary as `tasks/1` does (`exports/1: 4 recipes, 1 produces check/1`).
 - **`grove facts [ADDRESS] [--contract check/1] [--json]`** prints a note's lines, parsed, in `grove/1`, with the
   tree, the commit it was reached from, and which refs held each line (`local`, `origin`, …).
@@ -84,11 +84,15 @@ no notes refs is not an error.
   `check.unrun` and `facts.unpushed` are housekeeping, as `git.behind` and `git.unpushed` are.
 - **One checkout per repository**, as `task.review` (repository facts §5): the clone that decides for the
   repository's facts decides for these items too.
+- **Not read is not no line** (as built, review 2026-12-24): a `check/1` note grove could not read (over 1 MiB, past the
+  byte budget or the ref cap) may hold the line, so while one is unread the repository has no `check.unrun`.
+  `check.failed` is decided from the lines that were read (§2: the rest count), and the source says what was not.
 - Not in step 2: a gate on any branch but the main checkout's `HEAD`, params grove fills in, `review/1`.
 
 ## 6. Code
 
-- `src/sources/facts.rs`: `RepoStore`, the tree store and the notes store (`src/sources/facts/notes.rs`) behind `FactStore`; `check/1`'s and `exports/1`'s readers beside `tasks/1`'s.
+- `src/sources/facts.rs`: `RepoStore`, the tree store and the notes store (`src/sources/facts/notes.rs`) behind
+  `FactStore`; `check/1`'s and `exports/1`'s readers beside `tasks/1`'s.
 - `src/inbox/`: a producer for `check/1` with `exports/1` (`check.failed`, `check.unrun`), and one for
   `facts.unpushed`.
 - `grove sync`: the notes refspec.
@@ -102,11 +106,14 @@ no notes refs is not an error.
 Questions found while building, for Daniel (the build follows the note as written):
 
 - **`facts.unpushed` ends at the next `grove sync`, not at the push.** `git push` moves a remote-tracking ref only
-  through a configured fetch refspec, and §3 configures none, so after the item's push `refs/notes/remotes/REMOTE/facts/X`
-  stays where it was until `grove sync` fetches it. Carrying the refspec in the push step (`git -c
-  remote.R.fetch=+refs/notes/facts/*:refs/notes/remotes/R/facts/* -C PATH push …`) would end it at once, but changes
-  §5's template.
+  through a configured fetch refspec, and §3 configures none, so after the item's push
+  `refs/notes/remotes/REMOTE/facts/X` stays where it was until `grove sync` fetches it. Carrying the refspec in the
+  push step (`git -c remote.R.fetch=+refs/notes/facts/*:refs/notes/remotes/R/facts/* -C PATH push …`) would end it at
+  once, but changes §5's template.
 - **A clone that does not decide offers no `facts.unpushed`.** §5's table says one item per checkout, its last bullet
   that the deciding clone decides for these items too, and the id has no checkout in it; the build follows the bullet,
   so lines only another clone holds (a gate run there) are not offered for a push. One item per checkout would need a
   checkout in the id.
+- **`facts.unpushed` is offered for every configured remote.** A repository with `origin` and an `upstream` that never
+  takes notes has a push item toward `upstream` per local notes ref, for good (§5: the remote ref missing counts).
+  A remote list (or only the upstream's remote) would need a rule.

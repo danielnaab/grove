@@ -21,12 +21,12 @@ remote-tracking `refs/notes/remotes/REMOTE/facts/NAME-MAJOR` (what [`grove sync`
 lines into one document per name, an identical line once, remembering who held each line (`local`, `origin`, …).
 
 Each line is checked on its own. A line that is not `check/1`'s shape (`outcome` is `pass` exactly when `exit` is 0,
-both times are `YYYY-MM-DDTHH:MM:SSZ`, …) gives nothing and makes the command partial (exit 3), naming the ref and
-the line; the other lines still count. Fields grove does not know are ignored. A note blob over 1 MiB is not read
-(`note over 1 MiB`), nor are a repository's notes refs past the 64th (`check-1`'s are read first; the rest are one
-unknown document, `refs/notes/facts/*`), or notes past the 8 MiB the repository's facts share with its committed
-documents. The first 10 invalid lines of a document are named, and the rest counted. A notes ref whose name is not `NAME-MAJOR` is listed as unknown and read no
-further; one of a contract grove does not know is listed, with nothing read into items.
+both times are `YYYY-MM-DDTHH:MM:SSZ`, …) gives nothing and makes the command partial (exit 3), naming the ref and the
+line; the other lines still count. Fields grove does not know are ignored. A note blob over 1 MiB is not read (`note
+over 1 MiB`), nor are a repository's notes refs past the 64th (`check-1`'s are read first; the rest are one unknown
+document, `refs/notes/facts/*`), or notes past the 8 MiB the repository's facts share with its committed documents. The
+first 10 invalid lines of a document are named, and the rest counted. A notes ref whose name is not `NAME-MAJOR` is
+listed as unknown and read no further; one of a contract grove does not know is listed, with nothing read into items.
 
 These transcripts run in the checks world (`tests/fixtures/world.sh DIR checks`). `gated` commits `exports/1` and
 its `HEAD` is a merge of an up-to-date branch, whose tree has two lines: a fail on this host (`testhost`, in the local
@@ -35,11 +35,11 @@ cannot read beside what it can.
 
 ## `grove status`: the facts section
 
-The facts section is headed by the commit the facts were read at and, when notes were read, its tree. A notes
-document is one row: its contract, its producer (as its first valid `check/1` line says), for `check/1` the newest line of each
-export (by `ended_at`, ties by host, then run), and its source, `notes:REF` with the refs that held a note on the
-tree. The `exports/1` row counts the recipes and those that produce `check/1`. Here the pass from `platform-vm` is
-newer than the fail on this host, so the gate is green:
+The facts section is headed by the commit the facts were read at and, when notes were read, its tree. A notes document
+is one row: its contract, its producer (as its first valid `check/1` line says), for `check/1` the newest line of each
+export (by `ended_at`, ties by host, then run), and its source, `notes:REF` with the refs that held a note on the tree.
+The `exports/1` row counts the recipes and those that produce `check/1`. Here the pass from `platform-vm` is newer than
+the fail on this host, so the gate is green:
 
 ```console
 $ grove status gated
@@ -390,7 +390,8 @@ which only a recipe name matching `^[A-Za-z][A-Za-z0-9_-]*$` or a run id matchin
 both when `HEAD^{tree}` changes; `facts.unpushed` ends when the remote-tracking ref holds the local ref's commits,
 which is after the next [`grove sync`](sync.md): a push does not move `refs/notes/remotes/REMOTE/facts/X`, since no
 repository's config names that refspec. A `check/1` note grove could not read (over 1 MiB, past a cap) may hold the
-line it looks for, so while one is unread the repository has no `check.unrun`.
+line it looks for, so while one is unread the repository has no `check.unrun`; a `check.failed` is decided from the
+lines that were read.
 
 `failing`'s gate ran on two hosts, and `mac`'s fail is newer than `platform-vm`'s pass, so it is red; its log is on
 `mac`, so the step is a person's. Its lint failed here, so the step shows that run:

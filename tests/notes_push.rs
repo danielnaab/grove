@@ -276,7 +276,7 @@ fn local_refs_past_the_cap_are_said_once() {
             &failing,
             &[
                 "update-ref",
-                &format!("refs/notes/facts/extra{i:02}-1"),
+                &format!("refs/notes/facts/aa{i:02}-1"),
                 local.trim(),
             ],
         );
@@ -290,6 +290,9 @@ fn local_refs_past_the_cap_are_said_once() {
         .filter(|i| i["kind"] == "facts.unpushed" && i["id"].as_str().unwrap().contains("/failing:"))
         .count();
     assert_eq!(mine, 64);
+    // check-1 sorts after the aa refs, and is still kept: the reader's order, check-1 first.
+    let items = unpushed(&world);
+    assert!(of(&items, "failing").is_some(), "check-1 was dropped");
     let detail = json["sources"]["facts"]["detail"].as_str().unwrap();
     assert!(
         detail.contains("failing: not read: 7 local notes refs past the first 64"),

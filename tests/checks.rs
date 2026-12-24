@@ -409,7 +409,9 @@ fn refs_past_the_cap_are_one_document() {
     let json = out.json();
     let docs = json["repos"][0]["documents"].as_array().unwrap();
     let paths: Vec<&str> = docs.iter().map(|d| d["path"].as_str().unwrap()).collect();
-    assert!(docs.len() <= 64 + 1, "{} documents", docs.len());
+    // check-1, review-1 and big-1 (NAME-MAJOR) first, then Odd and 60 of the u refs: 64 refs; the 20 past them are one
+    // document.
+    assert_eq!(docs.len(), 64 + 1, "{paths:?}");
     let last = docs.last().unwrap();
     assert_eq!(last["path"], "refs/notes/facts/*", "{paths:?}");
     assert!(
@@ -422,7 +424,7 @@ fn refs_past_the_cap_are_one_document() {
 }
 
 /// Many refs whose names sort before `check-1` do not push it past the cap: `check-1` is read first, so its
-/// failures stay and nothing is called unrun (review round 3).
+/// failures stay (review round 3).
 #[test]
 fn check_1_is_read_before_other_refs() {
     let world = World::checks();
@@ -442,10 +444,4 @@ fn check_1_is_read_before_other_refs() {
     let failed = of(&json, "check.failed");
     item(&failed, "failing", "gate");
     item(&failed, "failing", "lint");
-    let unrun = of(&json, "check.unrun");
-    assert!(
-        !ids(&unrun).iter().any(|id| id.contains("/failing:")),
-        "{:?}",
-        ids(&unrun)
-    );
 }

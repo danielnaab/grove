@@ -150,6 +150,13 @@ pub fn contract_of(suffix: &str) -> Option<String> {
     super::is_contract_name(&contract).then_some(contract)
 }
 
+/// The order refs are read in, before their names: `check-1` first, then other `NAME-MAJOR` names, then the rest, so
+/// a cap drops what grove can least use first.
+pub fn rank(suffix: &str) -> (bool, bool) {
+    let known = contract_of(suffix);
+    (known.as_deref() != Some(check::CONTRACT), known.is_none())
+}
+
 /// A facts notes ref: `refs/notes/facts/X` (held by `local`) or `refs/notes/remotes/REMOTE/facts/X`.
 pub fn parse_ref(name: &str, commit: &str) -> Option<Ref> {
     let (holder, suffix) = if let Some(suffix) = name.strip_prefix(LOCAL) {
@@ -196,16 +203,16 @@ pub(super) fn documents(
         .map_err(|e| e.message)?
         .ok_or_else(|| format!("git rev-parse {commit}^{{tree}} failed in {}", repo.display()))?;
     let mut all = refs(repo)?;
-    // `check-1` first, then by name; local first, then remotes in ref order.
+    // In `rank`'s order (`check-1` first, so the cap drops what grove can least use), then by name; local first,
+    // then remotes in ref order.
     all.sort_by(|a, b| {
-        // The contract grove reads first, then names that are NAME-MAJOR, then the rest: so the 64-ref cap drops
-        // what grove can least use first.
-        let rank = |r: &Ref| {
-            let known = contract_of(&r.suffix);
-            (known.as_deref() != Some(check::CONTRACT), known.is_none())
-        };
         let remote = |r: &Ref| !r.name.starts_with(LOCAL);
-        (rank(a), &a.suffix, remote(a), &a.name).cmp(&(rank(b), &b.suffix, remote(b), &b.name))
+        (rank(&a.suffix), &a.suffix, remote(a), &a.name).cmp(&(
+            rank(&b.suffix),
+            &b.suffix,
+            remote(b),
+            &b.name,
+        ))
     });
     let mut documents: Vec<Document> = Vec::new();
     // Each name's document, by suffix: one lookup per ref.

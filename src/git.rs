@@ -12,7 +12,7 @@
 //! --verify SHA^{commit}` (whether a clone has another's `HEAD`) and `merge-base --is-ancestor`. For facts notes
 //! (commit facts §2): `for-each-ref refs/notes/facts/ refs/notes/remotes/`, `rev-parse --verify COMMIT^{tree}`,
 //! `notes --ref REF list TREE` (never `add`, `append` or `merge`), and `merge-base --is-ancestor` between a local and
-//! a remote-tracking notes ref (`facts.unpushed`).
+//! a remote-tracking notes ref, and `log -1 --format='%H %ct'` of the local one for its time (`facts.unpushed`).
 //!
 //! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch (git 2.44
 //! or later; an older git ignores the variable).
@@ -314,7 +314,9 @@ pub struct Fetch {
 /// as before, and the config is never edited. (A refspec given as an argument would replace the configured ones
 /// instead.) The destination is under `refs/notes/remotes/`, so the local `refs/notes/facts/*`, which may hold
 /// lines not yet pushed, are never touched. A remote with no notes refs matches nothing, which is not an error.
-/// git splits a config key at its first and last dot, so a remote name with dots or slashes works.
+/// git splits a config key at its first and last dot, so a remote name with dots or slashes works. (A remote with no
+/// `remote.R.fetch` of its own fetched only its `HEAD` into `FETCH_HEAD`; with the notes refspec it fetches the notes
+/// alone.)
 pub fn fetch(dir: &Path, remote: &str) -> Result<std::result::Result<Fetch, String>> {
     let notes = format!("remote.{remote}.fetch=+refs/notes/facts/*:refs/notes/remotes/{remote}/facts/*");
     let mut cmd = git(dir);

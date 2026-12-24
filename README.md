@@ -32,7 +32,7 @@ gamma      main     clean  ↓1           ?     ?     4s ago
 | `grove` | at a terminal, the dashboard: the inbox, the selected item in full, the history; Enter runs an item as `grove do` would (a confirm class asks for a fresh `y` in a dialog), `s`/`d`/`u` hide and unhide, `r` refreshes. Forges refresh every 5 minutes in the background. Without a terminal, or with `--json`, exactly `grove inbox` |
 | `grove ls [ADDRESS] [--path]` | every checkout, or those in a group: branch, tree, sync state, pins, runs |
 | `grove status [ADDRESS]` | one repository: everything grove knows, each fact with its source and age |
-| `grove facts [ADDRESS] [--contract NAME/MAJOR]` | the facts documents repositories commit (`*.facts.json` at the main checkout's `HEAD`), as committed, each with its source and commit; `grove status` lists them with a summary |
+| `grove facts [ADDRESS] [--contract NAME/MAJOR]` | the facts documents repositories commit (`*.facts.json` at the main checkout's `HEAD`), as committed, and the git notes on its tree (`refs/notes/facts/*`, such as pot's gate results), each with its source and commit; `grove status` lists them with a summary |
 | `grove sync [ADDRESS]` | fetch every remote in parallel. Never merges. Skips this host's production repositories |
 | `grove open ADDRESS [--pr N \| --ci]` | open the forge page, a pull request, or the CI runs |
 | `grove rollout [PROVIDER]` | the convergence view: each provider's latest signed release against every pin of it, in repositories and on hosts, with the next command for each pin behind |

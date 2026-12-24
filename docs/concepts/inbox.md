@@ -2,6 +2,7 @@
 status: current
 sources:
   - "Repository facts, step 1 (docs/concepts/repository-facts.md §5: task.review), Daniel 2026-12-23"
+  - "Repository facts, step 2 (docs/concepts/commit-facts.md §5: check.failed, check.unrun, facts.unpushed), Daniel 2026-12-24"
   - "potting-shed: session record 2026-11-30, grove G2 revised (Decisions 1-14 and Defaults): notebook/records/sessions/2026-11/2026-11-30-grove-dashboard.md"
   - "potting-shed: grove design 2026-11-19, §3 The surface and §4 Facts (notebook/records/sessions/2026-11/2026-11-19-grove-design/design.md)"
   - "potting-shed: release flow task and its stage 3 design §2-§6 (notebook/tasks/2026-11/release-flow.md, notebook/records/sessions/2026-11/2026-11-28-roadmap-team/design-release-flow.md)"
@@ -59,6 +60,9 @@ each step its action class, so grove never guesses a class from a command line.
 | `forge.credential` | the forge's credential command | forge whose read credential is missing | how to make and save a read token (manual, §14) | the command prints a token |
 | `forge.ci` | forge facts | red CI on a default branch | `grove open REPO --ci` (read) | green, or a newer commit |
 | `task.review` | repository facts' `tasks/1` (notebook-kit's), at each main checkout's `HEAD` ([repository facts](repository-facts.md) §5) | active task whose `surface_on` is on or before today (the host's local date) | `git -C CHECKOUT show HEAD:PATH --` (read), only when PATH is a file at `HEAD`; otherwise none | `surface_on` moves past today, or the task is no longer active |
+| `check.failed` | pot's `check/1` notes on the main checkout's `HEAD^{tree}` ([commit facts](commit-facts.md) §5) | repository and export whose newest line (by `ended_at`, ties by host then run) says `fail` | this host's run: `pot runs RUN` in the checkout (read); another host's: manual, "run RUN on HOST"; none when RUN is not four hex digits | a newer line for that tree and export passes, or `HEAD^{tree}` changes |
+| `check.unrun` | pot's `exports/1` at `HEAD`, and `check/1` on `HEAD^{tree}` | repository and export that produces `check/1`, with no required param lacking a default, and no line for that tree | `pot dispatch --recipe NAME --params {}` in the main checkout (local); none when NAME fails `^[A-Za-z][A-Za-z0-9_-]*$` | a line for that tree and export, `HEAD^{tree}` changes, or the export is gone |
+| `facts.unpushed` | the facts notes refs (`refs/notes/facts/X`, `refs/notes/remotes/REMOTE/facts/X`) | checkout, remote and notes ref whose local ref has commits the remote-tracking one lacks (or that is missing) | when the remote moved too: `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local), then `git -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push) | the remote-tracking ref holds the local ref's commits |
 | `ask` | asks in grove's state (`grove ask add`, [reserved steps](reserved-steps.md) §3) | open ask | its steps as filed, each `max(declared, push)`, `argv[0]` resolved to an absolute path | its `ends_when` holds (a logged run, another item's end, a path), it expires (within 7 days), or `grove ask rm` |
 
 Notes on the choices:
@@ -108,6 +112,8 @@ An item has two derived keys.
 | `plan.*` | `plan:PLAN_ID` | file digest, `.sig` present, outcome digest |
 | `forge.*` | `pr:FORGE_HOST/OWNER/NAME#N`, `ci:FORGE_HOST/OWNER/NAME@BRANCH` | head SHA, CI state, `review_requested`, `draft` |
 | `task.review` | `task:REPO:PATH` (the repository's canonical identity, the task's path in the tree; the same on every host) | `surface_on`, `status`, `updated` ([repository facts](repository-facts.md) §5) |
+| `check.failed`, `check.unrun` | `check:REPO:EXPORT`, `check-unrun:REPO:EXPORT` (the same on every host) | the tree id; for `check.failed` also the line's host and run ([commit facts](commit-facts.md) §5) |
+| `facts.unpushed` | `facts-push:REPO:REMOTE:REF` | the local notes ref's commit (and the remote-tracking one's) |
 
 A repository's `FORGE_HOST/OWNER/NAME` is its **canonical forge identity** (forge note §5, decision 6): its primary
 remote's `owner/name` under the host of the forge's `url`, when the remote's host is that host or one of the
@@ -333,7 +339,7 @@ Every TUI function is one of these commands, and the TUI calls the same library 
 | command | does | TUI |
 |---|---|---|
 | `grove` | the TUI on a tty; otherwise exactly `grove inbox` | - |
-| `grove inbox [ADDRESS] [--all] [--json]` | items, newest first, grouped (release, runs, repos, tasks, hosts, forge) | the inbox pane |
+| `grove inbox [ADDRESS] [--all] [--json]` | items, newest first, grouped (release, runs, repos, tasks, checks, hosts, forge, asks) | the inbox pane |
 | `grove show ITEM [--json]` | one item: facts with sources and ages, steps, class, where, `signs` | the detail pane |
 | `grove do ITEM… [--rev] [--show] [--execute]` | §4 | Enter, and `y` in the confirm dialog |
 | `grove snooze ITEM [DUR]`, `grove dismiss ITEM`, `grove unhide ITEM` | §5 | `s`, `d`, `u` |
@@ -457,7 +463,7 @@ stops in agents' scratch clones under `/tmp`, and a release item naming a releas
 decided (2026-12-01) that the inbox gets two tiers; v0.12 made them four (2026-12-12).
 
 - **`needs_you`**: plans (`plan.*`), `run.stopped` and `run.review`, `runner.stopped`, `host.*` and `pot.doctor` of
-  this host, `forge.credential`, asks, `task.review`, and a `forge.pr` whose next step is Daniel's (his review, his own, a release
+  this host, `forge.credential`, asks, `task.review`, `check.failed`, and a `forge.pr` whose next step is Daniel's (his review, his own, a release
   branch to land through its plan, his merge, or no merge facts). Listed in full.
 - **`agents`**: `release.unreleased`, `forge.ci`, and an agent's `forge.pr` whose next step is the agent's (a
   draft, CI pending or red, a conflict, a release branch to rebase, or a merge an agent may do), and an upgrade
@@ -467,7 +473,7 @@ decided (2026-12-01) that the inbox gets two tiers; v0.12 made them four (2026-1
   pin behind`); `grove inbox` exits 11 when they are all that is visible.
 - **`elsewhere`**: every item that runs on another host, decided first. One line per host (`mac · 1 switch · 3
   doctor`); on that host the same items are listed in full.
-- **`housekeeping`**: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind` and `git.worktrees`, and an item
+- **`housekeeping`**: `git.behind`, `git.dirty`, `git.unpushed`, `pin.behind`, `git.worktrees`, `check.unrun` and `facts.unpushed`, and an item
   waiting on someone else (§18). One line per repository counting them (`assistant · 14 old worktrees · 3 pins
   behind · 1 unpushed`).
 

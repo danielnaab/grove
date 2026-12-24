@@ -51,7 +51,9 @@ use crate::output;
 use crate::step::{self, Class, Step};
 
 /// Groups, in the order the inbox shows them.
-pub const GROUPS: [&str; 7] = ["release", "runs", "repos", "tasks", "hosts", "forge", "asks"];
+pub const GROUPS: [&str; 8] = [
+    "release", "runs", "repos", "tasks", "checks", "hosts", "forge", "asks",
+];
 
 pub use tier::{AGENTS, ELSEWHERE, HOUSEKEEPING, NEEDS_YOU, WAITING_ON};
 

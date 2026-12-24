@@ -374,4 +374,145 @@ oddnotes  refs/notes/facts/review-1  review/1  no producer  at 8ca5738c, tree 36
 
 ## The inbox
 
-(The lead writes this section: `check.failed`, `check.unrun` and `facts.unpushed`.)
+Three kinds of item come from these facts ([inbox](../../concepts/inbox.md) §2; [commit facts](../../concepts/commit-facts.md)
+§5). Like `task.review`, each is read from one checkout per repository (the clone that decides for its facts), at
+its main checkout's `HEAD`, and nothing in a note or an export becomes a command: each step is a fixed template, into
+which only a recipe name matching `^[A-Za-z][A-Za-z0-9_-]*$` or a run id matching `^[0-9a-f]{4}$` is put.
+
+| kind | one item per | next (class) | tier | id, rev |
+|---|---|---|---|---|
+| `check.failed` | repository and export whose newest line on `HEAD^{tree}` (by `ended_at`, ties by host, then run) failed | this host's run: `pot runs RUN` in the checkout (read); another host's: manual (`on HOST: pot runs RUN`); none when the run id fails its pattern | needs you | `check:REPO:EXPORT`; the tree, host and run |
+| `check.unrun` | repository and export in `exports/1` that produces `check/1`, needs no param without a default, and has no line on `HEAD^{tree}` | `pot dispatch --recipe NAME --params {}` in the main checkout (local); none when NAME fails its pattern | housekeeping | `check-unrun:REPO:EXPORT`; the tree |
+| `facts.unpushed` | checkout, remote and local `refs/notes/facts/X` with commits `refs/notes/remotes/REMOTE/facts/X` lacks (or that is missing) | `git -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push), after `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local) when the remote moved too | housekeeping | `facts-push:REPO:REMOTE:REF`; the local ref's commit |
+
+`check.failed` ends when a newer line for that tree and export passes, `check.unrun` when a line for it comes, and
+both when `HEAD^{tree}` changes; `facts.unpushed` ends when the remote-tracking ref holds the local ref's commits.
+`failing`'s gate ran on two hosts, and `mac`'s fail is newer than `platform-vm`'s pass, so it is red; its log is on
+`mac`, so the step is a person's. Its lint failed here, so the step shows that run:
+
+```console
+$ grove inbox failing
+? 3
+checks
+  35a745  See failed run  failing: lint failed on testhost (run 0b2d, 2026-12-24)  read
+    next: cd ~/src/failing && pot runs 0b2d
+  30061d  See failed run  failing: gate failed on mac (run a03f, 2026-12-24)       manual
+    next: on mac: pot runs a03f
+    not here: a step is for a person to do
+
+housekeeping (grove inbox --tier housekeeping lists it)
+  failing  1 unpushed notes ref
+
+2 need you: 2 checks; 1 cannot run here · housekeeping: 1 in 1 repository
+? runs: pot not found on PATH
+? pins: tuteur not found on PATH
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+
+```
+
+`gated`'s gate is green (the pass came after the fail, and the merge kept the tree), so it has no check item. Its
+notes ref and `origin`'s each hold a run the other lacks, so pushing first merges `origin`'s lines in, each line once
+(`cat_sort_uniq`); `failing`'s was never pushed, so it is a push alone. A push waits for a fresh `y` in `grove do`:
+
+```console
+$ grove inbox --tier housekeeping gated
+? 3
+gated  1 unpushed notes ref
+  f846b6  Push notes  gated: push refs/notes/facts/check-1 to origin (merge first)  push
+    next: git -C ~/src/gated notes --ref refs/notes/facts/check-1 merge -s cat_sort_uniq refs/notes/remotes/origin/facts/check-1
+    next: git -C ~/src/gated push origin refs/notes/facts/check-1:refs/notes/facts/check-1
+
+1 housekeeping item in 1 repository
+? runs: pot not found on PATH
+? pins: tuteur not found on PATH
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+
+```
+
+```console
+$ grove inbox --tier housekeeping failing
+? 3
+failing  1 unpushed notes ref
+  afaf13  Push notes  failing: push refs/notes/facts/check-1 to origin  push
+    next: git -C ~/src/failing push origin refs/notes/facts/check-1:refs/notes/facts/check-1
+
+1 housekeeping item in 1 repository
+? runs: pot not found on PATH
+? pins: tuteur not found on PATH
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+
+```
+
+`unrun`'s tree has no line, so each export that produces `check/1` and can run without params is a chore. `bad name`
+fails the name pattern, so it has no step; `deploy` needs a param without a default, so it is no item; `review`
+produces `review/1` and `status` nothing:
+
+```console
+$ grove inbox --tier housekeeping unrun
+? 3
+unrun  2 checks not run
+  539f69  Run check  unrun: bad name not run on this tree  none
+  dfab0a  Run check  unrun: gate not run on this tree      local
+    next: cd ~/src/unrun && pot dispatch --recipe gate --params {}
+
+2 housekeeping items in 1 repository
+? runs: pot not found on PATH
+? pins: tuteur not found on PATH
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+
+```
+
+`oddnotes` has a fail on this host whose run id is not four hex digits: the item shows, with nothing to run. What
+grove could not read makes the facts source partial, so the inbox exits 3:
+
+```console
+$ grove inbox oddnotes
+? 3
+checks
+  [..]  See failed run  oddnotes: gate failed on testhost (run ZZZZ, 2026-12-24)  none
+
+1 needs you: 1 checks
+? runs: pot not found on PATH
+? pins: tuteur not found on PATH
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+
+```
+
+`oddnotes` is local only, so its items' ids hold its path, which differs from world to world (`[..]` here).
+
+`grove show` gives an item in full, with its facts and their sources. `failing`'s gate failed on `mac`, so its one
+step is for a person there:
+
+```console
+$ grove show 30061d
+See failed run · failing: gate failed on mac (run a03f, 2026-12-24)
+The newest gate run on HEAD's tree failed (run a03f on mac, exit 1). Its log is on mac: see it there with pot runs a03f; a newer passing run clears it.
+
+  on mac: pot runs a03f
+
+manual, not here: a step is for a person to do
+ends when a newer line for that tree and export passes, or HEAD^{tree} changes
+
+details
+  kind   check.failed
+  short  30061d
+  id     check:git.example.org/daniel/failing:gate
+  repo   git.example.org/daniel/failing
+  at     2026-12-24T11:21:52Z
+  rev    6a8b813e1b56
+
+facts
+  commit      4687a10bca158e22a9c180dd3238afcce96ca151  notes:refs/notes/facts/check-1, now
+  ended_at    2026-12-24T11:21:52Z                      notes:refs/notes/facts/check-1, now
+  exit        1                                         notes:refs/notes/facts/check-1, now
+  export      gate                                      notes:refs/notes/facts/check-1, now
+  held_by     local                                     notes:refs/notes/facts/check-1, now
+  here        false                                     host name, now
+  host        mac                                       notes:refs/notes/facts/check-1, now
+  kit         self                                      notes:refs/notes/facts/check-1, now
+  outcome     fail                                      notes:refs/notes/facts/check-1, now
+  run         a03f                                      notes:refs/notes/facts/check-1, now
+  started_at  2026-12-24T11:20:05Z                      notes:refs/notes/facts/check-1, now
+  tree        7d5179a30429c440c8e1e4640a377c4ea25a23db  notes:refs/notes/facts/check-1, now
+
+```

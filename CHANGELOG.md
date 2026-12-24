@@ -20,7 +20,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - **`grove status`** has a **facts** section: each document's path, contract, producer, and for `tasks/1` a summary
   (`3 active, 2 to review`).
 - **`grove facts [ADDRESS] [--contract NAME/MAJOR] [--json]`** prints the documents themselves, each with its
-  `source` (`facts:PATH`), `observed_at` and commit ([facts.md](docs/reference/cli/facts.md)).
+  `source` (`facts:PATH`), `observed_at` and commit ([facts.md](docs/reference/cli/facts.md)); `--contract` keeps
+  documents whose contract cannot be told, so an unreadable one is never hidden.
 - **`task.review`**: notebook-kit's `tasks/1` turns into inbox items ([tasks.md](docs/reference/cli/tasks.md)). One
   per active task whose `surface_on` (worked out by the kit: the earlier of `review_on` and `due`) is on or before
   today, the host's local date; grove never reads frontmatter. Id `task:REPO_ID:PATH`; it is new again when the
@@ -40,7 +41,9 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   unreadable, cannot tell whether it is newer than OTHER` for clones that could not be compared.
 - `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `sources.facts`; the `task.review` item's
   facts (`task`, `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `commit`, `path`, `tree_path`;
-  and `overdue_days`, from the local date).
+  and `overdue_days`, from the local date). An item's `at` can now be a date (`YYYY-MM-DD`, a `task.review`'s
+  `surface_on`) as well as a time.
+- The dashboard's short verb for `task.review` is `Task` ("Read task").
 
 ### Changed
 
@@ -48,6 +51,8 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   a partial clone, an object it does not have is an error (so a fact is `unknown`), never a fetch that reaches the
   network and writes packs into the repository. `grove sync`'s `git fetch` runs with it too and still fetches (it
   brings what the remote sends, by the clone's own filter); only a fetch of objects behind it is ruled out.
+- **grove's pathspecs ignore the environment's**: every git command grove runs drops `GIT_LITERAL_PATHSPECS`,
+  `GIT_GLOB_PATHSPECS`, `GIT_NOGLOB_PATHSPECS` and `GIT_ICASE_PATHSPECS`.
 
 ### Tests
 

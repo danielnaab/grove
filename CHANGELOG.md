@@ -12,10 +12,11 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   a contract (`{"contract": "NAME/MAJOR", "producer": …}`). grove finds them with `git ls-tree` and reads them with
   `git cat-file blob`, both reads, with no `grove.toml` line and no cache; production repositories are read too,
   worktrees and working trees are not. A document over 1 MiB is not read, nor are a repository's documents past 64
-  or past 8 MiB in all (sized before reading; each is `unknown`). One that is not JSON, has no `contract`, or fails
-  the shape of a contract grove knows is `unknown` with the reason, and the command exits 3; a contract grove does
-  not know is listed and gives no items. The reader is a `FactStore` keyed by (repository, commit, contract), so
-  step 2's git notes can be added without changing callers.
+  or past 8 MiB in all (sized before reading; each is `unknown`). One that is not JSON (every value is checked:
+  numbers out of range, lone surrogates, invalid UTF-8, 128 levels of nesting or more, whatever the contract), has no
+  `contract`, or fails the shape of a contract grove knows is `unknown` with the reason, and the command exits 3; a
+  contract grove does not know is listed and gives no items. The reader is a `FactStore` keyed by (repository,
+  commit, contract), so step 2's git notes can be added without changing callers.
 - **`grove status`** has a **facts** section: each document's path, contract, producer, and for `tasks/1` a summary
   (`3 active, 2 to review`).
 - **`grove facts [ADDRESS] [--contract NAME/MAJOR] [--json]`** prints the documents themselves, each with its
@@ -27,12 +28,16 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   HEAD:PATH --`, read; the `--` so a file named `HEAD:…` cannot make it ambiguous). Nothing in a document becomes a
   command: the step is a fixed template, and the task's path is used only when it is a file in the commit's tree;
   when it is not, the item has nothing to run. The items are in a group of their own, `tasks` (`2 need you: 2
-  tasks`), the most overdue first. Two clones of one repository give one item per task: the clone whose facts
-  documents changed last decides (an unreadable clone `HEAD` is partial), so a stale one cannot bring back a
-  re-dated task.
+  tasks`), the most overdue first. Two clones of one repository give one item per task, path order only breaking ties: a
+  clone behind another never decides, nor an unborn one over one with a commit, and of the rest (diverged, or not known
+  to be behind one another) the one whose facts documents changed last, so a stale one cannot bring back a re-dated task
+  (an unreadable clone `HEAD` is partial, and so is a shallow or treeless clone that did not decide and whose time
+  cannot be told).
 - **The inbox's `facts` source**: any unreadable facts document (in each repository's deciding checkout) makes the
   inbox partial, exit 3, as in `grove status` and `grove facts`: `? facts: NAME: PATH: reason`, `NAME: N documents
-  not read (reason)` for several with one reason, `NAME: HEAD unreadable` for a clone that could not be compared.
+  not read (reason)` for several with one kind of reason (a JSON error's line and column aside), `NAME: HEAD
+  unreadable` for a clone left out, `NAME: shallow, cannot tell whether it is newer than OTHER` and `NAME: history
+  unreadable, cannot tell whether it is newer than OTHER` for clones that could not be compared.
 - `grove/1` (added fields): `grove status --json`'s `facts`; the inbox's `sources.facts`; the `task.review` item's
   facts (`task`, `title`, `status`, `updated`, `review_on`, `due`, `surface_on`, `commit`, `path`, `tree_path`;
   and `overdue_days`, from the local date).

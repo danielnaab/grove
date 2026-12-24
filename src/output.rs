@@ -64,22 +64,46 @@ impl<W: std::io::Write> ShownJson<W> {
         let _ = self.flush();
     }
 
+    /// `text`, each run of characters that need nothing written in one piece.
     fn put(&mut self, text: &str) -> std::io::Result<()> {
-        for c in text.chars() {
+        let mut run = 0;
+        for (i, c) in text.char_indices() {
+            if c != '\n' && !crate::asks::hides_text(c) {
+                continue;
+            }
+            self.out.write_all(&text.as_bytes()[run..i])?;
+            run = i + c.len_utf8();
             if c == '\n' {
                 self.out.write_all(b"\n")?;
                 self.out.write_all(self.indent.as_bytes())?;
-            } else if crate::asks::hides_text(c) {
+            } else {
                 let mut units = [0u16; 2];
                 for unit in c.encode_utf16(&mut units) {
                     write!(self.out, "\\u{unit:04x}")?;
                 }
-            } else {
-                let mut bytes = [0u8; 4];
-                self.out.write_all(c.encode_utf8(&mut bytes).as_bytes())?;
             }
         }
-        Ok(())
+        self.out.write_all(&text.as_bytes()[run..])
+    }
+
+    /// Write `bytes`' text (U+FFFD for a byte that is not UTF-8, which serde never writes); the length of the
+    /// incomplete character at its end, which waits for its other bytes.
+    fn put_bytes(&mut self, mut bytes: &[u8]) -> std::io::Result<usize> {
+        loop {
+            match std::str::from_utf8(bytes) {
+                Ok(text) => return self.put(text).map(|()| 0),
+                Err(e) => {
+                    let (valid, rest) = bytes.split_at(e.valid_up_to());
+                    // Valid by `valid_up_to`.
+                    self.put(std::str::from_utf8(valid).unwrap_or_default())?;
+                    let Some(bad) = e.error_len() else {
+                        return Ok(rest.len());
+                    };
+                    self.put("\u{fffd}")?;
+                    bytes = &rest[bad..];
+                }
+            }
+        }
     }
 }
 
@@ -89,15 +113,19 @@ impl<W: std::io::Write> std::io::Write for ShownJson<W> {
         if STDOUT_CLOSED.load(Ordering::Relaxed) {
             return Ok(buf.len());
         }
-        self.pending.extend_from_slice(buf);
-        // serde writes UTF-8; a character split between two writes waits for its other bytes.
-        let valid = match std::str::from_utf8(&self.pending) {
-            Ok(text) => text.len(),
-            Err(e) if e.error_len().is_none() => e.valid_up_to(),
-            Err(_) => self.pending.len(),
+        // serde writes UTF-8; a character split between two writes waits for its other bytes (at most 3).
+        let result = if self.pending.is_empty() {
+            self.put_bytes(buf).map(|left| {
+                self.pending.extend_from_slice(&buf[buf.len() - left..]);
+            })
+        } else {
+            let mut joined = std::mem::take(&mut self.pending);
+            joined.extend_from_slice(buf);
+            self.put_bytes(&joined).map(|left| {
+                joined.drain(..joined.len() - left);
+                self.pending = joined;
+            })
         };
-        let head: Vec<u8> = self.pending.drain(..valid).collect();
-        let result = self.put(&String::from_utf8_lossy(&head));
         closed(result)?;
         Ok(buf.len())
     }
@@ -356,6 +384,35 @@ mod tests {
             serde_json::from_str::<serde_json::Value>(&written).unwrap(),
             value
         );
+    }
+
+    /// A run of characters that need no escape reaches the writer in one piece, not one write per character; and
+    /// the same text written a byte at a time comes out the same.
+    #[test]
+    fn shown_json_writes_runs() {
+        use std::io::Write;
+        struct Count(Vec<u8>, usize);
+        impl Write for Count {
+            fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+                self.1 += 1;
+                self.0.extend_from_slice(buf);
+                Ok(buf.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let text = "{\"a\": \"plain text, é and more\u{202e}tail\"}\n}";
+        let mut out = ShownJson::to(Count(Vec::new(), 0), "  ");
+        out.write_all(text.as_bytes()).unwrap();
+        let whole = String::from_utf8(out.out.0.clone()).unwrap();
+        assert_eq!(whole, "{\"a\": \"plain text, é and more\\u202etail\"}\n  }");
+        assert!(out.out.1 <= 8, "{} writes", out.out.1);
+        let mut bytewise = ShownJson::to(Vec::new(), "  ");
+        for b in text.as_bytes() {
+            bytewise.write_all(std::slice::from_ref(b)).unwrap();
+        }
+        assert_eq!(String::from_utf8(bytewise.out).unwrap(), whole);
     }
 
     #[test]

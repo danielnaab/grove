@@ -9,7 +9,6 @@ use std::fmt::Write;
 use std::io::Write as _;
 
 use serde::Serialize;
-use serde_json::Value;
 
 use super::Setup;
 use crate::address::Target;
@@ -76,7 +75,15 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
                         facts: RepoJson::of(ctx, facts, Body::Document),
                     },
                 ) {
-                    panic!("failed printing to stdout: {e}");
+                    // A document that does not parse again (`Parsed`) is an error too, never a `null`. Not reached
+                    // once the read checked every value (`facts::parse_into`), and half the JSON is already written,
+                    // so there is no valid `grove/1` error to give.
+                    let what = if e.is_io() {
+                        "printing to stdout"
+                    } else {
+                        "writing a document"
+                    };
+                    panic!("failed {what}: {e}");
                 }
                 out.finish();
                 first = false;
@@ -124,9 +131,9 @@ pub fn run(ctx: &Context, address: Option<&str>, contract: Option<&str>) -> Resu
 fn print_document(name: &str, doc: &Document) -> bool {
     let mut out = header(name, doc);
     out.push('\n');
-    let unknown = doc.value.is_err();
+    let mut unknown = doc.value.is_err();
     match (&doc.value, doc.document()) {
-        (Ok(()), Some(value)) => {
+        (Ok(()), Some(Ok(value))) => {
             // Written as it is serialized, indented two spaces and escaped (still valid JSON): no copy of its text
             // is held.
             crate::out!("{out}  ");
@@ -139,6 +146,11 @@ fn print_document(name: &str, doc: &Document) -> bool {
             out.push('\n');
         }
         (Ok(()), None) => out.push_str("  ? not kept\n"),
+        (Ok(()), Some(Err(e))) => {
+            // Not reached once the read checked every value (`facts::parse_into`); unknown, as in `--json`.
+            unknown = true;
+            let _ = writeln!(out, "  ? {}", facts::shown(&format!("not JSON: {e}")));
+        }
         (Err(reason), _) => {
             let _ = writeln!(out, "  ? {}", facts::shown(reason));
         }
@@ -316,6 +328,13 @@ struct Parsed<'a>(&'a Document);
 
 impl Serialize for Parsed<'_> {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> std::result::Result<S::Ok, S::Error> {
-        self.0.document().unwrap_or(Value::Null).serialize(serializer)
+        match self.0.document() {
+            Some(Ok(value)) => value.serialize(serializer),
+            Some(Err(e)) => Err(serde::ser::Error::custom(format!(
+                "{}: not JSON: {e}",
+                self.0.path
+            ))),
+            None => Err(serde::ser::Error::custom(format!("{}: not kept", self.0.path))),
+        }
     }
 }

@@ -436,3 +436,70 @@ fn facts_json_over_every_repository_is_one_document() {
     assert_eq!(out.json()["repos"], serde_json::json!([]));
     assert!(out.stdout.ends_with("\"repos\": []\n}\n"), "{}", out.stdout);
 }
+
+/// A document of a contract grove does not know is still checked as JSON, as a value parse checks it: a number out
+/// of range, a lone surrogate escape, a string that is not UTF-8, or nesting past `serde_json`'s limit (128 levels)
+/// is unknown, and the read is partial, in `grove facts` and `grove status` alike.
+#[test]
+fn invalid_json_of_any_contract_is_unknown() {
+    let deep = |levels: usize| {
+        let inner = levels - 1;
+        format!(
+            r#"{{"contract": "x/1", "d": {}0{}}}"#,
+            "[".repeat(inner),
+            "]".repeat(inner)
+        )
+        .into_bytes()
+    };
+    let bad: [(&str, Vec<u8>); 4] = [
+        ("range", br#"{"contract": "x/1", "d": 1e999}"#.to_vec()),
+        ("surrogate", br#"{"contract": "x/1", "d": "\ud800"}"#.to_vec()),
+        ("utf8", b"{\"contract\": \"x/1\", \"d\": \"\xff\"}".to_vec()),
+        ("deep", deep(128)),
+    ];
+    for (name, bytes) in &bad {
+        let world = World::facts();
+        let plain = world.src("plain");
+        std::fs::write(plain.join(format!("{name}.facts.json")), bytes).unwrap();
+        world.git(&plain, &["add", "-A"]);
+        world.git(&plain, &["commit", "-q", "-m", "an invalid document"]);
+
+        let out = run(world.grove(&["facts", "plain", "--json"]));
+        assert_eq!(out.code, 3, "{name}: {}{}", out.stdout, out.stderr);
+        let json = out.json();
+        let doc = &json["repos"][0]["documents"][0];
+        assert!(doc["contract"].is_null(), "{name}: {doc}");
+        assert!(doc.get("document").is_none(), "{name}: {doc}");
+        let reason = doc["unknown"].as_str().unwrap_or_else(|| panic!("{name}: {doc}"));
+        assert!(reason.starts_with("not JSON: "), "{name}: {reason}");
+
+        let human = run(world.grove(&["facts", "plain"]));
+        assert_eq!(human.code, 3, "{name}: {}", human.stdout);
+        assert!(
+            human.stdout.contains("  ? not JSON: "),
+            "{name}: {}",
+            human.stdout
+        );
+        assert!(!human.stdout.contains("not kept"), "{name}: {}", human.stdout);
+        assert_eq!(run(world.grove(&["status", "plain"])).code, 3, "{name}");
+        assert_eq!(run(world.grove(&["status", "plain", "--json"])).code, 3, "{name}");
+        // The inbox's facts source too, for a document of any contract (it reads them all, filtering by contract).
+        let inbox = run(world.grove(&["inbox", "--json"]));
+        let facts = &inbox.json()["sources"]["facts"];
+        assert!(facts.to_string().contains("plain: "), "{name}: {facts}");
+    }
+
+    // One level less reads, and is printed. (Nested under `repos` and `documents`, it is deeper than serde_json
+    // reads in grove's own output: the test looks at the text.)
+    let world = World::facts();
+    let plain = world.src("plain");
+    std::fs::write(plain.join("deep.facts.json"), deep(127)).unwrap();
+    world.git(&plain, &["add", "-A"]);
+    world.git(&plain, &["commit", "-q", "-m", "a deep document"]);
+    let out = run(world.grove(&["facts", "plain", "--json"]));
+    assert_eq!(out.code, 0, "{}{}", out.stdout, out.stderr);
+    assert!(out.stdout.contains(r#""contract": "x/1""#), "{}", out.stdout);
+    assert!(!out.stdout.contains(r#""unknown""#), "{}", out.stdout);
+    assert_eq!(run(world.grove(&["facts", "plain"])).code, 0);
+    assert_eq!(run(world.grove(&["status", "plain"])).code, 0);
+}

@@ -10,9 +10,10 @@
 //!
 //! The source is `failed` (exit 3) when a repository's facts could not be read, or a `*.facts.json` document
 //! is unknown (not JSON, no contract, not `tasks/1`'s shape, over 1 MiB, past the repository's 64 documents
-//! or 8 MiB): the same rule as `grove status` and `grove facts`; and when a clone of a repository another checkout
-//! shares has a `HEAD` that cannot be read. A document of a contract grove does not know gives no items and is no
-//! failure.
+//! or 8 MiB): the same rule as `grove status` and `grove facts`; when a clone of a repository another checkout
+//! shares has a `HEAD` that cannot be read; and when choosing between clones came down to a time one of them cannot
+//! tell (shallow, or a history that cannot be read without fetching). A document of a contract grove does not know
+//! gives no items and is no failure.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -101,80 +102,222 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
 }
 
 /// A repository's documents not read, for the source's reason: `NAME: PATH: REASON` for one, `NAME: N documents not
-/// read (REASON)` for several with one reason; in the order each reason first came.
+/// read (KIND)` for several of one kind; in the order each kind first came. The kind is the reason without
+/// `serde_json`'s trailing ` at line L column C`, so documents not JSON for one error at different places are one
+/// entry.
 fn unread_reasons(name: &str, unread: &[(String, String)]) -> Vec<String> {
-    let mut reasons: Vec<(&str, Vec<&str>)> = Vec::new();
+    let mut kinds: Vec<(&str, Vec<(&str, &str)>)> = Vec::new();
     for (reason, path) in unread {
-        match reasons.iter_mut().find(|(r, _)| r == reason) {
-            Some((_, paths)) => paths.push(path),
-            None => reasons.push((reason, vec![path])),
+        let kind = kind(reason);
+        match kinds.iter_mut().find(|(k, _)| *k == kind) {
+            Some((_, docs)) => docs.push((reason, path)),
+            None => kinds.push((kind, vec![(reason, path)])),
         }
     }
-    reasons
+    kinds
         .into_iter()
-        .map(|(reason, paths)| match paths.as_slice() {
-            [one] => format!("{name}: {one}: {reason}"),
-            _ => format!("{name}: {} documents not read ({reason})", paths.len()),
+        .map(|(kind, docs)| match docs.as_slice() {
+            [(reason, path)] => format!("{name}: {path}: {reason}"),
+            _ => format!("{name}: {} documents not read ({kind})", docs.len()),
         })
         .collect()
 }
 
-/// The checkouts whose tasks count, and the shared checkouts whose `HEAD` could not be read (`NAME: HEAD unreadable`).
-/// Per repository identity (two clones of one forge repository share one), the one whose facts documents changed
-/// last decides for all its tasks: the committer time of the last commit reachable from its `HEAD` that touched a
-/// `*.facts.json` path. So a stale clone (behind, or never fetched) cannot bring back a task the other re-dated, even
-/// with newer commits of other files. With the same time, the first in path order; a clone whose documents no commit
-/// touched (or whose `HEAD` is unborn, or whose last such commit is its shallow boundary) is older than any that has
-/// some. A clone whose `HEAD` cannot be read is left
-/// out, and named, so the source is partial rather than quietly decided by the other.
+/// `reason` without a trailing ` at line L column C` (`serde_json`'s position of an error), when it has one.
+fn kind(reason: &str) -> &str {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    reason
+        .rsplit_once(" at line ")
+        .filter(|(_, at)| {
+            at.split_once(" column ")
+                .is_some_and(|(line, column)| digits(line) && digits(column))
+        })
+        .map_or(reason, |(kind, _)| kind)
+}
+
+/// The checkouts whose tasks count, and the source's reasons for how they were chosen: a shared checkout whose `HEAD`
+/// could not be read (`NAME: HEAD unreadable`), and a choice whose facts-change time could not be read
+/// (`NAME: shallow, cannot tell whether it is newer than OTHER`, `NAME: history unreadable, …`).
+///
+/// Per repository identity (two clones of one forge repository share one), one clone decides for all its tasks
+/// ([`pick`]): of the clones no other is ahead of, the one whose facts documents changed last. So a stale clone
+/// (behind, or never fetched) cannot bring back a task the other re-dated, even with newer commits of other files.
+/// A clone whose `HEAD` cannot be read is left out, and named, so the source is partial rather than quietly decided
+/// by the other.
 fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, Vec<String>) {
     let identities: Vec<String> = repos.iter().map(|r| repo_identity(ctx, r)).collect();
     let shared = |id: &String| identities.iter().filter(|i| *i == id).count() > 1;
-    // Only where two checkouts share an identity: one or two git reads each, none for the rest.
-    let times = crate::parallel::map(&identities.iter().zip(repos).collect::<Vec<_>>(), |(id, r)| {
-        if shared(id) { facts_changed(r) } else { Ok(None) }
+    // Only where two checkouts share an identity: a few git reads each, none for the rest.
+    let heads = crate::parallel::map(&identities.iter().zip(repos).collect::<Vec<_>>(), |(id, r)| {
+        if shared(id) { head(r) } else { Ok(Head::default()) }
     });
-    let mut chosen: Vec<(String, &Repo, Option<std::time::SystemTime>)> = Vec::new();
-    let mut unreadable = Vec::new();
-    for ((repo, time), identity) in repos.iter().zip(times).zip(identities.iter().cloned()) {
-        let Ok(time) = time else {
-            unreadable.push(format!("{}: HEAD unreadable", repo.name));
-            continue;
+    // Per identity, in the order each first came, its readable clones in path order.
+    let mut groups: Vec<(String, Vec<(&Repo, Head)>)> = Vec::new();
+    let mut reasons = Vec::new();
+    for ((repo, head), identity) in repos.iter().zip(heads).zip(identities.iter().cloned()) {
+        let head = match head {
+            Ok(head) => head,
+            Err(why) => {
+                reasons.push(format!("{}: {why}", repo.name));
+                continue;
+            }
         };
-        match chosen.iter_mut().find(|(id, _, _)| *id == identity) {
-            Some(slot) if time > slot.2 => *slot = (identity, repo, time),
-            Some(_) => {}
-            None => chosen.push((identity, repo, time)),
+        match groups.iter_mut().find(|(id, _)| *id == identity) {
+            Some((_, clones)) => clones.push((repo, head)),
+            None => groups.push((identity, vec![(repo, head)])),
         }
     }
-    (chosen.into_iter().map(|(_, repo, _)| repo).collect(), unreadable)
+    let chosen = groups
+        .iter()
+        .map(|(_, clones)| pick(clones, &mut reasons))
+        .collect();
+    (chosen, reasons)
 }
 
-/// When `repo`'s facts documents last changed, as of its `HEAD`; `None` when no commit touched one or `HEAD` is
-/// unborn. `Err`: `HEAD` (or git) could not be read.
-fn facts_changed(repo: &Repo) -> Result<Option<std::time::SystemTime>, ()> {
-    match crate::git::rev_parse(&repo.path, "HEAD^{commit}") {
-        Ok(Some(_)) => {}
+/// The clone that decides among `clones` (one identity's, in path order; not empty), path order only breaking ties:
+///
+/// 1. A clone with a commit beats one whose `HEAD` is unborn.
+/// 2. A clone behind another (its `HEAD` an ancestor of the other's, or the same commit later in path order) does not
+///    decide. Ancestry is read in any of the clones that has both commits (`git merge-base --is-ancestor`, never a
+///    fetch), so it is known only where one has the other's `HEAD` (fetched, merged, or the same history). Looking
+///    up another clone's commit runs with `GIT_NO_LAZY_FETCH=1`; git before 2.44 ignores it, so in a partial clone
+///    that lookup could fetch, as any read could (`git.rs`).
+/// 3. Of the rest (diverged, or not known to be one behind the other), the one whose facts documents changed last:
+///    the committer time of the last commit reachable from its `HEAD` that touched a `*.facts.json` path, or of a
+///    clone it is ahead of when that is later (it holds that change). With the same time, the first in path order. A
+///    clone no such commit touched is older than any that has one. A time that cannot be read (the last such commit
+///    is the shallow boundary, which seems to add every file; or `git log` fails, as in a treeless clone that never
+///    fetches the trees it lacks) counts as none, or as the time it holds; when such a clone does not decide,
+///    `reasons` says which comparison could not be made (`NAME: shallow, cannot tell whether it is newer than
+///    WINNER`). One that decides needs no word: its own change is no older than what it holds.
+fn pick<'a>(clones: &[(&'a Repo, Head)], reasons: &mut Vec<String>) -> &'a Repo {
+    let born: Vec<usize> = (0..clones.len())
+        .filter(|&i| clones[i].1.commit.is_some())
+        .collect();
+    if clones.len() == 1 || born.is_empty() {
+        return clones[0].0;
+    }
+    let commit = |i: usize| clones[i].1.commit.as_deref().unwrap_or_default();
+    // Which clone has which `HEAD`, looked up once each (n² reads, in parallel).
+    let pairs: Vec<(usize, usize)> = (0..clones.len())
+        .flat_map(|k| born.iter().map(move |&i| (k, i)))
+        .collect();
+    let has = crate::parallel::map(&pairs, |&(k, i)| {
+        crate::git::has_commit(&clones[k].0.path, commit(i)).unwrap_or(false)
+    });
+    let has = |k: usize, i: usize| pairs.iter().position(|&p| p == (k, i)).is_some_and(|n| has[n]);
+    // Whether clone `i` is behind clone `j`: the same commit, later in path order, or an ancestor, as any clone that
+    // has both commits knows (`git merge-base --is-ancestor`, never a fetch).
+    let is_behind = |i: usize, j: usize| {
+        if commit(i) == commit(j) {
+            return j < i;
+        }
+        (0..clones.len()).any(|k| {
+            has(k, i)
+                && has(k, j)
+                && crate::git::is_ancestor(&clones[k].0.path, commit(i), commit(j)).unwrap_or(false)
+        })
+    };
+    let mut behind = vec![vec![false; clones.len()]; clones.len()];
+    for &i in &born {
+        for &j in &born {
+            // One of two clones can be behind the other, not both.
+            if i != j && !behind[j][i] {
+                behind[i][j] = is_behind(i, j);
+            }
+        }
+    }
+    let ahead: Vec<usize> = born
+        .iter()
+        .copied()
+        .filter(|&i| !born.iter().any(|&j| behind[i][j]))
+        .collect();
+    match ahead.as_slice() {
+        [] => return clones[born[0]].0,
+        [one] => return clones[*one].0,
+        _ => {}
+    }
+    let time = |i: usize| match clones[i].1.changed {
+        Changed::At(time) => time,
+        Changed::Unknown(_) => None,
+    };
+    // A clone holds the changes of every clone it is ahead of: for one whose own time is not known, a lower bound.
+    let held = |i: usize| {
+        born.iter()
+            .filter(|&&r| behind[r][i])
+            .map(|&r| time(r))
+            .fold(time(i), Option::max)
+    };
+    let mut winner = ahead[0];
+    for &i in &ahead[1..] {
+        if held(i) > held(winner) {
+            winner = i;
+        }
+    }
+    // A clone whose own time is not known and that did not decide may be newer than the one that did: say so. (One
+    // that decided would have, whatever its time: that is no older than what it holds.)
+    for &i in &ahead {
+        if let (Changed::Unknown(why), true) = (&clones[i].1.changed, i != winner) {
+            reasons.push(format!(
+                "{}: {why}, cannot tell whether it is newer than {}",
+                clones[i].0.name, clones[winner].0.name
+            ));
+        }
+    }
+    clones[winner].0
+}
+
+/// What decides between clones, of one checkout: its `HEAD` commit (`None`: unborn) and when its facts documents last
+/// changed.
+#[derive(Default)]
+struct Head {
+    commit: Option<String>,
+    changed: Changed,
+}
+
+/// When a checkout's facts documents last changed, as of its `HEAD`.
+enum Changed {
+    /// The committer time of the last commit that touched one; `None` when none did (or `HEAD` is unborn).
+    At(Option<std::time::SystemTime>),
+    /// Not known: why (`shallow`, `history unreadable`).
+    Unknown(&'static str),
+}
+
+impl Default for Changed {
+    fn default() -> Self {
+        Changed::At(None)
+    }
+}
+
+/// `repo`'s [`Head`]. `Err`: its `HEAD` could not be read (`HEAD unreadable`; an unborn `HEAD` is not an error).
+fn head(repo: &Repo) -> Result<Head, &'static str> {
+    const UNREADABLE: &str = "HEAD unreadable";
+    let commit = match crate::git::rev_parse(&repo.path, "HEAD^{commit}") {
+        Ok(Some(commit)) => commit,
         Ok(None) => {
             return match crate::git::head_unborn(&repo.path) {
-                Ok(true) => Ok(None),
-                _ => Err(()),
+                Ok(true) => Ok(Head::default()),
+                _ => Err(UNREADABLE),
             };
         }
-        Err(_) => return Err(()),
-    }
+        Err(_) => return Err(UNREADABLE),
+    };
     // `?*`: a file named only `.facts.json` is no document (`facts::is_facts_file`).
-    match crate::git::last_change(&repo.path, ":(glob)**/?*.facts.json") {
-        // A shallow clone's boundary commit seems to add every file: it says nothing of when the facts changed, so
-        // the clone counts as one whose facts no commit touched.
-        Ok(Ok(Some(commit))) => match crate::git::shallow_boundaries(&repo.path) {
-            Ok(boundaries) if boundaries.contains(&commit.sha) => Ok(None),
-            Ok(_) => Ok(Some(commit.time)),
-            Err(_) => Err(()),
+    let changed = match crate::git::last_change(&repo.path, ":(glob)**/?*.facts.json") {
+        // A shallow clone's boundary commit seems to add every file: it says nothing of when the facts changed.
+        Ok(Ok(Some(last))) => match crate::git::shallow_boundaries(&repo.path) {
+            Ok(boundaries) if boundaries.contains(&last.sha) => Changed::Unknown("shallow"),
+            Ok(_) => Changed::At(Some(last.time)),
+            Err(_) => Changed::Unknown("history unreadable"),
         },
-        Ok(Ok(None)) => Ok(None),
-        _ => Err(()),
-    }
+        Ok(Ok(None)) => Changed::At(None),
+        // `HEAD` reads, but its history does not: a treeless clone lacks the older trees, and reads never fetch.
+        Ok(Err(_)) | Err(_) => Changed::Unknown("history unreadable"),
+    };
+    Ok(Head {
+        commit: Some(commit),
+        changed,
+    })
 }
 
 /// `(review_on 2027-01-05)`, `(due 2027-01-02, overdue 3 d)`: the date `surface_on` is, `review_on` first.

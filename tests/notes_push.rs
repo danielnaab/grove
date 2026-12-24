@@ -254,8 +254,15 @@ fn a_remote_named_local_is_not_the_local_refs() {
         let id = item["id"].as_str().unwrap();
         assert!(!id.contains("refs/notes/remotes/"), "{id}");
     }
-    // gated's own ref is still offered, to origin and now to the remote named local (which lacks it).
+    // gated's own ref is still offered to origin; to the remote named local, never (its notes are not read, so it
+    // would never end).
     assert!(of(&items, "gated").is_some());
+    assert!(
+        !items
+            .iter()
+            .any(|i| i["id"].as_str().unwrap().contains(":local:")),
+        "{items:#?}"
+    );
 }
 
 /// At most 64 local notes refs are looked at; the rest are said once, as the facts source's reason.

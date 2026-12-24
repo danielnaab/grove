@@ -23,8 +23,9 @@ lines into one document per name, an identical line once, remembering who held e
 Each line is checked on its own. A line that is not `check/1`'s shape (`outcome` is `pass` exactly when `exit` is 0,
 both times are `YYYY-MM-DDTHH:MM:SSZ`, …) gives nothing and makes the command partial (exit 3), naming the ref and
 the line; the other lines still count. Fields grove does not know are ignored. A note blob over 1 MiB is not read
-(`note over 1 MiB`), nor are a repository's notes refs past the 64th, or notes past the 8 MiB the repository's facts
-share with its committed documents. A notes ref whose name is not `NAME-MAJOR` is listed as unknown and read no
+(`note over 1 MiB`), nor are a repository's notes refs past the 64th (`check-1`'s are read first; the rest are one
+unknown document, `refs/notes/facts/*`), or notes past the 8 MiB the repository's facts share with its committed
+documents. The first 10 invalid lines of a document are named, and the rest counted. A notes ref whose name is not `NAME-MAJOR` is listed as unknown and read no
 further; one of a contract grove does not know is listed, with nothing read into items.
 
 These transcripts run in the checks world (`tests/fixtures/world.sh DIR checks`). `gated` commits `exports/1` and
@@ -90,12 +91,12 @@ repository
 ...
 
 facts at 8ca5738c, tree 36eefabd
-  ?                                                                                                                   notes:refs/notes/facts/Odd: not NAME-MAJOR: not read, now
-  big/1                                                                                                               notes:refs/notes/facts/big-1 (local), now
-    ? refs/notes/facts/big-1: note over 1 MiB
   check/1     pot 0.15.0   gate fail (testhost, run ZZZZ, 2026-12-24); lint pass (platform-vm, run 1a2b, 2026-12-24)  notes:refs/notes/facts/check-1 (local), now
     ? refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+  big/1                                                                                                               notes:refs/notes/facts/big-1 (local), now
+    ? refs/notes/facts/big-1: note over 1 MiB
   review/1    no producer                                                                                             notes:refs/notes/facts/review-1 (local), now
+  ?                                                                                                                   notes:refs/notes/facts/Odd: not NAME-MAJOR: not read, now
 
 ```
 
@@ -115,35 +116,6 @@ $ grove status oddnotes --json
   "facts": {
     "commit": "8ca5738c808f5966b21cce91288dcc4171cb311a",
     "documents": [
-      {
-        "path": "refs/notes/facts/Odd",
-        "contract": null,
-        "producer": null,
-        "blob": "",
-        "commit": "8ca5738c808f5966b21cce91288dcc4171cb311a",
-        "tree": "36eefabd929dbba6d69b34f7d8f02c43499703ce",
-        "held_by": [],
-        "problems": [],
-        "unknown": "not NAME-MAJOR: not read",
-        "source": "notes:refs/notes/facts/Odd",
-        "observed_at": "[..]"
-      },
-      {
-        "path": "refs/notes/facts/big-1",
-        "contract": "big/1",
-        "producer": null,
-        "blob": "c6518c4d0dc1b7c3e2b8251e1fa715be0837638b",
-        "commit": "8ca5738c808f5966b21cce91288dcc4171cb311a",
-        "tree": "36eefabd929dbba6d69b34f7d8f02c43499703ce",
-        "held_by": [
-          "local"
-        ],
-        "problems": [
-          "refs/notes/facts/big-1: note over 1 MiB"
-        ],
-        "source": "notes:refs/notes/facts/big-1",
-        "observed_at": "[..]"
-      },
       {
         "path": "refs/notes/facts/check-1",
         "contract": "check/1",
@@ -165,6 +137,22 @@ $ grove status oddnotes --json
         "observed_at": "[..]"
       },
       {
+        "path": "refs/notes/facts/big-1",
+        "contract": "big/1",
+        "producer": null,
+        "blob": "c6518c4d0dc1b7c3e2b8251e1fa715be0837638b",
+        "commit": "8ca5738c808f5966b21cce91288dcc4171cb311a",
+        "tree": "36eefabd929dbba6d69b34f7d8f02c43499703ce",
+        "held_by": [
+          "local"
+        ],
+        "problems": [
+          "refs/notes/facts/big-1: note over 1 MiB"
+        ],
+        "source": "notes:refs/notes/facts/big-1",
+        "observed_at": "[..]"
+      },
+      {
         "path": "refs/notes/facts/review-1",
         "contract": "review/1",
         "producer": null,
@@ -176,6 +164,19 @@ $ grove status oddnotes --json
         ],
         "problems": [],
         "source": "notes:refs/notes/facts/review-1",
+        "observed_at": "[..]"
+      },
+      {
+        "path": "refs/notes/facts/Odd",
+        "contract": null,
+        "producer": null,
+        "blob": "",
+        "commit": "8ca5738c808f5966b21cce91288dcc4171cb311a",
+        "tree": "36eefabd929dbba6d69b34f7d8f02c43499703ce",
+        "held_by": [],
+        "problems": [],
+        "unknown": "not NAME-MAJOR: not read",
+        "source": "notes:refs/notes/facts/Odd",
         "observed_at": "[..]"
       }
     ],
@@ -237,8 +238,8 @@ failing  refs/notes/facts/check-1  check/1  pot 0.15.0  at 4687a10b, tree 7d5179
 ```
 
 In `--json`, `document` is the note: its `tree`, its `refs` (each with `held_by`, the notes ref's `commit` and the
-note's `blob`), and its `lines`, each the line as written (`line`) with `held_by`, or, for one grove could not read,
-where it was (`at`) and why (`unknown`):
+note's `blob`), and its `lines`, each the line, parsed (`line`, its keys in order), with `held_by`, or, for one
+grove could not read, where it was (`at`) and why (`unknown`):
 
 ```console
 $ grove facts gated --contract check/1 --json
@@ -346,14 +347,6 @@ partial, and so is the command:
 ```console
 $ grove facts oddnotes
 ? 3
-oddnotes  refs/notes/facts/Odd  ?  at 8ca5738c, tree 36eefabd
-  ? not NAME-MAJOR: not read
-
-oddnotes  refs/notes/facts/big-1  big/1  at 8ca5738c, tree 36eefabd
-  refs
-    local  refs/notes/facts/big-1  note c6518c4d
-    ? refs/notes/facts/big-1: note over 1 MiB
-
 oddnotes  refs/notes/facts/check-1  check/1  pot 0.15.0  at 8ca5738c, tree 36eefabd
   refs
     local  refs/notes/facts/check-1  note 6ca68dac
@@ -362,11 +355,19 @@ oddnotes  refs/notes/facts/check-1  check/1  pot 0.15.0  at 8ca5738c, tree 36eef
     ? refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0  local
     gate  fail  exit 1  testhost     run ZZZZ  2026-12-24T11:01:00Z  local
 
+oddnotes  refs/notes/facts/big-1  big/1  at 8ca5738c, tree 36eefabd
+  refs
+    local  refs/notes/facts/big-1  note c6518c4d
+    ? refs/notes/facts/big-1: note over 1 MiB
+
 oddnotes  refs/notes/facts/review-1  review/1  no producer  at 8ca5738c, tree 36eefabd
   refs
     local  refs/notes/facts/review-1  note 95680738
   lines
     {"contract":"review/1","verdict":"ok"}  local
+
+oddnotes  refs/notes/facts/Odd  ?  at 8ca5738c, tree 36eefabd
+  ? not NAME-MAJOR: not read
 
 4 documents in 1 repo, 1 unknown, 2 partial
 
@@ -410,7 +411,7 @@ housekeeping (grove inbox --tier housekeeping lists it)
 2 need you: 2 checks; 1 cannot run here · housekeeping: 1 in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
-? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0; oddnotes: refs/notes/facts/big-1: note over 1 MiB
 
 ```
 
@@ -429,7 +430,7 @@ gated  1 unpushed notes ref
 1 housekeeping item in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
-? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0; oddnotes: refs/notes/facts/big-1: note over 1 MiB
 
 ```
 
@@ -443,7 +444,7 @@ failing  1 unpushed notes ref
 1 housekeeping item in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
-? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0; oddnotes: refs/notes/facts/big-1: note over 1 MiB
 
 ```
 
@@ -462,7 +463,7 @@ unrun  2 checks not run
 2 housekeeping items in 1 repository
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
-? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0; oddnotes: refs/notes/facts/big-1: note over 1 MiB
 
 ```
 
@@ -478,7 +479,7 @@ checks
 1 needs you: 1 checks
 ? runs: pot not found on PATH
 ? pins: tuteur not found on PATH
-? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/big-1: note over 1 MiB; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0
+? facts: oddnotes: refs/notes/facts/Odd: not NAME-MAJOR: not read; oddnotes: refs/notes/facts/check-1 line 2: not check/1: outcome is pass but exit is not 0; oddnotes: refs/notes/facts/big-1: note over 1 MiB
 
 ```
 

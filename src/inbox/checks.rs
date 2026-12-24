@@ -139,9 +139,12 @@ fn repo_items(ctx: &Context, repo: &Repo, read: &RepoFacts, production: bool) ->
     let ran: HashSet<&str> = lines.iter().map(|l| l.export.as_str()).collect();
     // A `check/1` note grove could not read (over 1 MiB, past the caps, `git notes` failed) may hold the line: "not
     // read" is not "no line", so no export of this repository is called unrun (the source says why).
-    if notes
-        .iter()
-        .any(|d| d.notes.as_ref().is_some_and(|n| !n.unread.is_empty()))
+    // Refs past the 64-ref cap (`refs/notes/facts/*`) may be `check-1`'s too.
+    let past_cap = read.documents.iter().any(|d| d.path == facts::notes::PAST_CAP);
+    if past_cap
+        || notes
+            .iter()
+            .any(|d| d.notes.as_ref().is_some_and(|n| !n.unread.is_empty()))
     {
         return (drafts, reasons);
     }

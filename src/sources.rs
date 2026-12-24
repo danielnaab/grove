@@ -60,10 +60,11 @@ impl State {
     /// `ok`. (The repository facts readers are never absent.)
     pub fn merge(states: impl IntoIterator<Item = State>) -> State {
         let mut reasons: Vec<String> = Vec::new();
+        let mut seen = std::collections::HashSet::new();
         for state in states {
             if let State::Failed(why) | State::Absent(why) = state {
                 for part in why.split("; ") {
-                    if !reasons.iter().any(|r| r == part) {
+                    if seen.insert(part.to_string()) {
                         reasons.push(part.to_string());
                     }
                 }

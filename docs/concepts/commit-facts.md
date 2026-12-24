@@ -32,7 +32,8 @@ up-to-date branch merged), the result still holds. So grove looks up the note on
 
 ## 2. The notes store
 
-A second `FactStore` implementation, beside the tree store (repository facts §6). Callers are unchanged.
+A second store beside the tree store (repository facts §6), behind the same `FactStore` trait: `RepoStore` reads the
+tree's documents, then the notes documents, under one byte budget, and callers ask it as they asked the tree store.
 
 - **Refs:** every `refs/notes/facts/<name>-<major>` and `refs/notes/remotes/<remote>/facts/<name>-<major>`, listed with
   `git for-each-ref`. The ref's suffix names the contract: `check-1` is `check/1`. A name that does not parse as
@@ -41,7 +42,9 @@ A second `FactStore` implementation, beside the tree store (repository facts §6
   `git cat-file blob`), with `GIT_NO_LAZY_FETCH=1` as every read. The lines of the local ref and of every remote ref
   are joined; identical lines count once. A missing note is no lines, not an error.
 - **Caps,** as step 1's: a note blob over 1 MiB is not read (`unknown`, "note over 1 MiB"); at most 64 notes refs per
-  repository; the step-1 per-repository byte budget counts note bytes too.
+  repository (`check-1`'s first, then other `NAME-MAJOR` names, so the cap drops what grove can least use; the rest
+  are one unknown document, `refs/notes/facts/*`); the step-1 per-repository byte budget counts note bytes too. (As
+  built, review 2026-12-24: the first 10 invalid lines of a document are named and the rest counted.)
 - **Validation:** each line on its own. An invalid line is reported (the source is partial, exit 3, naming the ref and
   line number) and gives nothing; the other lines still count. A line of an unknown contract is listed, no items.
 - **Reads never write.** grove never runs `git notes merge`, `add` or `append` on the read path.
@@ -68,7 +71,7 @@ no notes refs is not an error.
 |---|---|---|---|---|
 | `check.failed` | `check/1` on the main checkout's `HEAD^{tree}` | repository and export whose newest line (by `ended_at`, ties by host then run) says `fail` | on this host: `pot runs RUN` in the checkout (read); another host's run: manual, "run RUN on HOST" (shown as `on HOST: pot runs RUN`) | a newer line for that tree and export passes, or `HEAD^{tree}` changes |
 | `check.unrun` | `exports/1` at `HEAD`, and `check/1` on `HEAD^{tree}` | repository and export that `produces` `check/1`, whose params are all optional (none required without a default), with no line for that tree and export | `pot dispatch --recipe NAME --params {}` in the main checkout (local) | a line for that tree and export, or `HEAD^{tree}` changes, or the export is gone |
-| `facts.unpushed` | the notes refs | checkout, remote and notes ref whose local `refs/notes/facts/X` has commits that `refs/notes/remotes/REMOTE/facts/X` lacks (the remote ref missing counts) | if the remote ref has commits the local lacks: `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local), then `git -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push) | the remote ref holds the local ref's commits |
+| `facts.unpushed` | the notes refs | checkout (the repository's deciding one; §7), remote and notes ref whose local `refs/notes/facts/X` has commits that `refs/notes/remotes/REMOTE/facts/X` lacks (the remote ref missing counts) | if the remote ref has commits the local lacks: `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local), then `git -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push) | the remote ref holds the local ref's commits |
 
 - **A fact never becomes a command** (repository facts §4). `check.unrun`'s step is grove's fixed template; NAME is
   an export's `name` from `exports/1`, used only when it matches `^[A-Za-z][A-Za-z0-9_-]*$`, and pot checks it again
@@ -85,7 +88,7 @@ no notes refs is not an error.
 
 ## 6. Code
 
-- `src/sources/facts.rs`: the notes store beside the tree store.
+- `src/sources/facts.rs`: `RepoStore`, the tree store and the notes store (`src/sources/facts/notes.rs`) behind `FactStore`; `check/1`'s and `exports/1`'s readers beside `tasks/1`'s.
 - `src/inbox/`: a producer for `check/1` with `exports/1` (`check.failed`, `check.unrun`), and one for
   `facts.unpushed`.
 - `grove sync`: the notes refspec.

@@ -181,10 +181,7 @@ fn render_note(name: &str, doc: &Document, note: &facts::notes::Note) -> String 
     out.push_str("\n  refs\n");
     let mut refs = output::Table::default();
     for held in &note.refs {
-        let blob = held
-            .blob
-            .as_deref()
-            .map_or_else(String::new, |b| format!("note {}", short(b)));
+        let blob = format!("note {}", short(&held.blob));
         refs.row([
             facts::shown(&held.notes_ref.holder),
             facts::shown(&held.notes_ref.name),

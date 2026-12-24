@@ -27,6 +27,7 @@ use crate::fact::Fact;
 use crate::git;
 use crate::sources::State;
 use crate::sources::facts::notes::{self, REMOTES};
+use crate::sources::facts::shown;
 use crate::step::{Class, Step};
 
 pub const KIND: &str = "facts.unpushed";
@@ -99,6 +100,10 @@ fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<(Vec<Draft>, 
             if remote.name.starts_with('-') {
                 continue;
             }
+            // A remote named `local` is not read (its notes would be taken for the local ones): nothing to compare.
+            if remote.name == "local" {
+                continue;
+            }
             let remote_ref = format!("{REMOTES}{}/facts/{}", remote.name, local.suffix);
             let remote_commit = by_name.get(remote_ref.as_str()).copied();
             let merge = match remote_commit {
@@ -143,8 +148,8 @@ fn draft(ctx: &Context, repo: &Repo, u: &Unpushed, at: Option<String>, blocked: 
     let mut fact = |name: &str, value: Value| {
         facts.insert(name.to_string(), Draft::fact(value, "git", now));
     };
-    fact("notes_ref", json!(u.notes_ref));
-    fact("remote", json!(u.remote));
+    fact("notes_ref", json!(shown(u.notes_ref)));
+    fact("remote", json!(shown(u.remote)));
     fact("commit", json!(u.commit));
     fact("remote_ref", json!(u.remote_ref));
     fact("remote_commit", json!(u.remote_commit));
@@ -181,7 +186,12 @@ fn draft(ctx: &Context, repo: &Repo, u: &Unpushed, at: Option<String>, blocked: 
         kind: KIND,
         group: "repos",
         id: format!("{}:{}:{}", repo_identity(ctx, repo), u.remote, u.notes_ref),
-        title: format!("{}: push {} to {}{first}", repo.name, u.notes_ref, u.remote),
+        title: format!(
+            "{}: push {} to {}{first}",
+            repo.name,
+            shown(u.notes_ref),
+            shown(u.remote)
+        ),
         repo: Some(repo_identity(ctx, repo)),
         at,
         // The local ref's commit (§5): a new line here is a new item.

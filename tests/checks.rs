@@ -420,3 +420,32 @@ fn refs_past_the_cap_are_one_document() {
         "{last:#}"
     );
 }
+
+/// Many refs whose names sort before `check-1` do not push it past the cap: `check-1` is read first, so its
+/// failures stay and nothing is called unrun (review round 3).
+#[test]
+fn check_1_is_read_before_other_refs() {
+    let world = World::checks();
+    let failing = world.src("failing");
+    let commit = world.git(&failing, &["rev-parse", "refs/notes/facts/check-1"]);
+    for i in 0..70 {
+        world.git(
+            &failing,
+            &[
+                "update-ref",
+                &format!("refs/notes/facts/aa{i:02}-1"),
+                commit.trim(),
+            ],
+        );
+    }
+    let json = inbox(&world);
+    let failed = of(&json, "check.failed");
+    item(&failed, "failing", "gate");
+    item(&failed, "failing", "lint");
+    let unrun = of(&json, "check.unrun");
+    assert!(
+        !ids(&unrun).iter().any(|id| id.contains("/failing:")),
+        "{:?}",
+        ids(&unrun)
+    );
+}

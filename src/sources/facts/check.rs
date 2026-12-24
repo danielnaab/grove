@@ -16,7 +16,6 @@ pub const CONTRACT: &str = "check/1";
 pub struct Line {
     pub export: String,
     pub kit: String,
-    pub params_digest: String,
     pub host: String,
     pub run: String,
     /// `pass` or `fail`.
@@ -66,7 +65,8 @@ pub fn parse(value: &Value) -> Result<Line, String> {
     };
     let export = text("export")?;
     let kit = text("kit")?;
-    let params_digest = text("params_digest")?;
+    // Checked (a run's params), not kept: grove fills no params in step 2.
+    text("params_digest")?;
     let host = text("host")?;
     let run = text("run")?;
     let outcome = text("outcome")?;
@@ -87,7 +87,6 @@ pub fn parse(value: &Value) -> Result<Line, String> {
     Ok(Line {
         export,
         kit,
-        params_digest,
         host,
         run,
         outcome,

@@ -373,12 +373,12 @@ if [ "$estate" = checks ]; then
   line gate platform-vm 7c1e pass 0 2026-12-24T10:02:11Z 2026-12-24T10:03:40Z >"$lines/gated-elsewhere"
   other="$root/other-gated"
   g clone -q "$remotes/gated.git" "$other"
-  note "$other" refs/notes/facts/check-1 "$lines/gated-elsewhere"
+  note "$other" refs/notes/facts/check-1 "$lines/gated-elsewhere" HEAD^2 # the merged branch's tip: the gated commit
   g -C "$other" push -q origin refs/notes/facts/check-1
   rm -rf "$other"
   fetch_notes "$gd"
   line gate testhost 0a1b fail 1 2026-12-24T08:58:00Z 2026-12-24T09:00:00Z >"$lines/gated-here"
-  note "$gd" refs/notes/facts/check-1 "$lines/gated-here"
+  note "$gd" refs/notes/facts/check-1 "$lines/gated-here" HEAD^2
 
   # failing: two hosts' lines for gate (mac's fail is newest), lint failed here; never pushed.
   remote failing

@@ -23,6 +23,10 @@ pub const LOCAL: &str = "refs/notes/facts/";
 pub const REMOTES: &str = "refs/notes/remotes/";
 /// At most this many notes refs of a repository are read; the rest are problems (§2).
 pub const MAX_REFS: usize = 64;
+/// The path of the one document for the refs past [`MAX_REFS`].
+pub const PAST_CAP: &str = "refs/notes/facts/*";
+/// At most this many invalid lines of a document are named; the rest are counted.
+pub const MAX_INVALID: usize = 10;
 /// The reason for a note past the repository's byte budget.
 pub const TOO_LARGE: &str = "not read: the repository's facts pass 8 MiB";
 /// The reason for a note blob over [`SIZE_CAP`].
@@ -41,11 +45,11 @@ pub struct Ref {
     pub commit: String,
 }
 
-/// One ref's part in a document: the ref, and its note blob on the tree (`None`: it was not read, or holds none).
+/// One ref's part in a document: the ref, and its note blob on the tree.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Held {
     pub notes_ref: Ref,
-    pub blob: Option<String>,
+    pub blob: String,
 }
 
 /// One line of a note, as joined across refs.
@@ -93,12 +97,21 @@ impl Note {
     }
 
     /// Every problem: refs not read, then invalid lines (`REF line N: why`).
+    /// Past [`MAX_INVALID`] invalid lines, the rest are counted in one: `N more invalid lines`.
     pub fn problems(&self) -> Vec<String> {
-        let lines = self
-            .lines
-            .iter()
-            .filter_map(|l| l.value.as_ref().err().map(|why| format!("{}: {why}", l.at)));
-        self.unread.iter().cloned().chain(lines).collect()
+        let mut invalid = self.lines.iter().filter(|l| l.value.is_err());
+        let mut problems = self.unread.clone();
+        problems.extend(
+            invalid
+                .by_ref()
+                .take(MAX_INVALID)
+                .filter_map(|l| l.value.as_ref().err().map(|why| format!("{}: {why}", l.at))),
+        );
+        let more = invalid.count();
+        if more > 0 {
+            problems.push(format!("{more} more invalid lines"));
+        }
+        problems
     }
 
     /// The note as `grove facts` prints it: the tree, the refs, and each line parsed, with who held it.
@@ -183,10 +196,16 @@ pub(super) fn documents(
         .map_err(|e| e.message)?
         .ok_or_else(|| format!("git rev-parse {commit}^{{tree}} failed in {}", repo.display()))?;
     let mut all = refs(repo)?;
-    // By name, local first (`local` sorts before no remote here: it is put first), then remotes in ref order.
+    // `check-1` first, then by name; local first, then remotes in ref order.
     all.sort_by(|a, b| {
+        // The contract grove reads first, then names that are NAME-MAJOR, then the rest: so the 64-ref cap drops
+        // what grove can least use first.
+        let rank = |r: &Ref| {
+            let known = contract_of(&r.suffix);
+            (known.as_deref() != Some(check::CONTRACT), known.is_none())
+        };
         let remote = |r: &Ref| !r.name.starts_with(LOCAL);
-        (&a.suffix, remote(a), &a.name).cmp(&(&b.suffix, remote(b), &b.name))
+        (rank(a), &a.suffix, remote(a), &a.name).cmp(&(rank(b), &b.suffix, remote(b), &b.name))
     });
     let mut documents: Vec<Document> = Vec::new();
     // Each name's document, by suffix: one lookup per ref.
@@ -274,7 +293,7 @@ fn read_ref(
     };
     note.refs.push(Held {
         notes_ref: r.clone(),
-        blob: Some(blob.clone()),
+        blob: blob.clone(),
     });
     let unread = |note: &mut Note, why: &str| note.unread.push(format!("{}: {why}", r.name));
     // A blob another ref of this name holds too (a fetched ref equal to the local one) was read: its lines gain
@@ -390,6 +409,25 @@ mod tests {
             note.lines[50_000].at,
             "refs/notes/remotes/origin/facts/x-1 line 4"
         );
+    }
+
+    #[test]
+    fn names_ten_invalid_lines_and_counts_the_rest() {
+        let mut note = Note::default();
+        let local = parse_ref("refs/notes/facts/check-1", "c").unwrap();
+        let lines = (0..25).fold(String::new(), |mut out, i| {
+            use std::fmt::Write;
+            let _ = writeln!(out, "not json {i}");
+            out
+        });
+        join_lines(&mut note, &local, lines.as_bytes(), true);
+        let problems = note.problems();
+        assert_eq!(problems.len(), MAX_INVALID + 1, "{problems:?}");
+        assert!(
+            problems[0].starts_with("refs/notes/facts/check-1 line 1: not JSON"),
+            "{problems:?}"
+        );
+        assert_eq!(problems[MAX_INVALID], "15 more invalid lines");
     }
 
     #[test]

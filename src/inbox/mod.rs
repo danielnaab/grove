@@ -623,6 +623,18 @@ fn housekeeping_parts(items: &[&Item], counts: &BTreeMap<&'static str, usize>) -
                 format!("{} pins behind", n("pin.behind"))
             },
         ),
+        (
+            n("check.unrun"),
+            if n("check.unrun") == 1 {
+                "1 check not run".to_string()
+            } else {
+                format!("{} checks not run", n("check.unrun"))
+            },
+        ),
+        (
+            n("facts.unpushed"),
+            output::plural(n("facts.unpushed"), "unpushed notes ref"),
+        ),
     ])
 }
 

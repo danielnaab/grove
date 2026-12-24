@@ -199,10 +199,14 @@ pub(super) fn documents(
     keep: Keep,
     budget: &mut Budget,
 ) -> Result<Vec<Document>, String> {
+    let mut all = refs(repo)?;
+    // Most repositories have no facts notes: one `for-each-ref`, and nothing more.
+    if all.is_empty() {
+        return Ok(Vec::new());
+    }
     let tree = crate::git::rev_parse(repo, &format!("{commit}^{{tree}}"))
         .map_err(|e| e.message)?
         .ok_or_else(|| format!("git rev-parse {commit}^{{tree}} failed in {}", repo.display()))?;
-    let mut all = refs(repo)?;
     // In `rank`'s order (`check-1` first, so the cap drops what grove can least use), then by name; local first,
     // then remotes in ref order.
     all.sort_by(|a, b| {

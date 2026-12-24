@@ -3,8 +3,8 @@
 //! remote-tracking `refs/notes/remotes/REMOTE/facts/X` (what `grove sync` last fetched, or the last push) does not
 //! hold, a missing remote ref included.
 //!
-//! REMOTE is the one the main checkout's branch's upstream names (`origin` for `origin/main`); a checkout with no
-//! upstream has nothing offered (the lead's answer, 2026-12-24). Every local ref under `refs/notes/facts/` counts,
+//! REMOTE is the one the default branch's (`main`'s) upstream names (`origin` for `origin/main`), whatever branch the
+//! checkout has checked out; without an upstream on `main` nothing is offered (the lead's answers, 2026-12-24). Every local ref under `refs/notes/facts/` counts,
 //! whatever its name: one that is not `NAME-MAJOR` is not read into facts (§2), but it is the person's notes all the
 //! same. The step is a push that carries the notes refspec (`git -c remote.R.fetch=+refs/notes/facts/*:
 //! refs/notes/remotes/R/facts/* -C PATH push R REF:REF`), so git moves the remote-tracking ref on the push and the
@@ -13,9 +13,10 @@
 //! runs these steps, on a person's `y`. A production repository's item is shown, never run.
 //!
 //! The id, `facts-push:REPO_ID:CHECKOUT:REMOTE:REF`, holds the checkout, so two clones of one repository each offer
-//! their own notes. Reads: `git status` and `git for-each-ref` once per checkout, then one `git merge-base
-//! --is-ancestor` per local ref whose remote ref differs (two when the local is not held), and `git log -1` for each
-//! item's time. A checkout whose status or refs cannot be read makes the facts source `failed` (exit 3).
+//! their own notes. Reads: `git for-each-ref` once per checkout, and when it has local facts notes another for `main`'s
+//! upstream, then one `git merge-base --is-ancestor` per local ref whose remote ref differs (two when the local is not
+//! held), and `git log -1` for each item's time. A checkout whose refs cannot be read makes the facts source `failed`
+//! (exit 3).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -87,10 +88,14 @@ fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<(Vec<Draft>, 
         .is_production(i)
         .then(|| format!("{} is production on {}: observed only", repo.name, ctx.host));
     let mut drafts = Vec::new();
+    let mut locals: Vec<&notes::Ref> = refs.iter().filter(|r| r.name.starts_with(notes::LOCAL)).collect();
+    // No local facts notes (most repositories): nothing more is read.
+    if locals.is_empty() {
+        return Ok((drafts, None));
+    }
     let Some(remote) = upstream_remote(repo)? else {
         return Ok((drafts, None));
     };
-    let mut locals: Vec<&notes::Ref> = refs.iter().filter(|r| r.name.starts_with(notes::LOCAL)).collect();
     // In the reader's order (`check-1` first), so the cap keeps the ref grove reads.
     locals.sort_by_key(|r| (notes::rank(&r.suffix), r.suffix.as_str()));
     // At most as many local refs as the reader reads; the rest are said once.
@@ -131,22 +136,18 @@ fn repo_items(ctx: &Context, setup: &Setup, repo: &Repo) -> Result<(Vec<Draft>, 
     Ok((drafts, past))
 }
 
-/// The remote the main checkout's branch's upstream names (`origin` for `origin/main`: the longest remote name that is
-/// a prefix of it); `None` when it has no upstream, or the remote is one no step names (a name git would read as an
-/// option, or `local`, whose notes the reader does not read). `Err`: `git status` failed.
+/// The default branch, whose upstream's remote the notes go to: `main` (the lead's answer, 2026-12-24), whatever the
+/// main checkout has checked out.
+const DEFAULT_BRANCH: &str = "main";
+
+/// The remote `main`'s upstream names (`git for-each-ref --format=%(upstream:remotename) refs/heads/main`), when it is
+/// one of the repository's remotes; `None` when `main` has no upstream, or the remote is one no step names (a name git
+/// would read as an option, or `local`, whose notes the reader does not read).
 fn upstream_remote(repo: &Repo) -> Result<Option<&git::Remote>, String> {
-    let status = match git::status(&repo.path) {
-        Ok(Ok(status)) => status,
-        Ok(Err(why)) | Err(crate::error::Error { message: why, .. }) => return Err(why),
-    };
-    let Some(upstream) = status.upstream else {
+    let Some(name) = git::upstream_remote(&repo.path, DEFAULT_BRANCH).map_err(|e| e.message)? else {
         return Ok(None);
     };
-    let remote = repo
-        .remotes
-        .iter()
-        .filter(|r| upstream.name.starts_with(&format!("{}/", r.name)))
-        .max_by_key(|r| r.name.len());
+    let remote = repo.remotes.iter().find(|r| r.name == name);
     Ok(remote.filter(|r| !r.name.starts_with('-') && r.name != "local"))
 }
 
@@ -164,7 +165,7 @@ fn draft(ctx: &Context, repo: &Repo, u: &Unpushed, at: Option<String>, blocked: 
     fact("notes_ref", json!(shown(u.notes_ref)));
     fact("remote", json!(shown(u.remote)));
     fact("commit", json!(u.commit));
-    fact("remote_ref", json!(u.remote_ref));
+    fact("remote_ref", json!(shown(&u.remote_ref)));
     fact("remote_commit", json!(u.remote_commit));
     fact("merge", json!(u.merge));
 
@@ -207,8 +208,8 @@ fn draft(ctx: &Context, repo: &Repo, u: &Unpushed, at: Option<String>, blocked: 
             "{}:{}:{}:{}",
             repo_identity(ctx, repo),
             repo.path.display(),
-            u.remote,
-            u.notes_ref
+            shown(u.remote),
+            shown(u.notes_ref)
         ),
         title: format!(
             "{}: push {} to {}{first}",

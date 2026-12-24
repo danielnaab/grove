@@ -12,7 +12,8 @@
 //! --verify SHA^{commit}` (whether a clone has another's `HEAD`) and `merge-base --is-ancestor`. For facts notes
 //! (commit facts §2): `for-each-ref refs/notes/facts/ refs/notes/remotes/`, `rev-parse --verify COMMIT^{tree}`,
 //! `notes --ref REF list TREE` (never `add`, `append` or `merge`), and `merge-base --is-ancestor` between a local and
-//! a remote-tracking notes ref, and `log -1 --format='%H %ct'` of the local one for its time (`facts.unpushed`).
+//! a remote-tracking notes ref, `log -1 --format='%H %ct'` of the local one for its time, and `for-each-ref
+//! --format=%(upstream:remotename) refs/heads/main` (`facts.unpushed`).
 //!
 //! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch (git 2.44
 //! or later; an older git ignores the variable).
@@ -813,6 +814,20 @@ pub fn note_blob(
         return Ok(Ok(None));
     }
     Ok(Err(message))
+}
+
+/// The remote `branch`'s upstream names (`git for-each-ref --format=%(upstream:remotename) refs/heads/BRANCH`), from
+/// the config, not a status; `None` when the branch is missing or has no upstream.
+pub fn upstream_remote(dir: &Path, branch: &str) -> Result<Option<String>> {
+    let out = read(
+        dir,
+        &[
+            "for-each-ref",
+            "--format=%(upstream:remotename)",
+            &format!("refs/heads/{branch}"),
+        ],
+    )?;
+    Ok(out.map(|o| o.trim().to_string()).filter(|name| !name.is_empty()))
 }
 
 #[cfg(test)]

@@ -384,13 +384,13 @@ which only a recipe name matching `^[A-Za-z][A-Za-z0-9_-]*$` or a run id matchin
 |---|---|---|---|---|
 | `check.failed` | repository and export whose newest line on `HEAD^{tree}` (by `ended_at`, ties by host, then run) failed | this host's run: `pot runs RUN` in the checkout (read); another host's: manual (`on HOST: pot runs RUN`); none when the run id fails its pattern | needs you | `check:REPO:EXPORT`; the tree, host and run |
 | `check.unrun` | repository and export in `exports/1` that produces `check/1`, needs no param without a default, and has no line on `HEAD^{tree}` | `pot dispatch --recipe NAME --params {}` in the main checkout (local); none when NAME fails its pattern | housekeeping | `check-unrun:REPO:EXPORT`; the tree |
-| `facts.unpushed` | checkout, the remote its upstream names, and local `refs/notes/facts/X` with commits `refs/notes/remotes/REMOTE/facts/X` lacks (or that is missing) | `git -c remote.REMOTE.fetch=+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/* -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push), after `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local) when the remote moved too | housekeeping | `facts-push:REPO:CHECKOUT:REMOTE:REF`; the local ref's commit |
+| `facts.unpushed` | checkout, the remote `main`'s upstream names, and local `refs/notes/facts/X` with commits `refs/notes/remotes/REMOTE/facts/X` lacks (or that is missing) | `git -c remote.REMOTE.fetch=+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/* -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push), after `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local) when the remote moved too | housekeeping | `facts-push:REPO:CHECKOUT:REMOTE:REF`; the local ref's commit |
 
 `check.failed` ends when a newer line for that tree and export passes, `check.unrun` when a line for it comes, and
 both when `HEAD^{tree}` changes; `facts.unpushed` ends when the remote-tracking ref holds the local ref's commits:
 its push carries the notes refspec (`-c remote.REMOTE.fetch=…`, never in the config), so git moves
 `refs/notes/remotes/REMOTE/facts/X` on the push, as [`grove sync`](sync.md) does on a fetch. Each clone offers its own
-notes, toward the remote its upstream names only. A `check/1` note grove could not read (over 1 MiB, past a cap) may hold the
+notes, toward the remote `main`'s upstream names only. A `check/1` note grove could not read (over 1 MiB, past a cap) may hold the
 line it looks for, so while one is unread the repository has no `check.unrun`; a `check.failed` is decided from the
 lines that were read.
 

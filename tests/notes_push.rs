@@ -423,3 +423,15 @@ fn each_clone_offers_its_own() {
             .any(|id| id.contains(&format!("{}:", other.display())))
     );
 }
+
+/// The remote is `main`'s upstream's, whatever the checkout has checked out: a branch without an upstream changes
+/// nothing (the lead's answer, 2026-12-24).
+#[test]
+fn the_default_branch_names_the_remote() {
+    let world = World::checks();
+    let failing = world.src("failing");
+    world.git(&failing, &["checkout", "-q", "-b", "topic"]);
+    assert!(of(&unpushed(&world), "failing").is_some());
+    world.git(&failing, &["branch", "--unset-upstream", "main"]);
+    assert!(of(&unpushed(&world), "failing").is_none());
+}

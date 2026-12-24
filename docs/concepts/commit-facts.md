@@ -73,7 +73,7 @@ no notes refs is not an error.
 |---|---|---|---|---|
 | `check.failed` | `check/1` on the main checkout's `HEAD^{tree}` | repository and export whose newest line (by `ended_at`, ties by host then run) says `fail` | on this host: `pot runs RUN` in the checkout (read); another host's run: manual, "run RUN on HOST" (shown as `on HOST: pot runs RUN`) | a newer line for that tree and export passes, or `HEAD^{tree}` changes |
 | `check.unrun` | `exports/1` at `HEAD`, and `check/1` on `HEAD^{tree}` | repository and export that `produces` `check/1`, whose params are all optional (none required without a default), with no line for that tree and export | `pot dispatch --recipe NAME --params {}` in the main checkout (local) | a line for that tree and export, or `HEAD^{tree}` changes, or the export is gone |
-| `facts.unpushed` | the notes refs | checkout (each clone's main checkout), its upstream's remote (REMOTE: the one its branch's upstream names) and notes ref whose local `refs/notes/facts/X` has commits that `refs/notes/remotes/REMOTE/facts/X` lacks (the remote ref missing counts) | if the remote ref has commits the local lacks: `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local), then `git -c remote.REMOTE.fetch=+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/* -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push: the refspec rides along, so git moves the remote-tracking ref on the push) | the remote ref holds the local ref's commits (at once, after the push) |
+| `facts.unpushed` | the notes refs | checkout (each clone's main checkout), the remote of its default branch's upstream (REMOTE: the one `main`'s upstream names, whatever is checked out) and notes ref whose local `refs/notes/facts/X` has commits that `refs/notes/remotes/REMOTE/facts/X` lacks (the remote ref missing counts) | if the remote ref has commits the local lacks: `git -C PATH notes --ref refs/notes/facts/X merge -s cat_sort_uniq refs/notes/remotes/REMOTE/facts/X` (local), then `git -c remote.REMOTE.fetch=+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/* -C PATH push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push: the refspec rides along, so git moves the remote-tracking ref on the push) | the remote ref holds the local ref's commits (at once, after the push) |
 
 - **A fact never becomes a command** (repository facts §4). `check.unrun`'s step is grove's fixed template; NAME is
   an export's `name` from `exports/1`, used only when it matches `^[A-Za-z][A-Za-z0-9_-]*$`, and pot checks it again
@@ -86,8 +86,8 @@ no notes refs is not an error.
   `check.unrun` and `facts.unpushed` are housekeeping, as `git.behind` and `git.unpushed` are.
 - **One checkout per repository** for `check.failed` and `check.unrun`, as `task.review` (repository facts §5): the
   clone that decides for the repository's facts decides for these items too. `facts.unpushed` is per checkout (each
-  clone holds its own notes refs), offered only toward the remote its upstream names; a checkout with no upstream has
-  none.
+  clone holds its own notes refs), offered only toward the remote the default branch's (`main`'s) upstream names; no
+  upstream on `main` means no item.
 - **Not read is not no line** (as built, review 2026-12-24): a `check/1` note grove could not read (over 1 MiB, past the
   byte budget or the ref cap) may hold the line, so while one is unread the repository has no `check.unrun`.
   `check.failed` is decided from the lines that were read (§2: the rest count), and the source says what was not.
@@ -109,6 +109,7 @@ no notes refs is not an error.
 
 Nothing open. Decided while building (the lead's answers, 2026-12-24): `facts.unpushed`'s push carries the notes
 refspec, so the item ends at the push, not at the next `grove sync`; it is one item per checkout, with the checkout in
-its id, so a clone that does not decide still offers its notes; and it is offered only toward the remote the main
-checkout's upstream names, never toward a remote that may not take notes. Another host's failed run shows as the
+its id, so a clone that does not decide still offers its notes; and it is offered only toward the remote the default
+branch's (`main`'s) upstream names, whatever the checkout has checked out, never toward a remote that may not take
+notes. Another host's failed run shows as the
 manual step `on HOST: pot runs RUN`, and the check items have an inbox group of their own, `checks`.

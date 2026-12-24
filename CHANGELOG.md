@@ -29,9 +29,9 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
   command: the step is a fixed template, and the task's path is used only when it is a file in the commit's tree;
   when it is not, the item has nothing to run. The items are in a group of their own, `tasks` (`2 need you: 2
   tasks`), the most overdue first. Two clones of one repository give one item per task: the one whose `HEAD`
-  descends from the other's decides, and between diverged clones the one whose facts documents changed last, so a
-  stale one cannot bring back a re-dated task (an unreadable clone `HEAD` is partial, and so is a comparison that
-  needs a time a shallow or treeless clone cannot give).
+  descends from the other's decides, and otherwise (diverged, or neither has the other's `HEAD`) the one whose
+  facts documents changed last, so a stale one cannot bring back a re-dated task (an unreadable clone `HEAD` is
+  partial, and so is a comparison that needs a time a shallow or treeless clone cannot give).
 - **The inbox's `facts` source**: any unreadable facts document (in each repository's deciding checkout) makes the
   inbox partial, exit 3, as in `grove status` and `grove facts`: `? facts: NAME: PATH: reason`, `NAME: N documents
   not read (reason)` for several with one kind of reason (a JSON error's line and column aside), `NAME: HEAD

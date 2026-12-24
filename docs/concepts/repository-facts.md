@@ -80,6 +80,10 @@ producer, and for a contract grove knows a one-line summary (`tasks/1: 23 active
 `source`, `observed_at` and the commit, for agents that want the data rather than items (`grove facts potting-shed
 --contract tasks/1 --json`). Address rules as elsewhere; no query language.
 
+Known limit: a document nested 127 levels deep (the most serde_json reads) is valid, but in `grove facts --json`
+it sits a few levels under `repos` and `documents`, so the whole output is deeper than a reader with that same
+default limit takes.
+
 ## 4. A fact never becomes a command
 
 A document supplies values. Every `next` step is built by grove's producer code from fixed argv templates; no argv,

@@ -50,6 +50,12 @@ impl World {
         World::build_with(&["facts"])
     }
 
+    /// The world plus gate results as git notes on trees and the exports that name their recipes (`world.sh DIR
+    /// checks`: commit facts, step 2).
+    pub fn checks() -> World {
+        World::build_with(&["checks"])
+    }
+
     fn build_with(args: &[&str]) -> World {
         let dir = tempfile::tempdir().expect("a temporary directory");
         let root = dir

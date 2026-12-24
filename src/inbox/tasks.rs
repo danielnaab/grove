@@ -105,7 +105,7 @@ pub fn items(ctx: &Context, setup: &Setup) -> (Vec<Draft>, State) {
 /// read (KIND)` for several of one kind; in the order each kind first came. The kind is the reason without
 /// `serde_json`'s trailing ` at line L column C`, so documents not JSON for one error at different places are one
 /// entry.
-fn unread_reasons(name: &str, unread: &[(String, String)]) -> Vec<String> {
+pub(super) fn unread_reasons(name: &str, unread: &[(String, String)]) -> Vec<String> {
     let mut kinds: Vec<(&str, Vec<(&str, &str)>)> = Vec::new();
     for (reason, path) in unread {
         let kind = kind(reason);
@@ -144,7 +144,7 @@ fn kind(reason: &str) -> &str {
 /// (behind, or never fetched) cannot bring back a task the other re-dated, even with newer commits of other files.
 /// A clone whose `HEAD` cannot be read is left out, and named, so the source is partial rather than quietly decided
 /// by the other.
-fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, Vec<String>) {
+pub(super) fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, Vec<String>) {
     let identities: Vec<String> = repos.iter().map(|r| repo_identity(ctx, r)).collect();
     let shared = |id: &String| identities.iter().filter(|i| *i == id).count() > 1;
     // Only where two checkouts share an identity: a few git reads each, none for the rest.

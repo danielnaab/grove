@@ -667,6 +667,60 @@ fn a_clone_ahead_decides() {
     assert!(!facts_reason(&world).contains("notebook2"));
 }
 
+/// Three clones, whatever their path order: one (C) is ahead of the first (A), having merged (`-s ours`) A's newer
+/// change of facts, and one (B) has diverged with a change of facts between the two. C decides: A is behind it, and
+/// C holds A's change, so its facts changed no earlier than A's, whatever `git log -1 -- PATHSPEC` says of C alone.
+#[test]
+fn three_clones_decide_whatever_their_order() {
+    for (c, b) in [("notebook2", "notebook3"), ("notebook3", "notebook2")] {
+        let world = World::facts();
+        let first = world.src("notebook");
+        let doc = "notebook/tasks/tasks.facts.json";
+        let reformat = |checkout: &Path, date: &str, newlines: usize| {
+            let text = world.git(checkout, &["show", &format!("HEAD:{doc}")]);
+            std::fs::write(checkout.join(doc), format!("{text}{}", "\n".repeat(newlines))).unwrap();
+            world.git_at(checkout, date, &["commit", "-q", "-m", "reformat", "--", doc]);
+        };
+        let ahead = clone_named(&world, c);
+        let diverged = clone_named(&world, b);
+        reformat(&first, "2026-12-10T00:00:00Z", 1);
+        re_date_publish_guide_at(&world, &ahead, Some("2026-12-01T00:00:00Z"));
+        world.git(&ahead, &["fetch", "-q", &first.display().to_string(), "HEAD"]);
+        world.git_at(
+            &ahead,
+            "2026-12-20T00:00:00Z",
+            &["merge", "-q", "-s", "ours", "-m", "merge", "FETCH_HEAD"],
+        );
+        reformat(&diverged, "2026-12-05T00:00:00Z", 2);
+        let items = notebook_tasks(&world);
+        let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"], "{c}");
+        for (_, checkout) in &items {
+            assert_eq!(checkout, &ahead.display().to_string(), "{c}");
+        }
+    }
+}
+
+/// A clone with no commit yet (its `HEAD` unborn) never decides over one with a commit, even one whose time cannot be
+/// read (a shallow clone), and that is no comparison to report.
+#[test]
+fn an_unborn_clone_never_decides_over_one_with_a_commit() {
+    for extra in [&["--depth=1"][..], &["--filter=tree:0"][..]] {
+        let world = World::facts();
+        push_re_date(&world);
+        let second = second_clone_with(&world, extra);
+        world.git(&world.src("notebook"), &["checkout", "-q", "--orphan", "newroot"]);
+        let items = notebook_tasks(&world);
+        let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"], "{extra:?}");
+        for (_, checkout) in &items {
+            assert_eq!(checkout, &second.display().to_string());
+        }
+        let reason = facts_reason(&world);
+        assert!(!reason.contains("cannot tell"), "{extra:?}: {reason}");
+    }
+}
+
 /// Push to notebook's remote a commit (at a fixed date) that re-dates publish-guide, made in a scratch clone.
 fn push_re_date(world: &World) {
     let remote = world.root.join("remotes/notebook.git");

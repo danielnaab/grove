@@ -278,7 +278,30 @@ fn a_replace_ref_does_not_change_a_read() {
     let after = run(world.grove(&["facts", "notebook", "--json"]));
     assert_eq!(after.code, 0, "{}{}", after.stdout, after.stderr);
     assert!(!after.stdout.contains("replaced/1"), "{}", after.stdout);
-    assert_eq!(after.json()["repos"], before.json()["repos"]);
+    // The same facts, whenever each read was made.
+    assert_eq!(
+        without_observed_at(after.json()["repos"].clone()),
+        without_observed_at(before.json()["repos"].clone())
+    );
+}
+
+/// `value` with every `observed_at` removed, at any depth: two reads compare equal across a second's tick.
+fn without_observed_at(mut value: serde_json::Value) -> serde_json::Value {
+    match &mut value {
+        serde_json::Value::Object(map) => {
+            map.remove("observed_at");
+            for v in map.values_mut() {
+                *v = without_observed_at(v.take());
+            }
+        }
+        serde_json::Value::Array(items) => {
+            for v in items.iter_mut() {
+                *v = without_observed_at(v.take());
+            }
+        }
+        _ => {}
+    }
+    value
 }
 
 /// git before 2.45 ignores `GIT_NO_LAZY_FETCH`. With such a git (a stub that says 2.44.0 and, as that git would,

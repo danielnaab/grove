@@ -180,7 +180,7 @@ pub(super) fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, 
 /// 2. A clone behind another (its `HEAD` an ancestor of the other's, or the same commit later in path order) does not
 ///    decide. Ancestry is read in any of the clones that has both commits (`git merge-base --is-ancestor`, never a
 ///    fetch), so it is known only where one has the other's `HEAD` (fetched, merged, or the same history). Looking
-///    up another clone's commit runs with `GIT_NO_LAZY_FETCH=1`; git before 2.44 ignores it, so with such a git grove
+///    up another clone's commit runs with `GIT_NO_LAZY_FETCH=1`; git before 2.45 ignores it, so with such a git grove
 ///    reads no object in a partial clone (the lookup there fails, and that clone has no commit grove can see), as for
 ///    any read (`git.rs`).
 /// 3. Of the rest (diverged, or not known to be one behind the other), the one whose facts documents changed last:

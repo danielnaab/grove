@@ -8,10 +8,10 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 - **Reads see objects as stored**: every git command grove runs has `GIT_NO_REPLACE_OBJECTS=1`, so a
   `refs/replace/` ref cannot change what grove reads (a facts document, a commit, a tree).
-- **No object is read in a partial clone with a git before 2.44**, which ignores `GIT_NO_LAZY_FETCH` and could
+- **No object is read in a partial clone with a git before 2.45**, which ignores `GIT_NO_LAZY_FETCH` and could
   fetch. grove reads `git --version` once per run; with such a git, a partial clone's branch, tree, upstream and
-  facts are `unknown` ("not read: a partial clone, and git 2.43 could fetch into it (GIT_NO_LAZY_FETCH needs git
-  2.44)", exit 3). Its refs and config are still read, and `grove sync` still fetches it.
+  facts are `unknown` ("not read: a partial clone, and git 2.44 could fetch into it (GIT_NO_LAZY_FETCH needs git
+  2.45)", exit 3). Its refs and config are still read, and `grove sync` still fetches it.
 
 ### Fixed
 

@@ -42,7 +42,7 @@ tree's documents, then the notes documents, under one byte budget, and callers a
   `NAME-MAJOR` is listed as unknown and read no further.
 - **Reading:** for the main checkout's `HEAD^{tree}`, the note blob in each ref (`git notes --ref REF list TREE`, then
   `git cat-file blob`), with `GIT_NO_LAZY_FETCH=1` and `GIT_NO_REPLACE_OBJECTS=1` as every read (and, with a git
-  before 2.44, not at all in a partial clone: repository facts §1). The lines of the local ref and of every remote
+  before 2.45, not at all in a partial clone: repository facts §1). The lines of the local ref and of every remote
   ref are joined; identical lines count once. A missing note is no lines, not an error.
 - **Caps,** as step 1's: a note blob over 1 MiB is not read (`unknown`, "note over 1 MiB"); at most 64 notes refs per
   repository (`check-1`'s first, then other `NAME-MAJOR` names, so the cap drops what grove can least use; the rest

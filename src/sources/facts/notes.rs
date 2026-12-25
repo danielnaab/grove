@@ -2,7 +2,7 @@
 //! `refs/notes/facts/NAME-MAJOR` and `refs/notes/remotes/REMOTE/facts/NAME-MAJOR` is listed (`git for-each-ref`);
 //! the suffix names the contract (`check-1` is `check/1`). For the commit's tree, each ref's note blob is found with
 //! `git notes --ref REF list TREE` and read with `git cat-file blob`, all with `GIT_NO_LAZY_FETCH=1` and
-//! `GIT_NO_REPLACE_OBJECTS=1`, and none in a partial clone with a git before 2.44 (`git.rs`).
+//! `GIT_NO_REPLACE_OBJECTS=1`, and none in a partial clone with a git before 2.45 (`git.rs`).
 //! The lines of the local ref and of every remote ref of one name are joined, identical lines once, into one
 //! document per name, which lists the refs that held each line.
 //!

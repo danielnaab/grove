@@ -16,7 +16,7 @@
 //! --format=%(upstream:remotename) refs/heads/main` (`facts.unpushed`).
 //!
 //! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch. git before
-//! 2.44 ignores the variable, so with such a git (`git --version`, read once per process) grove reads no object in a
+//! 2.45 ignores the variable, so with such a git (`git --version`, read once per process) grove reads no object in a
 //! partial clone (`extensions.partialClone` or a `remote.*.promisor` in its config): every read but the few that see
 //! only refs and config (discovery, remotes, refs) fails with a reason naming the git version, so the facts it would
 //! give are `unknown` ([`lazy_fetch_risk`]). Reads see the objects as stored: `GIT_NO_REPLACE_OBJECTS=1`, so a
@@ -64,7 +64,7 @@ fn env(cmd: &mut Command) {
         // No lazy fetch: in a partial clone a missing object is an error, not a fetch that writes packs into the
         // repository (and reaches the network). `grove sync`'s `fetch` gets it too: the fetch itself is unaffected
         // (it brings what the remote sends, by the clone's own filter), and nothing else is fetched behind it. git
-        // before 2.44 ignores it: see `lazy_fetch_risk`.
+        // before 2.45 ignores it: see `lazy_fetch_risk`.
         .env("GIT_NO_LAZY_FETCH", "1")
         // Objects as stored: a `refs/replace/` ref does not swap one object for another in what grove reads.
         .env("GIT_NO_REPLACE_OBJECTS", "1")
@@ -100,8 +100,8 @@ impl At<'_> {
     }
 }
 
-/// `git --version`'s version when it is older than 2.44 (`2.43`), or `unknown version` when it cannot be parsed;
-/// `None` for 2.44 or later, and when git cannot be run (the read itself then says so). Read once per process.
+/// `git --version`'s version when it is older than 2.45 (`2.44`), or `unknown version` when it cannot be parsed;
+/// `None` for 2.45 or later, and when git cannot be run (the read itself then says so). Read once per process.
 fn old_git() -> Option<&'static str> {
     static OLD: OnceLock<Option<String>> = OnceLock::new();
     OLD.get_or_init(|| {
@@ -122,13 +122,13 @@ fn old_version(text: &str) -> Option<String> {
     let mut parts = version.split(['.', ' ']).map(str::parse::<u32>);
     match (parts.next(), parts.next()) {
         (Some(Ok(major)), Some(Ok(minor))) => {
-            (major < 2 || (major == 2 && minor < 44)).then(|| format!("{major}.{minor}"))
+            (major < 2 || (major == 2 && minor < 45)).then(|| format!("{major}.{minor}"))
         }
         _ => Some("of unknown version".to_string()),
     }
 }
 
-/// Why grove does not read objects in `at`, or `None` when it may. git before 2.44 ignores `GIT_NO_LAZY_FETCH`, so in
+/// Why grove does not read objects in `at`, or `None` when it may. git before 2.45 ignores `GIT_NO_LAZY_FETCH`, so in
 /// a partial clone (`extensions.partialClone`, or a `remote.*.promisor` that is true) a read of an object it lacks
 /// could fetch it: grove reads none there. Whether `at` is one is read from its config (no object is read), once per
 /// repository and process, and only with such a git.
@@ -167,7 +167,7 @@ fn lazy_fetch_risk(at: At) -> Result<Option<String>> {
     };
     Ok(partial.then(|| {
         format!(
-            "not read: a partial clone, and git {version} could fetch into it (GIT_NO_LAZY_FETCH needs git 2.44)"
+            "not read: a partial clone, and git {version} could fetch into it (GIT_NO_LAZY_FETCH needs git 2.45)"
         )
     }))
 }
@@ -992,14 +992,14 @@ mod tests {
     }
 
     #[test]
-    fn git_before_2_44_is_old() {
-        assert_eq!(old_version("git version 2.43.0\n").as_deref(), Some("2.43"));
+    fn git_before_2_45_is_old() {
+        assert_eq!(old_version("git version 2.44.0\n").as_deref(), Some("2.44"));
         assert_eq!(
             old_version("git version 2.39.5 (Apple Git-154)\n").as_deref(),
             Some("2.39")
         );
         assert_eq!(old_version("git version 1.8.3.1\n").as_deref(), Some("1.8"));
-        assert_eq!(old_version("git version 2.44.0\n"), None);
+        assert_eq!(old_version("git version 2.45.0\n"), None);
         assert_eq!(old_version("git version 2.56.0.windows.1\n"), None);
         assert_eq!(old_version("git version 3.0\n"), None);
         assert_eq!(old_version("git version 2.45.0-rc0\n"), None);

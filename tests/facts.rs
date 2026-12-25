@@ -281,6 +281,55 @@ fn a_replace_ref_does_not_change_a_read() {
     assert_eq!(after.json()["repos"], before.json()["repos"]);
 }
 
+/// git before 2.44 ignores `GIT_NO_LAZY_FETCH`. With such a git (a stub that says 2.43.0 and, as that git would,
+/// drops the variable), grove reads no object in a partial clone, since a read could fetch: its facts are unknown,
+/// naming the git version, and nothing is fetched into it. A full clone still reads as before.
+#[test]
+fn a_partial_clone_is_not_read_with_a_git_before_2_44() {
+    let world = World::facts();
+    let real = common::which("git");
+    std::fs::remove_file(world.bin.join("git")).unwrap();
+    world.stub(
+        "git",
+        &format!(
+            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'git version 2.43.0'; exit 0; fi\n\
+             unset GIT_NO_LAZY_FETCH\nexec '{}' \"$@\"\n",
+            real.display()
+        ),
+    );
+    let remote = world.root.join("remotes/notebook.git");
+    world.git(&remote, &["config", "uploadpack.allowFilter", "true"]);
+    let url = format!("file://{}", remote.display());
+    world.git(
+        &world.home.join("src"),
+        &["clone", "-q", "--no-checkout", "--filter=blob:none", &url, "lazy"],
+    );
+    let lazy = world.src("lazy");
+    let before = packs(&lazy.join(".git"));
+
+    let out = run(world.grove(&["facts", "lazy", "--json"]));
+    assert_eq!(out.code, 3, "{}{}", out.stdout, out.stderr);
+    assert!(out.stdout.contains("git 2.43"), "{}", out.stdout);
+    let status = run(world.grove(&["status", "lazy"]));
+    assert_eq!(status.code, 3, "{}{}", status.stdout, status.stderr);
+    assert!(status.stdout.contains("git 2.43"), "{}", status.stdout);
+    let inbox = run(world.grove(&["inbox", "lazy"]));
+    assert_eq!(inbox.code, 3, "{}{}", inbox.stdout, inbox.stderr);
+    assert!(
+        inbox
+            .stdout
+            .contains("lazy: not read: a partial clone, and git 2.43"),
+        "{}",
+        inbox.stdout
+    );
+    assert!(!inbox.stdout.contains("lazy: git "), "{}", inbox.stdout);
+    assert_eq!(packs(&lazy.join(".git")), before);
+
+    let full = run(world.grove(&["facts", "notebook", "--json"]));
+    assert_eq!(full.code, 0, "{}{}", full.stdout, full.stderr);
+    assert!(!full.stdout.contains("git 2.43"), "{}", full.stdout);
+}
+
 /// A `HEAD` that names a broken ref is not "no commit yet": the facts are unknown, and the command is partial.
 #[test]
 fn a_broken_head_is_partial_not_empty() {

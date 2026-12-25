@@ -527,6 +527,10 @@ pub fn at_head(
     contract: Option<&str>,
     keep: Keep,
 ) -> Result<RepoFacts, String> {
+    // A partial clone that an old git could fetch into is not read: say why, not only that `HEAD` was not read.
+    if let Some(reason) = crate::git::not_read(repo).map_err(|e| e.message)? {
+        return Err(reason);
+    }
     let commit = crate::git::rev_parse(repo, "HEAD^{commit}").map_err(|e| e.message)?;
     let Some(commit) = commit else {
         if crate::git::head_unborn(repo).map_err(|e| e.message)? {

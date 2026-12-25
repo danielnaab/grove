@@ -8,6 +8,7 @@ sources:
   - "An independent review of agent/repository-facts, 2026-12-23: the per-repository caps (§1) and one checkout per repository identity (§5)"
   - "A second independent review (3cb9b9e..d6551fd), 2026-12-23: the clone whose facts changed last decides and an unreadable clone HEAD is partial (§5), documents not held (§1), reasons counted per repository"
   - "A third independent review (after #70), 2026-12-23: every value checked, invalid JSON of any contract unknown (§1, §3); ancestry before times, shallow and treeless clones partial (§5); reasons grouped by kind"
+  - "The lead's task to the git-env worker, 2026-12-25: reads with GIT_NO_REPLACE_OBJECTS, and no object read in a partial clone with git before 2.45 (§1)"
   - "graft at 0ab8f24: docs/specifications/graft/state-queries.md; notes/2026-03-06-grove-ui-review.md ('not cached')"
 ---
 
@@ -33,12 +34,19 @@ when the repository's own tools regenerate their files, and the commit carries i
 A repository has facts when its main checkout's `HEAD` tree holds a regular file whose name ends in `.facts.json`,
 at any depth; a symlink or a submodule of that name is skipped, silently (§7, decision 3). grove lists them with
 `git ls-tree -r -z HEAD`, sizes each with `git cat-file -s` and reads it with `git cat-file blob`, all read-only
-(and never a lazy fetch: `GIT_NO_LAZY_FETCH=1`), and needs no `grove.toml` line: a pattern reaches every repository
-that pins it by generating the file.
+(and never a lazy fetch: `GIT_NO_LAZY_FETCH=1`; objects as stored, never swapped by a `refs/replace/` ref:
+`GIT_NO_REPLACE_OBJECTS=1`), and needs no `grove.toml` line: a pattern reaches every repository that pins it by
+generating the file.
 
 - **`HEAD`, not the working tree**, as with landing plans (inbox Decision 5): a fact is what was committed.
 - **The main checkout only.** A worktree's branch is work in progress; its facts are not the repository's.
 - **Production repositories are read too.** Reading a blob changes nothing.
+- **A partial clone with a git before 2.45 is not read.** That git ignores `GIT_NO_LAZY_FETCH`, so reading an object
+  the clone lacks would fetch it. grove reads `git --version` once per run; with such a git, a repository whose config
+  has `extensions.partialClone` (or a `remote.*.promisor` that is true) gets no object read, and its facts, like its
+  branch, tree and upstream, are `unknown` (partial, exit 3): "not read: a partial clone, and git 2.44 could fetch
+  into it (GIT_NO_LAZY_FETCH needs git 2.45)". Reads of refs and config only (discovery, remotes) still run, and
+  so does `grove sync`'s fetch. (The lead's task, 2026-12-25.)
 - **Size cap:** a document over 1 MiB is not read; its facts are `unknown` ("over 1 MiB").
 - **Per repository:** at most 64 documents, and at most 8 MiB of them, by their sizes before reading. A document past
   either is not read and is `unknown` (partial): "more than 64 documents in the tree", "the documents in the tree pass
@@ -113,8 +121,8 @@ sequences included) reach the terminal when a person runs it (decided: §7, deci
     has both commits, so it is known only where one clone has the other's `HEAD` (fetched, merged, or the same
     history). So a clone strictly ahead decides even when `git log`'s history simplification would give it an older
     facts change (it merged a side branch whose re-date won). Looking up one clone's `HEAD` in another runs with
-    `GIT_NO_LAZY_FETCH=1`, like every read; a git before 2.44 ignores it, so a partial clone lacking that commit could
-    fetch it.
+    `GIT_NO_LAZY_FETCH=1`, like every read; a git before 2.45 ignores it, so with such a git grove reads no object in a
+    partial clone at all (§1), and the lookup there fails rather than fetch.
   - **Of the rest** (diverged, or not known to be behind one another): the one whose facts documents changed last,
     by the committer time of the last commit reachable from its `HEAD` that touched a `*.facts.json` path (`git log
     -1 --format='%H %ct' HEAD -- ':(glob)**/?*.facts.json'`), or of a clone it is ahead of when that is later (it

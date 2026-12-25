@@ -15,16 +15,22 @@
 //! a remote-tracking notes ref, `log -1 --format='%H %ct'` of the local one for its time, and `for-each-ref
 //! --format=%(upstream:remotename) refs/heads/main` (`facts.unpushed`).
 //!
-//! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch (git 2.44
-//! or later; an older git ignores the variable).
+//! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch. git before
+//! 2.45 ignores the variable, so with such a git (`git --version`, read once per process) grove reads no object in a
+//! partial clone (`extensions.partialClone` or a `remote.*.promisor` in its config): every read but the few that see
+//! only refs and config (discovery, remotes, refs) fails with a reason naming the git version, so the facts it would
+//! give are `unknown` ([`lazy_fetch_risk`]). Reads see the objects as stored: `GIT_NO_REPLACE_OBJECTS=1`, so a
+//! `refs/replace/` ref cannot swap one object for another.
 //!
 //! The only command that changes anything is `fetch` (for `grove sync`), with
 //! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs, the remote's facts notes under
 //! `refs/notes/remotes/REMOTE/facts/*` (and `FETCH_HEAD`) only: never a local branch, never the local
 //! `refs/notes/facts/*`, never the config.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
+use std::sync::{Mutex, OnceLock};
 use std::time::SystemTime;
 
 use serde::Serialize;
@@ -33,22 +39,8 @@ use crate::error::{Error, Result};
 
 fn git(dir: &Path) -> Command {
     let mut cmd = Command::new("git");
-    cmd.arg("--no-optional-locks")
-        .arg("-C")
-        .arg(dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        // No lazy fetch: in a partial clone a missing object is an error, not a fetch that writes packs into the
-        // repository (and reaches the network). `grove sync`'s `fetch` gets it too: the fetch itself is unaffected
-        // (it brings what the remote sends, by the clone's own filter), and nothing else is fetched behind it.
-        .env("GIT_NO_LAZY_FETCH", "1")
-        // grove's pathspecs mean what they say, whatever the person's environment asks of git's.
-        .env_remove("GIT_LITERAL_PATHSPECS")
-        .env_remove("GIT_GLOB_PATHSPECS")
-        .env_remove("GIT_NOGLOB_PATHSPECS")
-        .env_remove("GIT_ICASE_PATHSPECS")
-        .env("GIT_PAGER", "cat")
-        .env("LC_ALL", "C")
-        .stdin(std::process::Stdio::null());
+    cmd.arg("--no-optional-locks").arg("-C").arg(dir);
+    env(&mut cmd);
     cmd
 }
 
@@ -61,10 +53,21 @@ fn git_at(git_dir: &Path) -> Command {
         .arg("--git-dir")
         .arg(git_dir)
         .arg("--work-tree")
-        .arg(git_dir)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        // No lazy fetch, as in `git` above.
+        .arg(git_dir);
+    env(&mut cmd);
+    cmd
+}
+
+/// The environment of every git command grove runs.
+fn env(cmd: &mut Command) {
+    cmd.env("GIT_TERMINAL_PROMPT", "0")
+        // No lazy fetch: in a partial clone a missing object is an error, not a fetch that writes packs into the
+        // repository (and reaches the network). `grove sync`'s `fetch` gets it too: the fetch itself is unaffected
+        // (it brings what the remote sends, by the clone's own filter), and nothing else is fetched behind it. git
+        // before 2.45 ignores it: see `lazy_fetch_risk`.
         .env("GIT_NO_LAZY_FETCH", "1")
+        // Objects as stored: a `refs/replace/` ref does not swap one object for another in what grove reads.
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
         // grove's pathspecs mean what they say, whatever the person's environment asks of git's.
         .env_remove("GIT_LITERAL_PATHSPECS")
         .env_remove("GIT_GLOB_PATHSPECS")
@@ -73,7 +76,120 @@ fn git_at(git_dir: &Path) -> Command {
         .env("GIT_PAGER", "cat")
         .env("LC_ALL", "C")
         .stdin(std::process::Stdio::null());
-    cmd
+}
+
+/// A repository grove reads: a checkout (`-C`) or a git dir (`--git-dir`).
+#[derive(Clone, Copy)]
+enum At<'a> {
+    Checkout(&'a Path),
+    GitDir(&'a Path),
+}
+
+impl At<'_> {
+    fn git(self) -> Command {
+        match self {
+            At::Checkout(dir) => git(dir),
+            At::GitDir(dir) => git_at(dir),
+        }
+    }
+
+    fn path(self) -> PathBuf {
+        match self {
+            At::Checkout(dir) | At::GitDir(dir) => dir.to_path_buf(),
+        }
+    }
+}
+
+/// `git --version`'s version when it is older than 2.45 (`2.44`), or `unknown version` when it cannot be parsed;
+/// `None` for 2.45 or later, and when git cannot be run (the read itself then says so). Read once per process.
+fn old_git() -> Option<&'static str> {
+    static OLD: OnceLock<Option<String>> = OnceLock::new();
+    OLD.get_or_init(|| {
+        let out = Command::new("git")
+            .arg("--version")
+            .env("LC_ALL", "C")
+            .stdin(std::process::Stdio::null())
+            .output()
+            .ok()?;
+        old_version(&String::from_utf8_lossy(&out.stdout))
+    })
+    .as_deref()
+}
+
+/// `git --version`'s output, as [`old_git`] reports it.
+fn old_version(text: &str) -> Option<String> {
+    let version = text.trim().strip_prefix("git version ").unwrap_or_default();
+    let mut parts = version.split(['.', ' ']).map(str::parse::<u32>);
+    match (parts.next(), parts.next()) {
+        (Some(Ok(major)), Some(Ok(minor))) => {
+            (major < 2 || (major == 2 && minor < 45)).then(|| format!("{major}.{minor}"))
+        }
+        _ => Some("of unknown version".to_string()),
+    }
+}
+
+/// Why grove does not read objects in `at`, or `None` when it may. git before 2.45 ignores `GIT_NO_LAZY_FETCH`, so in
+/// a partial clone (`extensions.partialClone`, or a `remote.*.promisor` that is true) a read of an object it lacks
+/// could fetch it: grove reads none there. Whether `at` is one is read from its config (no object is read), once per
+/// repository and process, and only with such a git.
+fn lazy_fetch_risk(at: At) -> Result<Option<String>> {
+    static PARTIAL: OnceLock<Mutex<HashMap<PathBuf, bool>>> = OnceLock::new();
+    let Some(version) = old_git() else {
+        return Ok(None);
+    };
+    let cache = PARTIAL.get_or_init(Mutex::default);
+    let known = cache
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&at.path())
+        .copied();
+    let partial = if let Some(partial) = known {
+        partial
+    } else {
+        let mut cmd = at.git();
+        cmd.args([
+            "config",
+            "--get-regexp",
+            r"^(extensions\.partialclone|remote\..*\.promisor)$",
+        ]);
+        let out = run(cmd)?;
+        let partial = out.status.success()
+            && String::from_utf8_lossy(&out.stdout).lines().any(|line| {
+                let (key, value) = line.split_once(' ').unwrap_or((line, ""));
+                key == "extensions.partialclone"
+                    || ["true", "yes", "on", "1"].contains(&value.to_ascii_lowercase().as_str())
+            });
+        cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(at.path(), partial);
+        partial
+    };
+    Ok(partial.then(|| {
+        format!(
+            "not read: a partial clone, and git {version} could fetch into it (GIT_NO_LAZY_FETCH needs git 2.45)"
+        )
+    }))
+}
+
+/// Why grove reads no object in the checkout `dir`, when it does not ([`lazy_fetch_risk`]): for a source that would
+/// otherwise say only which read failed.
+pub fn not_read(dir: &Path) -> Result<Option<String>> {
+    lazy_fetch_risk(At::Checkout(dir))
+}
+
+/// Run `cmd`, a read of objects in `at`, unless that could fetch ([`lazy_fetch_risk`]): then git is not run, and the
+/// result is a failure (exit 128, as git's `fatal:`) whose message is the reason.
+fn run_reading(at: At, cmd: Command) -> Result<Output> {
+    if let Some(reason) = lazy_fetch_risk(at)? {
+        use std::os::unix::process::ExitStatusExt;
+        return Ok(Output {
+            status: std::process::ExitStatus::from_raw(128 << 8),
+            stdout: Vec::new(),
+            stderr: reason.into_bytes(),
+        });
+    }
+    run(cmd)
 }
 
 fn run(mut cmd: Command) -> Result<Output> {
@@ -82,15 +198,26 @@ fn run(mut cmd: Command) -> Result<Output> {
     })
 }
 
-/// Run git in `dir` and return its stdout, or `None` when git fails.
+/// Run git in `dir`, a read that may read objects, and return its stdout, or `None` when git fails (or is not run:
+/// [`run_reading`]).
 fn read(dir: &Path, args: &[&str]) -> Result<Option<String>> {
     let mut cmd = git(dir);
     cmd.args(args);
-    let out = run(cmd)?;
-    Ok(out
-        .status
+    Ok(stdout(&run_reading(At::Checkout(dir), cmd)?))
+}
+
+/// As [`read`], for a read of refs and config only, which never reads an object, so never fetches: it runs in a
+/// partial clone with any git.
+fn read_refs(dir: &Path, args: &[&str]) -> Result<Option<String>> {
+    let mut cmd = git(dir);
+    cmd.args(args);
+    Ok(stdout(&run(cmd)?))
+}
+
+fn stdout(out: &Output) -> Option<String> {
+    out.status
         .success()
-        .then(|| String::from_utf8_lossy(&out.stdout).into_owned()))
+        .then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
 /// What `git rev-parse` says about a directory that might be a checkout.
@@ -101,7 +228,7 @@ pub struct Probe {
 
 /// Is `dir` the top of a checkout? `None` when it is not a checkout, or is inside one without being its top.
 pub fn probe(dir: &Path) -> Result<Option<Probe>> {
-    let Some(out) = read(
+    let Some(out) = read_refs(
         dir,
         &[
             "rev-parse",
@@ -122,7 +249,7 @@ pub fn probe(dir: &Path) -> Result<Option<Probe>> {
 
 /// The worktree paths that `git worktree list` records, main checkout first. Missing ones are left out.
 pub fn worktrees(dir: &Path) -> Result<Vec<PathBuf>> {
-    let out = read(dir, &["worktree", "list", "--porcelain"])?.unwrap_or_default();
+    let out = read_refs(dir, &["worktree", "list", "--porcelain"])?.unwrap_or_default();
     Ok(out
         .lines()
         .filter_map(|l| l.strip_prefix("worktree "))
@@ -141,7 +268,7 @@ pub struct Remote {
 
 /// Remotes in config order, with their URLs as written.
 pub fn remotes(dir: &Path) -> Result<Vec<Remote>> {
-    let out = read(dir, &["config", "--get-regexp", r"^remote\..*\.url$"])?.unwrap_or_default();
+    let out = read_refs(dir, &["config", "--get-regexp", r"^remote\..*\.url$"])?.unwrap_or_default();
     Ok(out
         .lines()
         .filter_map(|line| {
@@ -203,7 +330,7 @@ pub struct Tree {
 pub fn status(dir: &Path) -> Result<std::result::Result<Status, String>> {
     let mut cmd = git(dir);
     cmd.args(["status", "--porcelain=v2", "--branch", "--untracked-files=normal"]);
-    let out = run(cmd)?;
+    let out = run_reading(At::Checkout(dir), cmd)?;
     if !out.status.success() {
         return Ok(Err(first_line(&out.stderr)));
     }
@@ -472,7 +599,7 @@ pub fn count_no_merges(dir: &Path, range: &str) -> Result<Option<u64>> {
 /// The refs matching `pattern` (`refs/remotes/origin/agent/release-*`), shortened (`origin/agent/release-1.2.0`).
 pub fn refs(dir: &Path, pattern: &str) -> Result<Vec<String>> {
     Ok(
-        read(dir, &["for-each-ref", "--format=%(refname:short)", pattern])?
+        read_refs(dir, &["for-each-ref", "--format=%(refname:short)", pattern])?
             .unwrap_or_default()
             .lines()
             .map(str::to_string)
@@ -512,13 +639,13 @@ pub fn clean(dir: &Path) -> Result<Option<bool>> {
 /// The git dir of the checkout `dir` (`rev-parse --absolute-git-dir`): for a linked worktree,
 /// `.git/worktrees/NAME`, under which its submodules' git dirs live (`modules/NAME`).
 pub fn absolute_git_dir(dir: &Path) -> Result<Option<PathBuf>> {
-    Ok(read(dir, &["rev-parse", "--absolute-git-dir"])?.map(|out| PathBuf::from(out.trim())))
+    Ok(read_refs(dir, &["rev-parse", "--absolute-git-dir"])?.map(|out| PathBuf::from(out.trim())))
 }
 
 /// The git dirs `submodule.<name>.gitdir` names in `dir`'s config, as written (`config --get-regexp`). Empty when
 /// none is set.
 pub fn submodule_git_dirs(dir: &Path) -> Result<Vec<String>> {
-    let out = read(dir, &["config", "--get-regexp", r"^submodule\..*\.gitdir$"])?.unwrap_or_default();
+    let out = read_refs(dir, &["config", "--get-regexp", r"^submodule\..*\.gitdir$"])?.unwrap_or_default();
     Ok(out
         .lines()
         .filter_map(|line| line.split_once(' ').map(|(_, v)| v.to_string()))
@@ -556,7 +683,7 @@ pub fn published(git_dir: &Path) -> Result<Published> {
     let read = |args: &[&str]| -> Result<Option<String>> {
         let mut cmd = git_at(git_dir);
         cmd.args(args);
-        let out = run(cmd)?;
+        let out = run_reading(At::GitDir(git_dir), cmd)?;
         Ok(out
             .status
             .success()
@@ -593,7 +720,7 @@ pub fn published(git_dir: &Path) -> Result<Published> {
 /// The top of the checkout `dir` is in (`None` outside one).
 pub fn toplevel(dir: &Path) -> Result<Option<PathBuf>> {
     Ok(
-        read(dir, &["rev-parse", "--path-format=absolute", "--show-toplevel"])?
+        read_refs(dir, &["rev-parse", "--path-format=absolute", "--show-toplevel"])?
             .map(|out| canonical(Path::new(out.trim()))),
     )
 }
@@ -661,7 +788,7 @@ pub fn object_size(top: &Path, oid: &str) -> Result<Option<u64>> {
 pub fn blob_by_id(top: &Path, oid: &str) -> Result<Option<Vec<u8>>> {
     let mut cmd = git(top);
     cmd.args(["cat-file", "blob", oid]);
-    let out = run(cmd)?;
+    let out = run_reading(At::Checkout(top), cmd)?;
     Ok(out.status.success().then_some(out.stdout))
 }
 
@@ -708,7 +835,7 @@ pub fn last_change(dir: &Path, pathspec: &str) -> Result<std::result::Result<Opt
 
 /// The shallow boundary commits of a shallow clone (`$GIT_DIR/shallow`, read as a file); none in a full clone.
 pub fn shallow_boundaries(dir: &Path) -> Result<Vec<String>> {
-    let Some(path) = read(
+    let Some(path) = read_refs(
         dir,
         &["rev-parse", "--path-format=absolute", "--git-path", "shallow"],
     )?
@@ -728,21 +855,21 @@ pub fn head_unborn(dir: &Path) -> Result<bool> {
     };
     let mut cmd = git(dir);
     cmd.args(["show-ref", "--verify", "-q", branch.trim()]);
-    Ok(run(cmd)?.status.code() == Some(1))
+    Ok(run_reading(At::Checkout(dir), cmd)?.status.code() == Some(1))
 }
 
 /// The exact bytes of `path` at `rev` (`git cat-file blob REV:PATH`), or `None` when it is not there.
 pub fn blob(top: &Path, rev: &str, path: &str) -> Result<Option<Vec<u8>>> {
     let mut cmd = git(top);
     cmd.args(["cat-file", "blob", &format!("{rev}:{path}")]);
-    let out = run(cmd)?;
+    let out = run_reading(At::Checkout(top), cmd)?;
     Ok(out.status.success().then_some(out.stdout))
 }
 
 /// A config value as git resolves it outside any repository (system, global, and the environment's), run from
 /// `/`, so no repository's own config can redirect it. `None` when unset.
 pub fn config_get(key: &str) -> Result<Option<String>> {
-    Ok(read(Path::new("/"), &["config", "--get", key])?
+    Ok(read_refs(Path::new("/"), &["config", "--get", key])?
         .map(|v| v.trim().to_string())
         .filter(|v| !v.is_empty()))
 }
@@ -751,7 +878,7 @@ pub fn config_get(key: &str) -> Result<Option<String>> {
 pub fn differs_from_head(dir: &Path, path: &str) -> Result<bool> {
     let mut cmd = git(dir);
     cmd.args(["diff", "--quiet", "HEAD", "--", path]);
-    Ok(run(cmd)?.status.code() == Some(1))
+    Ok(run_reading(At::Checkout(dir), cmd)?.status.code() == Some(1))
 }
 
 /// git's first message line, without `fatal: ` or `error: `.
@@ -804,7 +931,7 @@ pub fn note_blob(
 ) -> Result<std::result::Result<Option<String>, String>> {
     let mut cmd = git(dir);
     cmd.args(["notes", "--ref", notes_ref, "list", object]);
-    let out = run(cmd)?;
+    let out = run_reading(At::Checkout(dir), cmd)?;
     if out.status.success() {
         let blob = String::from_utf8_lossy(&out.stdout).trim().to_string();
         return Ok(Ok((!blob.is_empty()).then_some(blob)));
@@ -819,7 +946,7 @@ pub fn note_blob(
 /// The remote `branch`'s upstream names (`git for-each-ref --format=%(upstream:remotename) refs/heads/BRANCH`), from
 /// the config, not a status; `None` when the branch is missing or has no upstream.
 pub fn upstream_remote(dir: &Path, branch: &str) -> Result<Option<String>> {
-    let out = read(
+    let out = read_refs(
         dir,
         &[
             "for-each-ref",
@@ -861,6 +988,24 @@ mod tests {
                 untracked: 1,
                 conflicted: 1
             }
+        );
+    }
+
+    #[test]
+    fn git_before_2_45_is_old() {
+        assert_eq!(old_version("git version 2.44.0\n").as_deref(), Some("2.44"));
+        assert_eq!(
+            old_version("git version 2.39.5 (Apple Git-154)\n").as_deref(),
+            Some("2.39")
+        );
+        assert_eq!(old_version("git version 1.8.3.1\n").as_deref(), Some("1.8"));
+        assert_eq!(old_version("git version 2.45.0\n"), None);
+        assert_eq!(old_version("git version 2.56.0.windows.1\n"), None);
+        assert_eq!(old_version("git version 3.0\n"), None);
+        assert_eq!(old_version("git version 2.45.0-rc0\n"), None);
+        assert_eq!(
+            old_version("something else").as_deref(),
+            Some("of unknown version")
         );
     }
 

@@ -33,8 +33,9 @@ when the repository's own tools regenerate their files, and the commit carries i
 A repository has facts when its main checkout's `HEAD` tree holds a regular file whose name ends in `.facts.json`,
 at any depth; a symlink or a submodule of that name is skipped, silently (§7, decision 3). grove lists them with
 `git ls-tree -r -z HEAD`, sizes each with `git cat-file -s` and reads it with `git cat-file blob`, all read-only
-(and never a lazy fetch: `GIT_NO_LAZY_FETCH=1`), and needs no `grove.toml` line: a pattern reaches every repository
-that pins it by generating the file.
+(and never a lazy fetch: `GIT_NO_LAZY_FETCH=1`; objects as stored, never swapped by a `refs/replace/` ref:
+`GIT_NO_REPLACE_OBJECTS=1`), and needs no `grove.toml` line: a pattern reaches every repository that pins it by
+generating the file.
 
 - **`HEAD`, not the working tree**, as with landing plans (inbox Decision 5): a fact is what was committed.
 - **The main checkout only.** A worktree's branch is work in progress; its facts are not the repository's.

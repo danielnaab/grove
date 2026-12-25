@@ -4,6 +4,11 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 
 ## Unreleased
 
+### Changed
+
+- **Reads see objects as stored**: every git command grove runs has `GIT_NO_REPLACE_OBJECTS=1`, so a
+  `refs/replace/` ref cannot change what grove reads (a facts document, a commit, a tree).
+
 ### Fixed
 
 - **Choosing between clones** (`task.review`; [tasks.md](docs/reference/cli/tasks.md)): a shallow clone that does not

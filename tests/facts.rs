@@ -247,6 +247,40 @@ fn a_partial_clone_is_never_fetched_into() {
     assert_eq!(packs(&lazy.join(".git")), before);
 }
 
+/// A replace ref (`git replace`) does not change what grove reads: every read runs with `GIT_NO_REPLACE_OBJECTS=1`,
+/// so a document's blob is the one its tree names, not the one `refs/replace/` swaps in.
+#[test]
+fn a_replace_ref_does_not_change_a_read() {
+    let world = World::facts();
+    let notebook = world.src("notebook");
+    let path = "notebook/tasks/tasks.facts.json";
+    let blob = world
+        .git(&notebook, &["rev-parse", &format!("HEAD:{path}")])
+        .trim()
+        .to_string();
+    let before = run(world.grove(&["facts", "notebook", "--json"]));
+    assert_eq!(before.code, 0, "{}{}", before.stdout, before.stderr);
+
+    let other = world.root.join("other.json");
+    std::fs::write(&other, "{\"contract\": \"replaced/1\"}\n").unwrap();
+    let other = world
+        .git(&notebook, &["hash-object", "-w", other.to_str().unwrap()])
+        .trim()
+        .to_string();
+    world.git(&notebook, &["replace", &blob, &other]);
+    // git itself now reads the replacement.
+    assert!(
+        world
+            .git(&notebook, &["show", &format!("HEAD:{path}")])
+            .contains("replaced/1")
+    );
+
+    let after = run(world.grove(&["facts", "notebook", "--json"]));
+    assert_eq!(after.code, 0, "{}{}", after.stdout, after.stderr);
+    assert!(!after.stdout.contains("replaced/1"), "{}", after.stdout);
+    assert_eq!(after.json()["repos"], before.json()["repos"]);
+}
+
 /// A `HEAD` that names a broken ref is not "no commit yet": the facts are unknown, and the command is partial.
 #[test]
 fn a_broken_head_is_partial_not_empty() {

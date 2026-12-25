@@ -16,7 +16,8 @@
 //! --format=%(upstream:remotename) refs/heads/main` (`facts.unpushed`).
 //!
 //! Reads never fetch: `GIT_NO_LAZY_FETCH=1`, so a partial clone's missing object is an error, not a fetch (git 2.44
-//! or later; an older git ignores the variable).
+//! or later; an older git ignores the variable). Reads see the objects as stored: `GIT_NO_REPLACE_OBJECTS=1`, so a
+//! `refs/replace/` ref cannot swap one object for another.
 //!
 //! The only command that changes anything is `fetch` (for `grove sync`), with
 //! `-c gc.auto=0 -c maintenance.auto=false`. It updates remote-tracking refs, the remote's facts notes under
@@ -41,6 +42,8 @@ fn git(dir: &Path) -> Command {
         // repository (and reaches the network). `grove sync`'s `fetch` gets it too: the fetch itself is unaffected
         // (it brings what the remote sends, by the clone's own filter), and nothing else is fetched behind it.
         .env("GIT_NO_LAZY_FETCH", "1")
+        // Objects as stored: a `refs/replace/` ref does not swap one object for another in what grove reads.
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
         // grove's pathspecs mean what they say, whatever the person's environment asks of git's.
         .env_remove("GIT_LITERAL_PATHSPECS")
         .env_remove("GIT_GLOB_PATHSPECS")
@@ -65,6 +68,8 @@ fn git_at(git_dir: &Path) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         // No lazy fetch, as in `git` above.
         .env("GIT_NO_LAZY_FETCH", "1")
+        // Objects as stored: a `refs/replace/` ref does not swap one object for another in what grove reads.
+        .env("GIT_NO_REPLACE_OBJECTS", "1")
         // grove's pathspecs mean what they say, whatever the person's environment asks of git's.
         .env_remove("GIT_LITERAL_PATHSPECS")
         .env_remove("GIT_GLOB_PATHSPECS")

@@ -1,5 +1,5 @@
 ---
-status: working
+status: current
 sources:
   - "Daniel, 2026-12-12: accepted all eighteen decisions (D1-D18) as recommended; the AGENTS.md exit-11 row is his edit"
   - "Daniel's decision, 2026-12-12 (potting-shed: task grove-inbox-cleanup, notebook/tasks/2026-12/grove-inbox-cleanup.md, 'grove tiers decided'): build all five of the lead's proposals: an agents tier with its own exit code, other hosts' items folded, superseded plans ended, a re-read after grove do, and housekeeping for worktrees with submodules and under /tmp"

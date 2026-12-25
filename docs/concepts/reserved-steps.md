@@ -1,5 +1,5 @@
 ---
-status: working
+status: current
 sources:
   - "grove v0.11 brief (2026-12-09, the lead of the inbox cleanup): Daniel's steps should reach him as grove items, run by the lead with `grove do ID` in a Rex pane and confirmed by Daniel with `y`; gaps 1-3"
   - "potting-shed: task grove-inbox-cleanup (notebook/tasks/2026-12/grove-inbox-cleanup.md): five green tuteur v0.6.1 PRs left for Daniel after an agent's `fj pr merge` was denied, 2026-12-09"
@@ -30,7 +30,7 @@ shell blocks instead, for three kinds of step grove could not offer:
 3. **A step no built-in source produces**, such as attaching a release asset, deploying a host or a one-off grant.
 
 This note is the design for all three, to build test-first. Its open choices are at the end, one line each, under
-Decisions for Daniel. Nothing here is implemented.
+Decisions for Daniel. grove 0.11.0 implements it.
 
 What does not change: reads never change a repository, and only `grove do` acts. grove's forge client sends `GET`
 and nothing else. Forge writes stay `next` commands of `gh` and `fj`, run with their own credentials. Every class

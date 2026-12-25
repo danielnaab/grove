@@ -2,7 +2,7 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
-## Unreleased
+## 0.15.0
 
 ### Added
 
@@ -26,13 +26,22 @@ grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may
 - **`grove sync`** fetches facts notes beside branches with the refspec
   `+refs/notes/facts/*:refs/notes/remotes/REMOTE/facts/*` given on the command line, never by editing a
   repository's config; local `refs/notes/facts/*` are never touched ([sync.md](docs/reference/cli/sync.md)).
-- Three inbox kinds ([inbox](docs/concepts/inbox.md) §2): **`check.failed`** (needs you: the newest line for an export
-  on `HEAD^{tree}` failed; `pot runs RUN` when the run was on this host, else manual), **`check.unrun`**
-  (housekeeping: an export that produces `check/1` and has no required param without a default has no line for this
-  tree, and no `check/1` note is unread nor refs past the 64-ref cap; `pot dispatch --recipe NAME --params {}`, local) and **`facts.unpushed`** (housekeeping: a local facts notes
-  ref of a checkout has commits the remote-tracking ref of `main`'s upstream's remote lacks; `git -c
-  remote.REMOTE.fetch=… push REMOTE refs/notes/facts/X:refs/notes/facts/X`, push, which moves the remote-tracking ref
-  so the item ends at once, after a `git notes merge -s cat_sort_uniq` when the remote moved too, local).
+- Three inbox kinds ([inbox](docs/concepts/inbox.md) §2), in a new `checks` group:
+  - **`check.failed`** (needs you): the newest line for an export on `HEAD^{tree}` failed. Its step is
+    `pot runs RUN` when the run was on this host, else manual; no step when the run id or host fails its pattern.
+  - **`check.unrun`** (housekeeping): an export that produces `check/1`, with no required param lacking a default,
+    has no line for this tree, and no `check/1` note is unread nor refs past the 64-ref cap. Its step is
+    `pot dispatch --recipe NAME --params {}` (local; pot 0.15.0 or later).
+  - **`facts.unpushed`** (housekeeping): a checkout's local facts notes ref has commits that the remote-tracking ref of
+    `main`'s upstream's remote lacks. Its steps are `git notes merge -s cat_sort_uniq` when the remote moved too
+    (local), then `git -c remote.REMOTE.fetch=… push REMOTE refs/notes/facts/X:refs/notes/facts/X` (push), which
+    moves the remote-tracking ref so the item ends at once.
+  On a production repository, `check.unrun` and `facts.unpushed` are shown but never run.
+- `grove/1` (added fields): `grove facts --json` documents gain `tree`, `held_by` and `problems`, and the facts
+  summary `N partial`; the inbox's verbs "See failed run", "Run check" and "Push notes" (dashboard: `Failed`, `Check`,
+  `Notes`) and the housekeeping counts "checks not run" and "unpushed notes ref(s)"; `grove sync`'s `updated` list
+  includes `notes/remotes/REMOTE/facts/*`. The inbox's `facts` source also fails (exit 3) on an unreadable note,
+  `exports/1` document or notes refs.
 
 ## 0.14.0
 

@@ -2,7 +2,7 @@
 status: current
 sources:
   - "Daniel's decisions, 2026-12-24 (potting-shed: task repository-facts-step-2, notebook/tasks/2026-12/repository-facts-step-2.md; the step-2 design, notebook/records/sessions/2026-12/2026-12-24-commit-facts/design.md): the gate result first, grove's check.unrun as the trigger, notes on the tree, a grove item pushes them, exports.facts.json"
-  - "pot's contracts check/1 and exports/1 (drafts, pot branch agent/commit-facts-contracts, 22e07a7), copied to tests/contracts/"
+  - "pot's contracts check/1 and exports/1 (pot v0.15.0; first written from the drafts at 22e07a7), copied to tests/contracts/"
   - "grove at f0b6eb7 (0.14.0): docs/concepts/repository-facts.md (step 1), docs/concepts/inbox.md, docs/concepts/reserved-steps.md"
   - "The build on branch agent/commit-facts (2026-12-24), and its four review rounds: the wording marked as built in §2, §4, §5 and §6"
   - "The lead's answers, 2026-12-24 (§5 and §7): facts.unpushed's push carries the refspec, one item per checkout, only toward the upstream's remote"

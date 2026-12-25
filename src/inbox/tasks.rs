@@ -184,12 +184,15 @@ pub(super) fn deciding<'a>(ctx: &Context, repos: &'a [Repo]) -> (Vec<&'a Repo>, 
 ///    that lookup could fetch, as any read could (`git.rs`).
 /// 3. Of the rest (diverged, or not known to be one behind the other), the one whose facts documents changed last:
 ///    the committer time of the last commit reachable from its `HEAD` that touched a `*.facts.json` path, or of a
-///    clone it is ahead of when that is later (it holds that change). With the same time, the first in path order. A
-///    clone no such commit touched is older than any that has one. A time that cannot be read (the last such commit
-///    is the shallow boundary, which seems to add every file; or `git log` fails, as in a treeless clone that never
-///    fetches the trees it lacks) counts as none, or as the time it holds; when such a clone does not decide,
-///    `reasons` says which comparison could not be made (`NAME: shallow, cannot tell whether it is newer than
-///    WINNER`). One that decides needs no word: its own change is no older than what it holds.
+///    clone it is ahead of, directly or through clones between, when that is later (it holds that change). With the
+///    same time, the first in path order. A clone no such commit touched is older than any that has one. A time that
+///    cannot be read (the last such commit is the shallow boundary, which seems to add every file; or `git log`
+///    fails, as in a treeless clone that never fetches the trees it lacks) counts as none, or as the time it holds;
+///    when such a clone does not decide, `reasons` says which comparison could not be made (`NAME: shallow, cannot
+///    tell whether it is newer than WINNER`). So does a shallow clone that does not decide with a time it can read, unless a full clone has both
+///    its `HEAD` and the winner's (then they are known to have diverged): its time is of the history it has, and the
+///    winner's change may be past its boundary, held but not seen. One that decides needs no word: its own change is
+///    no older than what it holds.
 fn pick<'a>(clones: &[(&'a Repo, Head)], reasons: &mut Vec<String>) -> &'a Repo {
     let born: Vec<usize> = (0..clones.len())
         .filter(|&i| clones[i].1.commit.is_some())
@@ -227,6 +230,21 @@ fn pick<'a>(clones: &[(&'a Repo, Head)], reasons: &mut Vec<String>) -> &'a Repo 
             }
         }
     }
+    // Behind is transitive: a clone behind one that is behind another is behind that one too, even where no clone has
+    // both their commits (a shallow clone lacks what is past its boundary). Without it, what a clone holds would miss
+    // a change two steps back (`a_clone_holds_what_its_clones_behind_hold`). Ancestry has no cycles, and the same
+    // commit is behind only later in path order, so this never makes two clones each behind the other.
+    for &k in &born {
+        for &i in &born {
+            if behind[i][k] {
+                for &j in &born {
+                    if behind[k][j] {
+                        behind[i][j] = true;
+                    }
+                }
+            }
+        }
+    }
     let ahead: Vec<usize> = born
         .iter()
         .copied()
@@ -241,7 +259,8 @@ fn pick<'a>(clones: &[(&'a Repo, Head)], reasons: &mut Vec<String>) -> &'a Repo 
         Changed::At(time) => time,
         Changed::Unknown(_) => None,
     };
-    // A clone holds the changes of every clone it is ahead of: for one whose own time is not known, a lower bound.
+    // A clone holds the changes of every clone it is ahead of, directly or through others (the closure above): for one
+    // whose own time is not known, a lower bound.
     let held = |i: usize| {
         born.iter()
             .filter(|&&r| behind[r][i])
@@ -254,25 +273,42 @@ fn pick<'a>(clones: &[(&'a Repo, Head)], reasons: &mut Vec<String>) -> &'a Repo 
             winner = i;
         }
     }
-    // A clone whose own time is not known and that did not decide may be newer than the one that did: say so. (One
-    // that decided would have, whatever its time: that is no older than what it holds.)
+    // Whether some full clone has both commits: there `git merge-base --is-ancestor` sees all of both histories, so
+    // two clones neither behind the other have diverged. Elsewhere one may be ahead past a shallow boundary.
+    let diverged =
+        |i: usize, j: usize| (0..clones.len()).any(|k| !clones[k].1.shallow && has(k, i) && has(k, j));
+    // A clone that did not decide may be newer than the one that did: say so when its own time is not known, or when
+    // it is shallow and not known to have diverged from the winner. A shallow clone's time is that of the history it
+    // has, not a bound on what it holds: the winner's `HEAD` may be past its boundary, its own change committed with
+    // an earlier clock (`a_shallow_clone_with_a_time_does_not_lose_quietly`). (One that decided would have, whatever
+    // its time: that is no older than what it holds.)
     for &i in &ahead {
-        if let (Changed::Unknown(why), true) = (&clones[i].1.changed, i != winner) {
-            reasons.push(format!(
-                "{}: {why}, cannot tell whether it is newer than {}",
-                clones[i].0.name, clones[winner].0.name
-            ));
+        if i == winner {
+            continue;
         }
+        let why = match clones[i].1.changed {
+            Changed::Unknown(why) => why,
+            // When the winner holds no change either, no clone has a document whose time could matter.
+            Changed::At(_) if clones[i].1.shallow && held(winner).is_some() && !diverged(i, winner) => {
+                "shallow"
+            }
+            Changed::At(_) => continue,
+        };
+        reasons.push(format!(
+            "{}: {why}, cannot tell whether it is newer than {}",
+            clones[i].0.name, clones[winner].0.name
+        ));
     }
     clones[winner].0
 }
 
-/// What decides between clones, of one checkout: its `HEAD` commit (`None`: unborn) and when its facts documents last
-/// changed.
+/// What decides between clones, of one checkout: its `HEAD` commit (`None`: unborn), when its facts documents last
+/// changed, and whether it is shallow (its history stops at a boundary).
 #[derive(Default)]
 struct Head {
     commit: Option<String>,
     changed: Changed,
+    shallow: bool,
 }
 
 /// When a checkout's facts documents last changed, as of its `HEAD`.
@@ -302,10 +338,12 @@ fn head(repo: &Repo) -> Result<Head, &'static str> {
         }
         Err(_) => return Err(UNREADABLE),
     };
+    // Read once: whether the clone is shallow counts even when its time is known (`pick`'s reasons).
+    let boundaries = crate::git::shallow_boundaries(&repo.path);
     // `?*`: a file named only `.facts.json` is no document (`facts::is_facts_file`).
     let changed = match crate::git::last_change(&repo.path, ":(glob)**/?*.facts.json") {
         // A shallow clone's boundary commit seems to add every file: it says nothing of when the facts changed.
-        Ok(Ok(Some(last))) => match crate::git::shallow_boundaries(&repo.path) {
+        Ok(Ok(Some(last))) => match &boundaries {
             Ok(boundaries) if boundaries.contains(&last.sha) => Changed::Unknown("shallow"),
             Ok(_) => Changed::At(Some(last.time)),
             Err(_) => Changed::Unknown("history unreadable"),
@@ -314,9 +352,12 @@ fn head(repo: &Repo) -> Result<Head, &'static str> {
         // `HEAD` reads, but its history does not: a treeless clone lacks the older trees, and reads never fetch.
         Ok(Err(_)) | Err(_) => Changed::Unknown("history unreadable"),
     };
+    // Boundaries that cannot be read count as shallow: the comparison is said rather than made quietly.
+    let shallow = boundaries.map_or(true, |b| !b.is_empty());
     Ok(Head {
         commit: Some(commit),
         changed,
+        shallow,
     })
 }
 

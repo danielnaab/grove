@@ -818,6 +818,107 @@ fn a_shallow_clone_ahead_of_a_stale_one_does_not_lose_quietly() {
     }
 }
 
+/// A shallow clone more than one commit deep has a time it can read (its last change of facts is not the boundary),
+/// but that time is of its own history only: what lies past the boundary, such as the other clone's `HEAD`, it cannot
+/// see. Here it is ahead of the full clone, whose re-date is past its boundary, and the full clone lacks its `HEAD`;
+/// its own change was committed with an earlier clock (2026-12-10, after the other's 2026-12-20). It loses on time, so
+/// the source says the comparison could not be made, as for a shallow boundary. (Fuzz seed 1097 of grove #71's fourth
+/// review.)
+#[test]
+fn a_shallow_clone_with_a_time_does_not_lose_quietly() {
+    let world = World::facts();
+    let remote = world.root.join("remotes/notebook.git");
+    let first = world.src("notebook");
+    re_date_publish_guide_at(&world, &first, Some("2026-12-20T00:00:00Z"));
+    world.git(
+        &first,
+        &["push", "-q", &remote.display().to_string(), "HEAD:main"],
+    );
+    let url = format!("file://{}", remote.display());
+    world.git(&world.root, &["clone", "-q", &url, "elsewhere"]);
+    let elsewhere = world.root.join("elsewhere");
+    world.git_at(
+        &elsewhere,
+        "2026-12-09T00:00:00Z",
+        &["commit", "-q", "--allow-empty", "-m", "nothing about tasks"],
+    );
+    let doc = "notebook/tasks/tasks.facts.json";
+    let text = world.git(&elsewhere, &["show", &format!("HEAD:{doc}")]);
+    std::fs::write(elsewhere.join(doc), format!("{text}\n")).unwrap();
+    world.git_at(
+        &elsewhere,
+        "2026-12-10T00:00:00Z",
+        &["commit", "-q", "-m", "reformat", "--", doc],
+    );
+    world.git(&elsewhere, &["push", "-q", "origin", "HEAD:main"]);
+    // Two commits deep: the reformat, and the empty commit as its boundary; the re-date is past it.
+    let shallow = second_clone_with(&world, &["--depth", "2"]);
+    let boundaries = world.git(&shallow, &["rev-parse", "HEAD~1"]);
+    let shallow_file = std::fs::read_to_string(shallow.join(".git/shallow")).unwrap();
+    assert_eq!(shallow_file.trim(), boundaries.trim());
+
+    let items = notebook_tasks(&world);
+    assert_eq!(items.len(), 2, "{items:?}");
+    for (_, checkout) in &items {
+        assert_eq!(checkout, &first.display().to_string());
+    }
+    let reason = facts_reason(&world);
+    assert!(
+        reason.contains("notebook2: shallow, cannot tell whether it is newer than notebook"),
+        "{reason}"
+    );
+}
+
+/// Behind is transitive, and what a clone holds counts all of it: here the stale main checkout (A, a newer change of
+/// facts, 2026-12-10) is behind a clone that merged it keeping its own side (B, `-s ours`: its own re-date of
+/// 2026-12-01 is what `git log` reports), and B is behind a shallow clone (C, B's merge at its boundary). No clone has
+/// both A's `HEAD` and C's (B lacks C's, C lacks A's), so that A is behind C is known only through B. C holds A's
+/// change, later than the change of a fourth, diverged clone (D, 2026-12-05): C decides, with no word about it.
+#[test]
+fn a_clone_holds_what_its_clones_behind_hold() {
+    let world = World::facts();
+    let remote = world.root.join("remotes/notebook.git");
+    let doc = "notebook/tasks/tasks.facts.json";
+    let reformat = |checkout: &Path, date: &str, newlines: usize| {
+        let text = world.git(checkout, &["show", &format!("HEAD:{doc}")]);
+        std::fs::write(checkout.join(doc), format!("{text}{}", "\n".repeat(newlines))).unwrap();
+        world.git_at(checkout, date, &["commit", "-q", "-m", "reformat", "--", doc]);
+    };
+    let a = world.src("notebook");
+    let b = clone_named(&world, "notebook-merged");
+    let d = clone_named(&world, "notebook-diverged");
+    reformat(&a, "2026-12-10T00:00:00Z", 1);
+    re_date_publish_guide_at(&world, &b, Some("2026-12-01T00:00:00Z"));
+    world.git(&b, &["fetch", "-q", &a.display().to_string(), "HEAD"]);
+    world.git_at(
+        &b,
+        "2026-12-20T00:00:00Z",
+        &["merge", "-q", "-s", "ours", "-m", "merge", "FETCH_HEAD"],
+    );
+    world.git(&b, &["push", "-q", &remote.display().to_string(), "HEAD:main"]);
+    reformat(&d, "2026-12-05T00:00:00Z", 2);
+    // One commit past B's merge, in a scratch clone, then a shallow clone two commits deep: the merge is its boundary.
+    let url = format!("file://{}", remote.display());
+    world.git(&world.root, &["clone", "-q", &url, "elsewhere"]);
+    let elsewhere = world.root.join("elsewhere");
+    world.git_at(
+        &elsewhere,
+        "2026-12-21T00:00:00Z",
+        &["commit", "-q", "--allow-empty", "-m", "nothing about tasks"],
+    );
+    world.git(&elsewhere, &["push", "-q", "origin", "HEAD:main"]);
+    let c = second_clone_with(&world, &["--depth", "2"]);
+
+    let items = notebook_tasks(&world);
+    let names: Vec<&str> = items.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(names, ["orchestrator-sampling.md", "write-notes.md"]);
+    for (_, checkout) in &items {
+        assert_eq!(checkout, &c.display().to_string());
+    }
+    let reason = facts_reason(&world);
+    assert!(!reason.contains("notebook2"), "{reason}");
+}
+
 /// A treeless clone's `HEAD` reads fine, but its history of facts does not (`git log` needs trees it does not have,
 /// and reads never fetch): when that history is needed, the source says so, and does not call `HEAD` unreadable.
 /// When the other clone is known to be behind, it is not needed.

@@ -2,6 +2,16 @@
 
 grove is pre-1.0: `grove/1` JSON grows by adding fields, and a minor version may add commands or config keys.
 
+## Unreleased
+
+### Fixed
+
+- **Choosing between clones** (`task.review`; [tasks.md](docs/reference/cli/tasks.md)): a shallow clone that does not
+  decide, with a time it can read, no longer loses quietly when no full clone shows it diverged from the winner (the
+  winner's change may be past its boundary): the facts source says `NAME: shallow, cannot tell whether it is newer than
+  OTHER` (exit 3). And a clone behind one that is behind another is behind that one too, so what a clone holds counts
+  a change two clones back, even where no clone has both commits.
+
 ## 0.15.0
 
 ### Added

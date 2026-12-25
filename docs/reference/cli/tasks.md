@@ -32,13 +32,15 @@ Two clones of one repository share its identity, so one decides for all its task
 with a commit beats one whose `HEAD` is unborn, and a clone behind another (its `HEAD` an ancestor of the other's) does
 not decide, so a clone that is ahead wins, whatever its history says of times. Of the rest (diverged, or not known to be
 behind one another: no clone has both `HEAD`s), the one whose facts documents changed last (the last commit at its
-`HEAD` that touched a `*.facts.json`, or, if later, that of a clone it is ahead of), or the first in path order when the
+`HEAD` that touched a `*.facts.json`, or, if later, that of a clone it is ahead of, directly or through clones between),
+or the first in path order when the
 times are equal. A stale clone (behind, or never fetched) cannot bring back a task the other re-dated, even with newer
 commits of other files; the inbox reads only the deciding clone. A clone whose `HEAD` cannot be read makes the source
 partial (`NAME: HEAD unreadable`), and so does a clone that did not decide but whose time cannot be told, so it may be
 newer than the one that did: a shallow clone whose last change to facts is its boundary commit (`NAME: shallow, cannot
-tell whether it is newer than OTHER`), or a clone whose history cannot be read without fetching, as a treeless one
-(`NAME: history unreadable, …`). Several documents of a repository not read for one kind of reason are one entry: `NAME:
+tell whether it is newer than OTHER`), a shallow clone with a time it can read that no full clone shows to have
+diverged from OTHER (its time is of the history it has; OTHER's change may be past its boundary; the same reason), or a
+clone whose history cannot be read without fetching, as a treeless one (`NAME: history unreadable, …`). Several documents of a repository not read for one kind of reason are one entry: `NAME:
 N documents not read (REASON)`, without serde_json's line and column.
 
 Documents are read at the main checkout's `HEAD`, never from the working tree or a worktree, and production

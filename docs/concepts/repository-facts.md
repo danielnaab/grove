@@ -1,5 +1,5 @@
 ---
-status: draft
+status: current
 sources:
   - "Daniel's decisions, 2026-12-23, including §7 (potting-shed: task grove-repo-exports, notebook/tasks/2026-12/grove-repo-exports.md; the cross-tool design, notebook/records/sessions/2026-12/2026-12-23-repository-facts/design.md): the name, discovery by file name, unknown contracts shown without items, step 1 from the tree"
   - "grove at 4d3ca14: AGENTS.md (hard rules), docs/concepts/facts.md, docs/concepts/inbox.md §1-3, docs/concepts/tiers.md §1"

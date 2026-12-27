@@ -239,7 +239,7 @@ mod tests {
     #[test]
     fn runs_2_adds_the_pane_and_the_thread() {
         let runs = parse(&fixture_of(2, "list.json")).unwrap();
-        assert_eq!(runs.len(), 4);
+        assert_eq!(runs.len(), 5);
         let run = |id: &str| runs.iter().find(|r| r.id == id).unwrap();
         let thread = run("9b0e").thread.as_ref().unwrap();
         assert_eq!(
@@ -251,7 +251,7 @@ mod tests {
         assert!(run("41c7").rex_block.as_deref().unwrap().starts_with("block:"));
         assert_eq!(run("41c7").thread, None);
         assert_eq!((run("9b0e").commits, run("9b0e").unsigned), (Some(3), Some(1)));
-        for name in ["9b0e", "41c7", "7d21", "c0f3", "inside-run"] {
+        for name in ["9b0e", "41c7", "7d21", "c0f3", "5e1a", "inside-run"] {
             let record = parse(&fixture_of(2, &format!("{name}.record.json")));
             assert_eq!(record.unwrap().len(), 1, "{name}");
         }

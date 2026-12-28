@@ -162,6 +162,36 @@
             "type": "integer",
             "minimum": 1
           },
+          "export": {
+            "type": "string",
+            "pattern": "^[A-Za-z][A-Za-z0-9_-]*$"
+          },
+          "params_digest": {
+            "type": "string",
+            "pattern": "^sha256-[A-Za-z0-9+/]{43}=$"
+          },
+          "produces": {
+            "enum": [
+              "check/1"
+            ]
+          },
+          "subject": {
+            "type": "object",
+            "required": [
+              "commit",
+              "tree"
+            ],
+            "properties": {
+              "commit": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+              },
+              "tree": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}([0-9a-f]{24})?$"
+              }
+            }
+          },
           "resources": {
             "type": "object",
             "required": [
@@ -347,6 +377,14 @@
             "type": "integer",
             "minimum": 0
           },
+          "signed": {
+            "description": "Since 0.17.0, a run with the git.sign binding: the full ids of the commits the host's relay signed for it.",
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+            }
+          },
           "signs": {
             "type": "boolean"
           },
@@ -507,6 +545,17 @@
           },
           "recovered": {
             "const": true
+          },
+          "no_fact": {
+            "enum": [
+              "dirty",
+              "head moved",
+              "head unknown",
+              "interrupted",
+              "not started",
+              "submodules missing",
+              "write failed"
+            ]
           }
         }
       }
@@ -552,7 +601,8 @@
             "enum": [
               "person",
               "keepDays",
-              "maxSize"
+              "maxSize",
+              "clean"
             ]
           }
         }
